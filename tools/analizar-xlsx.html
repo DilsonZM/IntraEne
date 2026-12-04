@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Analizador XLSX</title>
+<style>
+  body { font: 13px/1.5 Consolas, monospace; padding: 16px; background:#f5f5f5; }
+  h2 { font-family: "Segoe UI", sans-serif; }
+  #drop { border:2px dashed #00AFAA; padding:24px; text-align:center; background:#fff; border-radius:8px; }
+  table { border-collapse: collapse; background:#fff; font-size:12px; margin-top:12px; }
+  th, td { border:1px solid #ccc; padding:3px 7px; text-align:left; white-space:nowrap; }
+  th { background:#00AFAA; color:#fff; position:sticky; top:0; }
+  pre { background:#fff; padding:12px; border:1px solid #ddd; overflow:auto; max-height:420px; }
+  .ok { color:#30903A; font-weight:bold; }
+  .err { color:#BC3D17; font-weight:bold; }
+</style>
+</head>
+<body>
+<h2>Analizador de XLSX (sin dependencias)</h2>
+<input type="file" id="file" accept=".xlsx">
+<div id="drop">Selecciona el .xlsx</div>
+<div id="out"></div>
+
+<script>
+/* ---------- Lector de ZIP minimo usando DecompressionStream ---------- */
+async function leerZip(buffer) {
+  const dv = new DataView(buffer);
+  const u8 = new Uint8Array(buffer);
+
+  // Localizar End Of Central Directory
+  let eocd = -1;
+  for (let i = u8.length - 22; i >= 0 && i > u8.length - 66000; i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error("No es un ZIP valido (sin EOCD)");
+
+  const totalEntradas = dv.getUint16(eocd + 10, true);
+  let off = dv.getUint32(eocd + 16, true);
+
+  const archivos = {};
+  for (let n = 0; n < totalEntradas; n++) {
+    if (dv.getUint32(off, true) !== 0x02014b50) break;
+    const metodo   = dv.getUint16(off + 10, true);
+    const compSize = dv.getUint32(off + 20, true);
+    const rawSize  = dv.getUint32(off + 24, true);
+    const nameLen  = dv.getUint16(off + 28, true);
+    const extraLen = dv.getUint16(off + 30, true);
+    const commLen  = dv.getUint16(off + 32, true);
+    const localOff = dv.getUint32(off + 42, true);
+    const nombre = new TextDecoder().decode(u8.subarray(off + 46, off + 46 + nameLen));
+
+    // Leer cabecera local para conocer el inicio real de datos
+    const lNameLen  = dv.getUint16(localOff + 26, true);
+    const lExtraLen = dv.getUint16(localOff + 28, true);
+    const dataStart = localOff + 30 + lNameLen + lExtraLen;
+    const compData = u8.subarray(dataStart, dataStart + compSize);
+
+    archivos[nombre] = { metodo, compData, rawSize };
+    off += 46 + nameLen + extraLen + commLen;
+  }
+
+  // Descomprimir solo los .xml que nos interesan
+  const salida = {};
+  for (const nombre of Object.keys(archivos)) {
+    const a = archivos[nombre];
+    if (!/\.xml$/i.test(nombre) && !/\.rels$/i.test(nombre)) continue;
+    if (a.metodo === 0) {
+      salida[nombre] = new TextDecoder().decode(a.compData);
+    } else if (a.metodo === 8) {
+      const ds = new DecompressionStream("deflate-raw");
+      const stream = new Blob([a.compData]).stream().pipeThrough(ds);
+      const buf = await new Response(stream).arrayBuffer();
+      salida[nombre] = new TextDecoder().decode(buf);
+    }
+  }
+  return salida;
+}
+
+/* ---------- Parseo de XML de Excel ---------- */
+function textosCompartidos(xml) {
+  if (!xml) return [];
+  const out = [];
+  const re = /<si[^>]*>([\s\S]*?)<\/si>/g;
+  let m;
+  while ((m = re.exec(xml))) {
+    const trozos = [];
+    const reT = /<t[^>]*>([\s\S]*?)<\/t>/g;
+    let t;
+    while ((t = reT.exec(m[1]))) trozos.push(t[1]);
+    out.push(decodificar(trozos.join("")));
+  }
+  return out;
+}
+function decodificar(s) {
+  return String(s)
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, d) => String.fromCharCode(Number(d)))
+    .replace(/&amp;/g, "&");
+}
+function columnaANumero(col) {
+  let n = 0;
+  for (let i = 0; i < col.length; i++) n = n * 26 + (col.charCodeAt(i) - 64);
+  return n;
+}
+function parsearHoja(xml, strs) {
+  const filas = [];
+  const reFila = /<row[^>]*r="(\d+)"[^>]*>([\s\S]*?)<\/row>/g;
+  let f;
+  while ((f = reFila.exec(xml))) {
+    const numFila = Number(f[1]);
+    const celdas = {};
+    const reCelda = /<c\s+r="([A-Z]+)(\d+)"([^>]*)>([\s\S]*?)<\/c>/g;
+    let c;
+    while ((c = reCelda.exec(f[2]))) {
+      const col = c[1];
+      const attrs = c[3];
+      const cuerpo = c[4];
+      const tipo = (attrs.match(/t="([^"]+)"/) || [])[1] || "n";
+      let valor = null;
+      if (tipo === "s") {
+        const v = (cuerpo.match(/<v>([\s\S]*?)<\/v>/) || [])[1];
+        if (v != null) valor = strs[Number(v)];
+      } else if (tipo === "inlineStr") {
+        const t = (cuerpo.match(/<t[^>]*>([\s\S]*?)<\/t>/) || [])[1];
+        if (t != null) valor = decodificar(t);
+      } else {
+        const v = (cuerpo.match(/<v>([\s\S]*?)<\/v>/) || [])[1];
+        if (v != null) valor = decodificar(v);
+      }
+      if (valor !== null && valor !== undefined && valor !== "") celdas[col] = valor;
+    }
+    filas.push({ numFila, celdas });
+  }
+  return filas;
+}
+
+/* ---------- Flujo principal ---------- */
+const input = document.getElementById("file");
+const out = document.getElementById("out");
+
+input.addEventListener("change", async () => {
+  const archivo = input.files[0];
+  if (!archivo) return;
+  out.innerHTML = "<p>Leyendo " + archivo.name + " (" + archivo.size + " bytes)...</p>";
+  try {
+    const buffer = await archivo.arrayBuffer();
+    const zip = await leerZip(buffer);
+
+    const nombres = Object.keys(zip).sort();
+    const wbXml = zip["xl/workbook.xml"];
+    const relsXml = zip["xl/_rels/workbook.xml.rels"];
+
+    // Hoja(s)
+    const hojas = [];
+    const reHoja = /<sheet[^>]*name="([^"]+)"[^>]*r:id="([^"]+)"/g;
+    let h;
+    while ((h = reHoja.exec(wbXml || ""))) hojas.push({ nombre: decodificar(h[1]), rid: h[2] });
+
+    const rels = {};
+    const reRel = /Id="([^"]+)"[^>]*Target="([^"]+)"/g;
+    let r;
+    while ((r = reRel.exec(relsXml || ""))) rels[r[1]] = r[2];
+
+    const strs = textosCompartidos(zip["xl/sharedStrings.xml"]);
+
+    let html = "<p class='ok'>ZIP leido. " + nombres.length + " entradas.</p>";
+    html += "<p><b>Hojas:</b> " + hojas.map(x => x.nombre).join(" · ") + "</p>";
+    html += "<p><b>Textos compartidos:</b> " + strs.length + "</p>";
+
+    // Analizar cada hoja
+    for (const hoja of hojas) {
+      let target = rels[hoja.rid] || "";
+      target = target.replace(/^\/?xl\//, "").replace(/^\//, "");
+      const ruta = "xl/" + target;
+      const xml = zip[ruta];
+      if (!xml) { html += "<p class='err'>No encontrada hoja " + hoja.nombre + " en " + ruta + "</p>"; continue; }
+
+      const filas = parsearHoja(xml, strs);
+      html += "<h3>Hoja: " + hoja.nombre + " &nbsp;(" + filas.length + " filas)</h3>";
+
+      if (!filas.length) continue;
+
+      // Cabecera = primera fila con datos
+      const cab = filas[0];
+      const cols = Object.keys(cab.celdas).sort((a, b) => columnaANumero(a) - columnaANumero(b));
+      html += "<table><thead><tr><th>#</th>" + cols.map(c => "<th>" + c + ": " + cab.celdas[c] + "</th>").join("") + "</tr></thead><tbody>";
+      const maxMostrar = 12;
+      filas.slice(1, 1 + maxMostrar).forEach(f => {
+        html += "<tr><td>" + f.numFila + "</td>" + cols.map(c => "<td>" + (f.celdas[c] || "") + "</td>").join("") + "</tr>";
+      });
+      if (filas.length - 1 > maxMostrar) {
+        html += "<tr><td colspan='" + (cols.length + 1) + "'>… " + (filas.length - 1 - maxMostrar) + " filas mas</td></tr>";
+      }
+      html += "</tbody></table>";
+
+      // Volcar TODO en JSON para inspeccion completa
+      const datos = filas.map(f => {
+        const o = {};
+        cols.forEach(c => { o[c] = f.celdas[c] || ""; });
+        return o;
+      });
+      html += "<details><summary>JSON completo (" + datos.length + " filas)</summary><pre id='json-" + hoja.nombre + "'>" +
+              JSON.stringify(datos, null, 1).replace(/</g, "&lt;") + "</pre></details>";
+
+      // Guardar en window para consultas
+      window["XLSX_" + hoja.nombre] = datos;
+    }
+
+    out.innerHTML = html;
+    window.__XLSX_LISTO = true;
+  } catch (e) {
+    out.innerHTML = "<p class='err'>ERROR: " + e.message + "</p><pre>" + (e.stack || "") + "</pre>";
+  }
+});
+</script>
+</body>
+</html>

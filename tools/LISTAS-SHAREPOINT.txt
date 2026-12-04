@@ -1,0 +1,546 @@
+=====================================================================
+ LISTAS DE SHAREPOINT — SISTEMA DE BOMBEO (prefijo Bom)
+=====================================================================
+
+Site: https://glencore.sharepoint.com/sites/colmnm365superintendenciaenergia
+
+CREAR EN: Contenido del sitio > Añadir nueva > Lista
+(Puedes crear las 3 vacias: yo cargo los datos.)
+
+---------------------------------------------------------------------
+ LISTAS DE CONTROL DE ACCESO (creadas 2026-12-01, Fase 1)
+---------------------------------------------------------------------
+
+Dos listas NUEVAS con la herencia de permisos ROTA. Solo el grupo
+«... Owners» (Propietarios del sitio) puede escribir; Members y
+Visitors quedan en «Leer». Asi nadie puede editarse su propio rol.
+
+  BomUsers   29b1abdb-8a85-4fea-b978-2b4ae71a8172
+  BomRoles   1b120285-62f6-4fd4-b06c-1b0f68e05879
+  BomConfig  443e34d1-edff-423d-ac14-55c35a5b614a
+
+IMPORTANTE — modelo de permisos (v14.44)
+Los permisos viven en el ROL, no en la persona. BomUsers.Rol es TEXTO y
+apunta a BomRoles.Title. Para dar acceso a alguien solo se le asigna un
+rol; no hay que tocar ninguna casilla suya.
+
+BomRoles — catalogo de roles reutilizables.
+
+| Columna              | Tipo            | Notas                          |
+|----------------------|-----------------|--------------------------------|
+| Title                | Texto           | Nombre del rol (clave)         |
+| Descripcion          | Texto           | Para que sirve                 |
+| PuedeRegistrar       | Eleccion        | Si | No                        |
+| PuedeEditarExistentes| Eleccion        | Si | No                        |
+| PuedeEditarDiagrama  | Eleccion        | Si | No                        |
+| SoloVista            | Eleccion        | Si | No (anula los anteriores)   |
+| TajosPermitidos      | Texto           | vacio = todos; "TABACO,EWP"    |
+| EsSistema            | Eleccion        | Si = no se renombra ni borra   |
+| Orden                | Numero          | Orden en la lista del panel    |
+| Notas                | Texto           | Libre                          |
+
+Roles del sistema cargados:
+  Tecnico        Registrar=Si  EditarExistentes=NO  Diagrama=No  SoloVista=No
+  Supervisor     Registrar=Si  EditarExistentes=Si  Diagrama=Si  SoloVista=No
+  Administrador  Registrar=Si  EditarExistentes=Si  Diagrama=Si  SoloVista=No
+  SoloVista      Registrar=No  EditarExistentes=No  Diagrama=No  SoloVista=Si
+
+Se pueden crear roles NUEVOS desde el panel (EsSistema = No).
+
+BomUsers — una fila por persona con acceso a la app de bombeo.
+Esquema LIMPIO desde v14.45: identidad + rol. Los permisos y los tajos
+viven en BomRoles, nunca aqui.
+
+| Columna               | Tipo            | Notas                              |
+|-----------------------|-----------------|------------------------------------|
+| Title                 | Texto (1 linea) | Nombre visible de la persona       |
+| LoginName             | Texto (1 linea) | CLAVE. INDEXADA. Valor de          |
+|                       |                 | /_api/web/currentuser LoginName    |
+|                       |                 | (i:0#.f|membership|correo).        |
+| Email                 | Texto (1 linea) | Respaldo de cruce y foto de perfil |
+| Persona               | Texto (1 linea) | Nombre completo corporativo        |
+| Rol                   | Texto (1 linea) | Nombre de un rol de BomRoles       |
+| Activo                | Eleccion        | Si | No                           |
+| Notas                 | Texto (1 linea) | Libre                              |
+| FechaActualizacion    | Fecha           | ISO 8601                           |
+
+ELIMINADAS en v14.45 (ya no existen en la lista):
+  PuedeRegistrar, PuedeEditarExistentes, PuedeEditarDiagrama, SoloVista,
+  TajosPermitidos.  Duplicaban la definicion del rol; los tajos viven en
+  BomRoles.TajosPermitidos.
+
+  POLITICA POR DEFECTO: quien NO esta en BomUsers, o tiene Activo = No,
+  cae automaticamente en modo «Solo vista». Es una lista de PERMITIDOS:
+  la ausencia de fila nunca concede escritura.
+
+  El cruce se hace por LoginName normalizado (minusculas, sin el prefijo
+  i:0#.f|membership|). Ver SPApi.getPermisosBombeo().
+
+SYNC CON GRUPOS NATIVOS (v14.45, corregido en v14.49)
+Al cambiar el rol, desactivar o quitar a alguien desde el panel, la app
+ajusta su membresia en BomRegistrosForm:
+  Administrador activo  -> grupo 132 (fuera de 130 y 131)
+  Supervisor activo     -> grupo 131 (fuera de 130 y 132)
+  Tecnico / PuedeRegistrar=Si -> grupo 130 (fuera de 131 y 132)
+  SoloVista / Activo=No / eliminado -> fuera de los tres
+Members y SharingLinks NO se tocan: ese es el corte final.
+
+IMPORTANTE — dos trampas resueltas en v14.49:
+  1) La REMOCION de un grupo usa
+        POST /_api/web/sitegroups(N)/users/removebyid(Id)
+     y NO  users(Id)/deleteobject.  deleteobject responde
+     404 "No se encuentra el usuario" aunque el Id sea correcto y la
+     persona si este en el grupo: las remociones fallaban siempre y en
+     silencio, dejando a la gente en dos grupos a la vez.
+  2) getPanelAdmin() enriquece cada fila con rolValido, grupoEsperado,
+     grupoReal y grupoOk. Si no cuadran, la fila se marca y aparece el
+     boton "Resincronizar" (SPApi.resincronizarUsuarioBombeo(id)).
+     guardarUsuarioBombeo() relee la fila tras el MERGE y lanza error si
+     el valor no persistio: nunca hay "falso exito".
+
+BomConfig — UNA sola fila. Interruptores globales.
+
+| Columna            | Tipo            | Valor inicial |
+|--------------------|-----------------|---------------|
+| Title              | Texto (1 linea) | Configuracion global |
+| LecturaGlobal      | Eleccion        | Si            |
+| EscrituraGlobal    | Eleccion        | Si            |
+| Notas              | Texto (1 linea) |               |
+| FechaActualizacion | Fecha           |               |
+
+  Si LecturaGlobal = No la app deberia restringir el acceso completo.
+  Si EscrituraGlobal = No, nadie registra aunque su fila diga «Si»:
+  es el interruptor de emergencia para congelar la captura.
+
+  BomUsers solo decide QUE MUESTRA la interfaz. La autoridad real es
+  SharePoint: getPermisosBombeo() cruza ademas EffectiveBasePermissions
+  sobre BomRegistrosForm y, si SharePoint niega, se niega.
+
+  FILA INICIAL CARGADA (id 1 en ambas):
+    BomUsers  -> LoginName leido de /_api/web/currentuser,
+                 Rol = Administrador, todas las banderas en «Si».
+    BomConfig -> LecturaGlobal = Si, EscrituraGlobal = Si.
+
+---------------------------------------------------------------------
+ RELACIONES
+---------------------------------------------------------------------
+
+  BomTajos (1)  ────<  (N) BomLineas  ────<  (N) BomEstaciones
+
+  BomLineas.Tajo        -> BomTajos.Title
+  BomEstaciones.LineaId -> BomLineas.Title
+  BomEstaciones.Tajo    -> BomTajos.Title
+
+  Para MOVER una estacion de sitio solo se actualizan 4 campos:
+  LineaId, Tajo, Latitud, Longitud.
+  Las lineas y los tajos NO se tocan.
+
+---------------------------------------------------------------------
+ LISTA 1 — BomTajos           (9 filas)
+---------------------------------------------------------------------
+Los TAJOS: el lugar.
+
+| Columna            | Tipo            | Oblig. | Ejemplo              |
+|--------------------|-----------------|--------|----------------------|
+| Title              | Texto (1 linea) |   SI   | LA-PUENTE            |
+| Nombre             | Texto (1 linea) |   SI   | La Puente             |
+| Zona               | Texto (1 linea) |        | Zona Norte            |
+| Latitud            | Numero          |   SI   | 11.147260788876038    |
+| Longitud           | Numero          |   SI   | -72.54038693310449    |
+| Aproximado         | Si/No           |        | No                   |
+| Fuente             | Texto (1 linea) |        | [WGS84] ...          |
+| FechaActualizacion | Fecha           |        | 2026-10-23           |
+
+---------------------------------------------------------------------
+ LISTA 2 — BomLineas          (0 filas por ahora)
+---------------------------------------------------------------------
+Las LINEAS DE BOMBE: el tramo de tuberia.
+
+| Columna            | Tipo            | Oblig. | Ejemplo                        |
+|--------------------|-----------------|--------|--------------------------------|
+| Title              | Texto (1 linea) |   SI   | LIN-LA-PUENTE-01               |
+| Nombre             | Texto (1 linea) |   SI   | Linea de Bombeo La Puente - 1   |
+| Tajo               | Texto (1 linea) |   SI   | LA-PUENTE                      |
+| Estado             | Eleccion        |   SI   | disponible                     |
+| Geometria          | Texto multilinea|        | [[-72.5758,11.1256],[...]]     |
+| FechaActualizacion | Fecha           |        | 2026-10-23                     |
+
+  Estado (eleccion):  disponible | mantenimiento | no-disponible
+
+  Geometria: texto con JSON. OJO el orden es LONGITUD primero:
+        [[-72.5758,11.1256],[-72.5740,11.1208],[-72.5720,11.1208]]
+  No se escribe a mano: lo genera el modo trazado de la app.
+
+---------------------------------------------------------------------
+ LISTA 3 — BomEstaciones       (9 filas)
+---------------------------------------------------------------------
+Las ESTACIONES / BOMBAS: los puntos del mapa.
+
+| Columna            | Tipo            | Oblig. | Ejemplo            |
+|--------------------|-----------------|--------|--------------------|
+| Title              | Texto (1 linea) |   SI   | EST-TABACO-B1      |
+| Nombre             | Texto (1 linea) |   SI   | Estacion Tabaco B1 |
+| LineaId            | Texto (1 linea) |        | (vacio en Fase 1)  |
+| Tajo               | Texto (1 linea) |   SI   | TABACO             |
+| Estado             | Eleccion        |   SI   | operativo          |
+| Tipo               | Eleccion        |        | estacion           |
+| Latitud            | Numero          |   SI   | 11.1208            |
+| Longitud           | Numero          |   SI   | -72.5720           |
+| PosicionM          | Numero          |        | 1850               |
+| Aproximado         | Si/No           |        | Si                 |
+| FechaActualizacion | Fecha           |        | 2026-10-23         |
+
+  Estado (eleccion):  operativo | alerta | fuera-servicio
+  Tipo (eleccion):    estacion | empalme | sumidero
+
+  Title es la clave y NO se cambia cuando la estacion se mueve.
+
+---------------------------------------------------------------------
+ LISTA 4 — BomHistoricoOperacion   (historico diario de operacion)
+---------------------------------------------------------------------
+Una fila = UNA bomba en UN dia. La alimenta el formulario de control
+de horas. 12 columnas; el orden es el del formulario.
+
+| Columna        | Tipo            | Ejemplo                          |
+|----------------|-----------------|----------------------------------|
+| Title          | Texto (1 linea) | REG-1000                         |
+| ID_Registro    | Texto (1 linea) | REG-1000                         |
+| Fecha          | Fecha           | 2026-10-27                       |
+| Responsable    | Texto (1 linea) | Ana Maria Gomez                  |
+| Tajo           | Texto (1 linea) | TABACO                           |
+| Estacion       | Texto (1 linea) | BOM-6                            |
+| HorasOperacion | Numero          | 21                               |
+| HorasStandby   | Numero          | 3                                |
+| CodigoStandby  | Texto (1 linea) | Embalse lleno                    |
+| HorasDown      | Numero          | 0                                |
+| CodigoDown     | Texto (1 linea) | Ninguno                          |
+| RolUsuario     | Texto (1 linea) | Operador                         |
+| EstadoActual   | Eleccion        | Operativo | Standby | Down        |
+
+REGLAS DE LOS DATOS
+- HorasOperacion + HorasStandby + HorasDown deberian sumar 24.
+  Si no suman 24 la app NO lo corrige: lo marca como inconsistente
+  en la ficha (tarjeta "Filas que no suman 24 h").
+- "Ninguno" en CodigoStandby / CodigoDown = sin motivo. La app lo
+  excluye de las tortas y de los motivos acumulados.
+
+ESTADO ACTUAL (columna EstadoActual) — IMPORTANTE
+Es un HECHO PUNTUAL, NO se deriva de las horas.
+El operador lo deja al cerrar el reporte del dia. Caso real que
+justifica la columna:
+   HorasDown = 24, HorasOperacion = 0, EstadoActual = Operativo
+   -> "estuvo caida todo el dia, la repararon y ya esta corriendo".
+Si el estado se dedujera de las horas, esa bomba quedaria roja para
+siempre aunque ya este operando.
+
+USO EN LA APP
+- SPApi.getHistoricoOperacion(estacion)  -> historico completo de una bomba
+- SPApi.getEstadosVigentes()             -> ultimo EstadoActual de cada bomba
+- Un reporte de mas de CONFIG.historico.horasVigencia (48 h) NO se
+  pinta como estado actual: se marca "Sin reporte reciente".
+- El color del mapa lo sigue mandando BomEstaciones.Estado. El estado
+  reportado se muestra EN PARALELO y, si discrepan, se avisa
+  ("Diferencia sin conciliar") en vez de elegir uno en silencio.
+
+VOLCADO DESDE EXCEL
+ 1. powershell -ExecutionPolicy Bypass -File tools\excel-historico-json.ps1 -Origen "data\HistoricoBombas.xlsx"
+    -> genera data/historico-operacion.json
+ 2. powershell -ExecutionPolicy Bypass -File tools\crear-columna-estado.ps1
+    -> crea la columna y recarga las filas
+
+⚠ NO volcar 2500 filas desde el navegador con Promise.all: SharePoint
+  bloquea el sitio (Throttle.htm, HTTP 406 en todo). Usar lotes de 6-10
+  con pausa, o el script de PowerShell.
+
+---------------------------------------------------------------------
+ LISTA 5 — BomCurvasSecado   (curva de secado de cada sumidero)
+---------------------------------------------------------------------
+Una fila = UN SUMIDERO en UNA FECHA. Es el nivel de agua registrado en el
+sumidero, comparado con su cota de control (nivel maximo permitido).
+Se dibuja en el PANEL DEL TAJO, en la columna central, entre las bombas y
+la panoramica. Solo los tajos declarados en CONFIG.curvasSecado.sumideros
+reservan esa columna; el resto conserva su panel de dos columnas.
+
+| Columna         | Tipo            | Ejemplo        |
+|-----------------|-----------------|----------------|
+| Title           | Texto (1 linea) | TABACO\|2026-01-02 |
+| Tajo            | Texto (1 linea) | TABACO         |
+| Fecha           | Fecha           | 2026-01-02     |
+| NivelRegistrado | Numero          | -172.70        |
+| CotaControl     | Numero          | -180.00        |
+| Comentarios     | Texto multilinea| SIN ACCESO     |
+
+REGLAS DE LOS DATOS
+- Title es la clave estable "TAJO|YYYY-MM-DD": recargar el mismo archivo
+  actualiza la fila en lugar de duplicarla.
+- Tajo va en MAYUSCULAS, igual que en BomEstaciones y BomHistoricoOperacion.
+- NivelRegistrado VACIO = no hubo medicion ese dia. NO escribir 0:
+  la grafica deja un hueco, mientras que un 0 se dibuja como lectura real
+  (nivel 0 m, el agua al borde del banco). Si no hubo medicion pero se
+  conoce el motivo, se deja el nivel vacio y se escribe el comentario.
+- CotaControl se repite en cada fila para que un cambio de cota quede
+  registrado por fecha (la grafica lo dibuja como escalon).
+- La app NO interpreta el exceso de nivel como alerta: no hay criterio
+  operativo definido. Se muestran las dos series y la comparacion queda
+  a la vista del lector.
+
+QUE NUMEROS ESPERAR (del consolidado DocExt\NivelesConsolidado.csv)
+  TABACO     lecturas=224  comentSinLectura= 7  total=231
+  LA-PUENTE  lecturas=206  comentSinLectura=22  total=228
+  EWP        lecturas=254  comentSinLectura=60  total=314
+  TOTAL      lecturas=684  comentSinLectura=89  total=773
+
+CARGA
+  powershell -ExecutionPolicy Bypass -File tools\curvas-secado-json.ps1
+    -> genera data/curvas-secado.json (UTF-8, un registro por fila)
+  El JSON tiene la misma forma que la lista: se puede volcar con un script
+  de PowerShell en lotes, como BomHistoricoOperacion.
+
+AVISO CONOCIDO
+  Dos filas de LA-PUENTE (2026-10-20 y 2026-10-21) traen 178.93 y 178.96
+  cuando el rango del año es -182 a -185 y la cota es -150: parece un
+  error de captura con el signo cambiado. Se cargan tal cual (el dato
+  original nunca se altera) pero la grafica NO las dibuja: avisa
+  "2 lectura(s) fuera de escala" y el valor queda en la tabla de detalle.
+  Confirmar con Operacion si son validas o hay que corregir el origen.
+
+USO EN LA APP
+- SPApi.getCurvasSecado(tajo)  -> registros ordenados por fecha
+- App.showTajoPanel(tajoId)   -> monta el panel; si el tajo tiene curva,
+                                  anade la columna central
+
+=====================================================================
+ FOTOS
+=====================================================================
+Como ADJUNTOS del item de BomEstaciones (no hace falta ninguna columna).
+La app los pide al abrir la ficha de la estacion y los muestra en miniatura
+(clic para ampliar).
+
+=====================================================================
+ DATOS PARA CARGAR
+=====================================================================
+
+BOMTAJOS (9 filas)
+Title          | Nombre      | Zona       | Latitud             | Longitud             | Aprox
+LA-PUENTE      | La Puente   | Zona Norte | 11.147260788876038  | -72.54038693310449   | No
+TABACO         | Tabaco      | Zona Norte | 11.125661386894011  | -72.57583260576286   | No
+COMUNEROS      | Comuneros   | Zona Sur   | 11.031936761284761  | -72.68597948299141   | No
+PATILLA        | Patilla     | Zona Centro| 11.050530680255102  | -72.71335969975783   | No
+EWP            | EWP         | Zona Centro| 11.090771182102637  | -72.66857673921683   | No
+OREGANAL       | Oreganal    | Zona Sur   | 10.980839850340725  | -72.72421464089733   | No
+TAJO-100       | Tajo 100    | Zona Sur   | 11.026447229057021  | -72.71053743326118   | No
+ANNEX          | Annex       | Zona Norte | 11.049254560027341  | -72.63877967315106   | No
+TAJO-831       | Tajo 831    | [POR DEFINIR] | (vacio)          | (vacio)              | Si
+
+BOMESTACIONES (9 filas)
+Title            | Nombre                | Tajo       | Latitud    | Longitud   | Estado    | Tipo
+EST-CRS         | Estacion CRS          | [POR DEFINIR] | 11.1101 | -72.6353 | operativo | estacion
+EST-LA-PUENTE-01| Estacion La Puente 1  | LA-PUENTE  | 11.1529   | -72.5590 | operativo | estacion
+EST-LA-PUENTE-02| Estacion La Puente 2  | LA-PUENTE  | 11.1532   | -72.5586 | operativo | estacion
+EST-LA-PUENTE-03| Estacion La Puente 3  | LA-PUENTE  | 11.1485   | -72.5516 | operativo | estacion
+EST-LA-PUENTE-04| Estacion La Puente 4  | LA-PUENTE  | 11.1486   | -72.5519 | operativo | estacion
+EST-LA-PUENTE-05| Estacion La Puente 5  | LA-PUENTE  | 11.1463   | -72.5422 | operativo | estacion
+EST-COMUNEROS-01| Sumidero Comuneros     | COMUNEROS  | 11.0312   | -72.6928 | operativo | sumidero
+EST-TABACO-B1   | Estacion Tabaco B1    | TABACO     | 11.1208   | -72.5720 | operativo | estacion
+EST-TABACO-B2   | Estacion Tabaco B2    | TABACO     | 11.1189   | -72.5699 | operativo | estacion
+EST-TABACO-B3   | Estacion Tabaco B3    | TABACO     | 11.1201   | -72.5639 | operativo | estacion
+EST-TABACO-140  | Estacion Tabaco 140   | TABACO     | 11.1494   | -72.5651 | operativo | estacion
+
+  Aproximado = Si en todas (vienen de foto, no de GPS topografico).
+  FechaActualizacion = 2026-10-23 en todas.
+
+  NOTA: la coordenada exacta de cada estacion y su foto van en el
+  Excel original. Si prefieres que el ajuste lo haga yo al cargar,
+  dime y te genero el CSV.
+
+=====================================================================
+ RESILIENCIA OFFLINE / RECONEXIÓN (v14.66-v14.67)
+=====================================================================
+
+TRES FALLOS CORREGIDOS Y SU CAUSA EXACTA
+
+ 1) FALSO «Tu cuenta no está registrada en BomUsers» al cortar el Wi-Fi
+    CAUSA: `leerUsuariosBombeo()`, `leerConfigBombeo()` y `leerRolesBombeo()`
+    tenían un `catch(() => [])` / `.catch(() => ({}))`. Cualquier fallo —red,
+    401, página de login— devolvía una colección VACÍA, y
+    `getPermisosBombeo()` interpretaba ese vacío como «la persona no figura
+    en la lista». Un fallo de red se convertía en un dato de negocio.
+    ARREGLO: los lectores propagan el error con su TIPO; `getPermisosBombeo()`
+    devuelve `disponible: false` + `fallo: "red" | "sesion"` + `listado: null`.
+    El mensaje «no está registrada» solo puede salir de una lectura REAL 200
+    con 0 coincidencias.
+
+ 2) BANNER PEGADO Y PÉRDIDA DE SESIÓN AL RECONECTAR
+    CAUSA: (a) el evento `online` lanzaba `cargarContexto()` sin revalidar
+    permisos, así que el estado degradado se quedaba hasta recargar a mano;
+    (b) `fetchJson` usaba `credentials: "include"` y trataba una redirección
+    al login como «respuesta sin JSON» = «0 filas»; (c) el cambio de rol en
+    caliente hacía `location.reload()` a los 1.2 s, que con la sesión a medio
+    renovar terminaba en el login de Microsoft.
+    ARREGLO: `revalidarTrasReconectar()` — espera 2.5 s de estabilización,
+    reintenta 1 vez a los 3 s, invalida cachés, consulta `sesionViva()`,
+    reaplica permisos EN CALIENTE y luego sincroniza la cola. Nunca recarga.
+    `fetchJson` usa `credentials: "same-origin"` y detecta `opaqueredirect`,
+    `redirected` a `login.microsoftonline…` y `Content-Type: text/html`.
+    `aplicarPermisoNuevoEnCaliente()` ya no recarga: repinta y avisa.
+
+ 3) EDICIÓN OFFLINE Y EVASIÓN DEL ROL `Tecnico`
+    CAUSA: el bloqueo por `PuedeEditarExistentes` dependía de la lectura en
+    vivo; sin red, el modal se abría editable. Y la cola hacía MERGE sobre
+    cualquier fila existente, sin mirar el rol.
+    ARREGLO: el bloqueo se decide con `estado.registros` (caché local), así
+    que resiste sin red. En `sincronizarItem()` se consulta con GET fresco si
+    ya existe fila: si existe y el rol NO puede editar, el ítem se DESCARTA
+    con aviso explícito («Envío descartado para bomba 5000XXX…») y SharePoint
+    no se toca.
+
+CONTRATO DE `errorTipo()` (js/sharepoint-api.js)
+  RED    → `!navigator.onLine`, `Failed to fetch`, DNS/proxy, timeout, 5xx.
+  SESION → 401/403, `opaqueredirect`, redirección a login, HTML de login.
+  DATO   → 200 JSON válido (único caso en que 0 filas significa algo).
+
+REGLA ANTI-RECARGA
+  El único `location.reload()` de la aplicación es el botón MANUAL
+  «Reconectar» del banner de sesión. Ningún error de red, 401, HTML ni
+  degradación offline recarga la página.
+
+CANDADO DE PERMISOS EN CALIENTE
+  `vigilarPermisos()` solo aplica un cambio de rol si la relectura devuelve
+  `disponible: true` (respuesta real del servidor). Si falla, conserva el rol
+  vigente y no avisa de nada.
+
+=====================================================================
+
+La operacion NO reporta un consolidado diario de 24 h: reporta DOS
+turnos de 12 h. La identidad de un registro pasa a ser
+
+    TAJO + FECHA_CAPTUTA + TURNO + BOMBA
+
+de modo que el Diurno y el Nocturno del mismo dia son FILAS DISTINTAS y
+ninguno sobrescribe al otro, ni en SharePoint ni en la cola offline.
+
+COLUMNA NUEVA
+
+| Columna | Tipo            | Valores            | Obligatoria |
+|---------|-----------------|--------------------|-------------|
+| TURNO   | Eleccion        | Diurno, Nocturno   | NO          |
+
+  - EntityPropertyName / InternalName / StaticName = TURNO (verificado).
+  - Id del campo: 131cc697-c10d-4be1-bedb-7d79b527244b
+  - Agregada a la vista predeterminada con
+        POST .../views(guid'<view>')/viewfields/addviewfield('TURNO')
+    (un MERGE sobre ViewFields responde 400: 'results' no existe en
+    SP.ViewFieldCollection).
+  - NO es obligatoria a proposito: las filas historicas anteriores a
+    v14.57 quedan con TURNO vacio y se interpretan como registro LEGADO
+    de 24 h. NO se rellenan ni se migran.
+
+REGLA DE TURNO (UTC-5, America/Bogota, nunca el reloj de la tablet)
+
+    06:00 - 17:59  -> Diurno,   fecha operativa = hoy
+    18:00 - 23:59  -> Nocturno, fecha operativa = hoy
+    00:00 - 05:59  -> Nocturno, fecha operativa = AYER
+                      (segunda mitad del turno que empezo a las 6 p.m.)
+
+  Implementada UNA sola vez en js/sharepoint-api.js:
+      SPApi.turnoActual()      -> { turno, fecha, hora, minuto, iso }
+      SPApi.partesBogota()     -> partes de fecha/hora en UTC-5
+      SPApi.normalizarTurno()  -> "Diurno" | "Nocturno" | ""
+      SPApi.prioridadTurno()   -> desempate Nocturno(3) > Diurno(2) > legado(1)
+      SPApi.HORAS_TURNO = 12
+  La vista de captura la envuelve; el mapa y los reportes la consumen.
+
+REGLAS DE NEGOCIO
+
+  - Cada registro vale 12 h. La validacion inteligente sigue igual: si lo
+    digitado ya suma exactamente 12, los vacios se asumen 0.
+  - Bloqueo de Tecnico: aplica SOLO si existe fila confirmada para ESE
+    Tajo + Fecha + Turno + Bomba. Un Diurno reportado NO bloquea el
+    Nocturno: el tecnico lo abre como pendiente.
+  - Estado vigente del mapa: el registro mas reciente con
+    (FECHA_CAPTUTA desc, prioridadTurno desc, ID desc).
+  - Consolidacion de lectura: la ficha y las graficas SUMAN Diurno +
+    Nocturno (12 + 12 = 24 h). Un dia con un solo turno muestra
+    «12 / 24 h · Solo Diurno». Una fila legada (TURNO vacio) se muestra
+    tal cual, sin sumarle nada.
+  - Un legado NUNCA se sobrescribe con una fila de 12 h: si el legado
+    existe, el turno se bloquea en solo lectura para Tecnico y se avisa.
+
+COLUMNA EN LA VISTA PREDETERMINADA
+  Si la columna TURNO se deja fuera, la rejilla de SharePoint puede
+  compilar el esquema antes de que exista el campo y mostrar celdas
+  vacias aunque REST devuelva los valores correctos. Verificar con
+
+    GET /_api/web/lists(guid'738699cc-df7d-441e-b006-605bc9ad6137')
+        /views(guid'<defaultview>')?$select=ListViewXml
+
+  y que el XML contenga <FieldRef Name="TURNO" />.
+
+=====================================================================
+
+=====================================================================
+BomBitacoraEstados - BITACORA DE CAMBIOS DE ESTADO (v14.71)
+=====================================================================
+
+PROPOSITO
+  Registra los eventos de cambio de estado que ocurren DURANTE el dia,
+  sin esperar al cierre de horas y sin contaminar BomRegistrosForm.
+  Una fila por EVENTO: la misma bomba puede tener N filas en el dia.
+  Es un libro de eventos APPEND-ONLY: nunca se actualiza ni se borra
+  un evento anterior.
+
+IDENTIDAD EN EL SITIO
+  Titulo       : BomBitacoraEstados
+  GUID         : 1624cec1-9937-4ca1-a887-d164e4c47543
+  Plantilla    : 100 (Lista generica)
+  EntityType   : SP.Data.BomBitacoraEstadosListItem
+  Config JS    : CONFIG.sharePoint.lists.bitacoraEstados
+
+ESQUEMA (InternalName = EntityPropertyName en todos)
+  Title            Texto     Codigo de envio: BT-YYYYMMDD-TAJO-BOMBA-ID
+  BOMBA            Texto     INDEXADA. Codigo de la bomba (ej. 5000299)
+  TAJO             Texto     Clave del tajo (TABACO, EWP, CRS...)
+  ESTACION         Texto     Codigo de estacion; hoy igual a BOMBA
+  ESTADO           Eleccion  Operativo | Standby | Down
+  MOTIVO_STANDBY   Texto     Codigo del catalogo de standby
+  MOTIVO_DOWN      Texto     Codigo del catalogo de down
+  OBSERVACIONES    Nota      Multilinea (4 lineas), opcional
+  FECHA_HORA       FechaHora INDEXADA. Momento exacto del evento (UTC)
+  TECNICO          Texto     Nombre de quien reporta
+  TURNO_REF        Texto     Metadato calculado en UTC-5:
+                             06:00-17:59 = Diurno, 18:00-05:59 = Nocturno
+                             El usuario NO lo ve ni lo selecciona.
+
+VISTA PREDETERMINADA
+  Titulo: 'Todos los elementos'
+  Id    : 754c2c0f-b1f1-4da8-95a1-4a2fa5d3063d
+  Los 10 campos estan agregados con
+    POST /views(guid'...')/viewfields/addviewfield('<Campo>')
+  (el MERGE del viewfields devuelve 400; solo addviewfield funciona).
+
+PERMISOS (herencia ROTA, matriz espejo de BomRegistrosForm)
+  CO Cerrejon - M365 ... Owners          Control total
+  CO Cerrejon - M365 ... Visitors        Leer
+  CO Cerrejon - M365 ... Members         Editar
+  Bombeo Administradores   (132)         Control total
+  Bombeo Supervisores      (131)         Editar
+  Bombeo Registradores     (130)         Colaborar
+
+  Aplicado con breakroleinheritance(copyRoleAssignments=true,
+  clearSubscopes=true) y seis addroleassignment(principalid,roledefid).
+
+ESTADO VIGENTE UNIFICADO
+  Para pintar el color de una bomba se compara el ultimo evento de esta
+  lista contra el ultimo registro de BomRegistrosForm y se toma el MAS
+  RECIENTE por timestamp. Asi un Down reportado a las 10:15 se ve en el
+  mapa al instante, sin esperar al cierre de horas.
+
+COMPUERTA
+  El sello combinado de getSelloLista() incluye esta lista, tanto en
+  Registro-Diario.aspx (30 s) como en Bombeo.aspx (60 s), y se limpia en
+  SPApi.invalidarTodo().
+
+REGLA DE ESCRITURA
+  Solo POST. Nunca MERGE ni DELETE automatico. Cada envio crea una fila
+  nueva: dos estados sobre la misma bomba dejan DOS filas.
+

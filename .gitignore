@@ -1,0 +1,38 @@
+# ------------------------------------------------------------
+# Copias de seguridad locales (tools/snapshots.*)
+# No forman parte de la aplicacion ni deben subirse a SharePoint.
+# ------------------------------------------------------------
+snapshots/
+_restore-*/
+entrega/
+
+# ------------------------------------------------------------
+# Paquete de entrega
+# ZIP completo del proyecto generado para moverlo a otro equipo.
+# Pesa ~63 MB y su contenido ya esta versionado archivo por archivo:
+# subirlo duplicaria el repositorio y volveria inservible cada diff.
+# ------------------------------------------------------------
+IntranetEnergia.zip
+*.zip
+
+# ------------------------------------------------------------
+# Artefactos de extraccion de Office
+# DocExt/_magnex es el contenido descomprimido de un .xlsx que se
+# estaba analizando con tools/analizar-xlsx.html (cientos de .xml
+# internos de OpenXML). NO es documentacion: se regenera desde el
+# .xlsx original, que si esta versionado. El resto de DocExt
+# (PDF, XLSX, KML, CSV, MD y la demo HTML) SI se versiona.
+# ------------------------------------------------------------
+DocExt/_magnex/
+DocExt/_magnex.zip
+DocExt/_extraccion-temporal/
+
+# Sistema / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Node (no se usa en este proyecto, pero por si acaso)
+node_modules/

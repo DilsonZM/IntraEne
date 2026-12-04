@@ -1,0 +1,42 @@
+{
+  "id": "./Registro-Diario.aspx",
+  "name": "Sistema de Bombeo",
+  "short_name": "Sistema de Bombeo",
+  "description": "Sistema de Bombeo: registro de horas de operación, standby y paradas de los equipos por tajo. Superintendencia de Energía - Mina Cerrejón.",
+  "lang": "es-CO",
+  "dir": "ltr",
+  "start_url": "./Registro-Diario.aspx?source=pwa",
+  "scope": "../",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui", "browser"],
+  "orientation": "any",
+  "theme_color": "#00649E",
+  "background_color": "#FFFFFF",
+  "categories": ["business", "productivity", "utilities"],
+  "icons": [
+    {
+      "src": "../img/pwa-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "../img/pwa-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "../img/pwa-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "../img/pwa-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -1,0 +1,183 @@
+﻿{
+    "generado":  "2026-11-18",
+    "fuente":  "BomHistoricoOperacion + EstacionesBombas.csv",
+    "total":  16,
+    "mapa":  [
+                 {
+                     "bombaHistorica":  "B1-5000304",
+                     "bomba":  "5000304",
+                     "tajoHistorico":  "TABACO",
+                     "estacionActual":  "ESTA043",
+                     "ubicacionHoy":  "TALLER",
+                     "estadoBombaHoy":  "DO",
+                     "tajoExiste":  true,
+                     "bombaEnTaller":  true,
+                     "estacionEncontrada":  true
+                 },
+                 {
+                     "bombaHistorica":  "B1-5000329",
+                     "bomba":  "5000329",
+                     "tajoHistorico":  "TABACO",
+                     "estacionActual":  "ESTA145",
+                     "ubicacionHoy":  "TABACO",
+                     "estadoBombaHoy":  "DI",
+                     "tajoExiste":  true,
+                     "bombaEnTaller":  false,
+                     "estacionEncontrada":  true
+                 },
+                 {
+                     "bombaHistorica":  "B1-5000333",
+                     "bomba":  "5000333",
+                     "tajoHistorico":  "TABACO",
+                     "estacionActual":  "ESTA149",
+                     "ubicacionHoy":  "TABACO",
+                     "estadoBombaHoy":  "DI",
+                     "tajoExiste":  true,
+                     "bombaEnTaller":  false,
+                     "estacionEncontrada":  true
+                 },
+                 {
+                     "bombaHistorica":  "B2-5000286",
+                     "bomba":  "5000286",
+                     "tajoHistorico":  "TABACO",
+                     "estacionActual":  "ESTA038",
+                     "ubicacionHoy":  "TABACO",
+                     "estadoBombaHoy":  "DI",
+                     "tajoExiste":  true,
+                     "bombaEnTaller":  false,
+                     "estacionEncontrada":  true
+                 },
+                 {
+                     "bombaHistorica":  "B2-5000335",
+                     "bomba":  "5000335",
+                     "tajoHistorico":  "TABACO",
+                     "estacionActual":  "ESTA151",
+                     "ubicacionHoy":  "TABACO",
+                     "estadoBombaHoy":  "DI",
+                     "tajoExiste":  true,
+                     "bombaEnTaller":  false,
+                     "estacionEncontrada":  true
+                 },
+                 {
+                     "bombaHistorica":  "B2-5000341",
+                     "bomba":  "5000341",
+                     "tajoHistorico":  "TABACO",
+                     "estacionActual":  "ESTA157",
+                     "ubicacionHoy":  "TABACO",
+                     "estadoBombaHoy":  "DI",
+                     "tajoExiste":  true,
+                     "bombaEnTaller":  false,
+                     "estacionEncontrada":  true
+                 },
+                 {
+                     "bombaHistorica":  "B3-5000299",
+                     "bomba":  "5000299",
+                     "tajoHistorico":  "TABACO",
+                     "estacionActual":  "ESTA042",
+                     "ubicacionHoy":  "TABACO",
+                     "estadoBombaHoy":  "DI",
+                     "tajoExiste":  true,
+                     "bombaEnTaller":  false,
+                     "estacionEncontrada":  true
+                 },
+                 {
+                     "bombaHistorica":  "B3-5000340",
+                     "bomba":  "5000340",
+                     "tajoHistorico":  "TABACO",
+                     "estacionActual":  "ESTA156",
+                     "ubicacionHoy":  "TABACO",
+                     "estadoBombaHoy":  "DI",
+                     "tajoExiste":  true,
+                     "bombaEnTaller":  false,
+                     "estacionEncontrada":  true
+                 },
+                 {
+                     "bombaHistorica":  "B3-5000354",
+                     "bomba":  "5000354",
+                     "tajoHistorico":  "TABACO",
+                     "estacionActual":  "ESTA170",
+                     "ubicacionHoy":  "TABACO",
+                     "estadoBombaHoy":  "DI",
+                     "tajoExiste":  true,
+                     "bombaEnTaller":  false,
+                     "estacionEncontrada":  true
+                 },
+                 {
+                     "bombaHistorica":  "5000336",
+                     "bomba":  "5000336",
+                     "tajoHistorico":  "CRS",
+                     "estacionActual":  "ESTA152",
+                     "ubicacionHoy":  "ANNEX",
+                     "estadoBombaHoy":  "DI",
+                     "tajoExiste":  false,
+                     "bombaEnTaller":  false,
+                     "estacionEncontrada":  true
+                 },
+                 {
+                     "bombaHistorica":  "5000328",
+                     "bomba":  "5000328",
+                     "tajoHistorico":  "CRS",
+                     "estacionActual":  "ESTA144",
+                     "ubicacionHoy":  "ANNEX",
+                     "estadoBombaHoy":  "DI",
+                     "tajoExiste":  false,
+                     "bombaEnTaller":  false,
+                     "estacionEncontrada":  true
+                 },
+                 {
+                     "bombaHistorica":  "5000228",
+                     "bomba":  "5000228",
+                     "tajoHistorico":  "CRS",
+                     "estacionActual":  "ESTA036",
+                     "ubicacionHoy":  "PATILLA",
+                     "estadoBombaHoy":  "DI",
+                     "tajoExiste":  false,
+                     "bombaEnTaller":  false,
+                     "estacionEncontrada":  true
+                 },
+                 {
+                     "bombaHistorica":  "5000228",
+                     "bomba":  "5000228",
+                     "tajoHistorico":  "",
+                     "estacionActual":  "ESTA036",
+                     "ubicacionHoy":  "PATILLA",
+                     "estadoBombaHoy":  "DI",
+                     "tajoExiste":  false,
+                     "bombaEnTaller":  false,
+                     "estacionEncontrada":  true
+                 },
+                 {
+                     "bombaHistorica":  "5000272",
+                     "bomba":  "5000272",
+                     "tajoHistorico":  "EMBALSE 140",
+                     "estacionActual":  "ESTA133",
+                     "ubicacionHoy":  "LA PUENTE",
+                     "estadoBombaHoy":  "DI",
+                     "tajoExiste":  false,
+                     "bombaEnTaller":  false,
+                     "estacionEncontrada":  true
+                 },
+                 {
+                     "bombaHistorica":  "5000281",
+                     "bomba":  "5000281",
+                     "tajoHistorico":  "EMBALSE 140",
+                     "estacionActual":  "ESTA092",
+                     "ubicacionHoy":  "LA PUENTE",
+                     "estadoBombaHoy":  "DI",
+                     "tajoExiste":  false,
+                     "bombaEnTaller":  false,
+                     "estacionEncontrada":  true
+                 },
+                 {
+                     "bombaHistorica":  "5000282",
+                     "bomba":  "5000282",
+                     "tajoHistorico":  "EMBALSE 140",
+                     "estacionActual":  "ESTA093",
+                     "ubicacionHoy":  "TALLER",
+                     "estadoBombaHoy":  "DI",
+                     "tajoExiste":  false,
+                     "bombaEnTaller":  true,
+                     "estacionEncontrada":  true
+                 }
+             ]
+}

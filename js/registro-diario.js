@@ -1,0 +1,11148 @@
+﻿/* ============================================================
+   REGISTRO DIARIO DE BOMBEO — vista de captura
+   ------------------------------------------------------------
+   Página independiente (pages/Registro-Diario.aspx). NO se enlaza
+   desde el menú, el mapa ni ninguna otra página.
+
+   QUÉ HACE
+     1. El técnico elige TAJO y FECHA.
+     2. Se dibuja un esquema SVG con las LÍNEAS COMPLETAS del tajo, sus
+        bombas en orden de recorrido, los niveles y el sentido del flujo.
+     3. Al pulsar una bomba se abre la ventana de registro con los campos
+        reales de BomRegistrosForm.
+     4. Al guardar se escribe en BomRegistrosForm, la MISMA lista que
+        consumen el mapa, las fichas, los indicadores y los reportes.
+
+   AISLAMIENTO
+     · El script solo lo carga Registro-Diario.aspx.
+     · Todo el estado vive en un IIFE propio: no hay variables globales
+       salvo `window.RegistroDiario`, expuesto solo para depuración.
+     · Los estilos van prefijados con `.rd-` en css/registro-diario.css.
+
+   FUENTES DE DATOS (todas existentes, no se creó ninguna lista)
+     · CONFIG.lineasCompletas  → definición de líneas y bombas
+     · SPApi.getMapaEstaciones → posición (estación) ↔ bomba, nivel, tajo
+     · SPApi.getHistoricoForm  → registros existentes por bomba y fecha
+     · BomRegistrosForm        → destino del guardado
+   ============================================================ */
+
+(function () {
+    "use strict";
+
+    /* ---------- Constantes ---------- */
+
+    var LISTA_REGISTROS = null;      // se resuelve desde CONFIG al iniciar
+
+    /* Categorías de estado admitidas por la lista (columna ESTADO, Choice).
+       Son EXACTAMENTE las del catálogo de SharePoint: no se inventan. */
+    var ESTADOS = ["Operativo", "Standby", "Down"];
+
+    /* Horas de un TURNO. La operación reporta dos turnos de 12 h por día
+       (Diurno y Nocturno); el consolidado de 24 h solo existe en las filas
+       históricas anteriores a esta regla. Se toma de la capa compartida
+       para que no haya dos definiciones distintas. */
+    var HORAS_TURNO = (window.SPApi && window.SPApi.HORAS_TURNO) || 12;
+    var TURNOS = (window.SPApi && window.SPApi.TURNOS) || ["Diurno", "Nocturno"];
+
+    /* Prefijo del identificador de envío de ESTA vista. No reutiliza
+       MIG-OCT26 / MIG-NOV26: esos son lotes históricos migrados. */
+    var PREFIJO_ENVIO = "RD";
+
+    var COLORES = {
+        operativo: "#30903A",
+        standby: "#E8B900",
+        down: "#BC3D17",
+        "en proceso": "#6c757d",
+        "sin estado": "#B0B8BF"
+    };
+
+    /* ---------- Estado del módulo ---------- */
+
+    var estado = {
+        tajo: "",
+        fecha: "",
+        turno: "Diurno",          // turno activo de la captura
+        /* Modo de captura (v14.71):
+             "horas"  → cierre de turno de 12 h (comportamiento histórico).
+             "estado" → reporte en vivo de Operativo/Standby/Down, sin horas
+                        ni turno; cada envío crea un evento en BomBitacoraEstados. */
+        modo: "horas",
+        tecnico: "",
+        loginName: "",            // identidad de la sesión (para revalidar sin red)
+        mapa: {},                 // ESTAxxx → { bomba, nivel, tajo, linea }
+        estaciones: [],           // estaciones del mapa operativo
+        definiciones: [],         // CONFIG.lineasCompletas del tajo
+        lineas: [],               // líneas resueltas con sus equipos
+        bombas: [],               // bombas únicas del tajo
+        registros: {},            // bomba → fila existente de la fecha
+        estadosPorBomba: {},      // bomba → { estado, fecha, idEnvio, itemId }
+        /* Reportes de ESTADO en vivo hechos desde esta tablet en la fecha
+           operativa. Es un mapa APARTE de `registros` a propósito:
+           `registros` es exclusivo de los cierres de horas de
+           `BomRegistrosForm`. Mezclarlos hacía que el modal de horas creyera
+           que «ya existe un registro del turno» y bloqueara al Técnico con un
+           registro fantasma. */
+        reportesEstado: {},
+        cargando: false,
+        peticion: 0,              // guardia contra respuestas cruzadas
+        bombaAbierta: null,
+        sucio: false              // hay cambios sin guardar en el modal
+    };
+
+    /* ============================================================
+       PERMISOS RESUELTOS (Fase 4 + Fase 7)
+       ------------------------------------------------------------
+       `SPApi.getPermisosBombeo()` ya devuelve el cruce de las tres fuentes
+       (BomUsers + BomConfig + EffectiveBasePermissions). Aquí se aplica la
+       precedencia de MÍNIMO PRIVILEGIO y se decide qué puede hacer el
+       usuario en esta vista.
+
+       Regla de precedencia, de más fuerte a más débil:
+         1. BomConfig.EscrituraGlobal = No  → Solo vista en TODA la app.
+         2. Sin AddListItems en la lista    → Solo vista (SharePoint manda).
+         3. Sin fila / Activo = No / SoloVista = Sí / Rol = SoloVista
+                                            → Solo vista.
+         4. Tajo activo fuera de TajosPermitidos
+                                            → Solo vista SOLO en ese tajo.
+
+       Este objeto es el ÚNICO que decide. Ningún botón se muestra ni se
+       oculta mirando otra cosa: SharePoint ya validó el rol en el servidor.
+       ============================================================ */
+
+    var CLAVE_ROL = "rd_rol_v1";
+    var ROL_TTL_HORAS = 24;
+
+    var permisos = {
+        cargado: false,
+        soloVista: true,
+        motivo: "cargando",
+        rol: "",
+        detalle: "",
+        tajos: [],
+        editarExistentes: false,
+        registrar: false,
+        puedeEscribir: false,
+        tajoRestringido: false,   // solo este tajo está en solo vista
+        origen: "",               // "servidor" | "cache" | "sin-permiso"
+        sinRed: false,            // trabajando sin conexión
+        sinVerificar: false,      // el rol vigente NO viene de una lectura 200
+        esAdmin: false,
+        activo: true,
+        lecturaGlobal: true,
+        escrituraGlobal: true,
+        puedeEscribirLista: true, // EffectiveBasePermissions.AddListItems
+        nativo: null
+    };
+
+    /* Un tajo concreto está permitido si no hay lista, o si está incluida.
+       Se compara con `normalizarClaveTajo` para tolerar alias y tildes. */
+    function tajoPermitido(tajo) {
+        if (!permisos.tajos.length) return true;
+        var clave = normalizarClaveTajo(tajo);
+        return permisos.tajos.some(function (t) { return normalizarClaveTajo(t) === clave; });
+    }
+
+    function etiquetaRol(rol) {
+        var r = String(rol || "").trim().toLowerCase();
+        if (r === "administrador") return "Administrador";
+        if (r === "supervisor") return "Supervisor";
+        if (r === "tecnico" || r === "técnico") return "Técnico";
+        if (r === "solovista") return "Solo vista";
+        return "Solo vista";
+    }
+
+    /* ---------- Caché del rol para trabajar sin red (Fase 7) ---------- */
+
+    function leerRolGuardado() {
+        try {
+            var raw = window.localStorage.getItem(CLAVE_ROL);
+            if (!raw) return null;
+            var dato = JSON.parse(raw);
+            if (!dato || typeof dato !== "object") return null;
+            return dato;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function guardarRolResuelto(p) {
+        if (!p) return;
+        try {
+            var login = String((p.usuario && p.usuario.LoginName)
+                || (p.fila && p.fila.LoginName) || estado.loginName || "").toLowerCase();
+            if (!login) return;
+            /* Se guarda la identidad COMPLETA: en un arranque en frío sin red
+               `getCurrentUser()` devuelve `LoginName: ""` (esta vista no tiene
+               `_spPageContextInfo`), así que el nombre corporativo y el login
+               viajan en el propio registro para poder revalidar sin red. */
+            var tecnico = String((p.usuario && p.usuario.Title)
+                || (p.fila && p.fila.Persona) || estado.tecnico || "");
+            window.localStorage.setItem(CLAVE_ROL, JSON.stringify({
+                loginName: login,
+                tecnico: tecnico,
+                /* Se guarda el resultado YA resuelto, no la fila cruda: al
+                   arrancar sin red no hay forma de reevaluar BomUsers ni
+                   BomConfig, así que se conserva la conclusión. */
+                soloVista: !!p.soloVista,
+                rol: String(p.rol || ""),
+                registrar: !!p.registrar,
+                editarExistentes: !!p.editarExistentes,
+                editarDiagrama: !!p.editarDiagrama,
+                /* Propiedades que consumen `abrirModal`, `guardarRegistro`,
+                   `encolarRegistro` y el panel. Se persisten TODAS para que la
+                   hidratación en frío no deje huecos que bloqueen la edición. */
+                esAdmin: !!p.esAdmin,
+                activo: p.activo !== false,
+                lecturaGlobal: p.lecturaGlobal !== false,
+                escrituraGlobal: p.escrituraGlobal !== false,
+                puedeEscribirLista: !(p.nativo && p.nativo.agregar === false),
+                nativo: p.nativo || null,
+                tajos: (p.tajos || []).slice(),
+                verificadoEn: new Date().toISOString(),
+                ttlHoras: ROL_TTL_HORAS
+            }));
+        } catch (e) { /* sin localStorage la app sigue con el rol del servidor */ }
+    }
+
+    function descartarRolGuardado() {
+        try { window.localStorage.removeItem(CLAVE_ROL); } catch (e) { }
+    }
+
+    /* Devuelve el rol cacheado SOLO si es utilizable:
+         · existe
+         · el LoginName coincide con el de la sesión (tablet compartida)
+         · tiene menos de 24 h
+
+       ARRANQUE EN FRÍO OFFLINE (v14.68) — CORRECCIÓN CRÍTICA
+       ------------------------------------------------------
+       En esta vista NO existe `_spPageContextInfo` (es un archivo estático
+       dentro de SiteAssets, no una página con master de SharePoint). Por eso,
+       sin red, `getCurrentUser()` cae a su respaldo y devuelve
+       `LoginName: ""`. La comparación anterior era:
+
+           if (!loginSesion || dato.loginName !== loginSesion) descartar...
+
+       y con `loginSesion === ""` SIEMPRE entraba en el descarte: al cerrar la
+       app sin Wi-Fi y volverla a abrir, `rd_rol_v1` se BORRABA en el primer
+       arranque. Sin rol cacheado, `aplicarPermisos()` degradaba a solo vista
+       pero con el mensaje «se trabaja con los permisos ya verificados», que es
+       exactamente el síntoma reportado.
+
+       Regla nueva: el TTL y la identidad se validan contra el CADENAS
+       CONOCIDAS (usuario de la sesión, técnico del contexto guardado). Si no
+       hay NINGUNA identidad disponible —porque no hay red para preguntarla—
+       se CONSERVA el rol guardado en lugar de destruirlo. Solo se descarta
+       ante una identidad real DISTINTA o un TTL vencido. */
+    function rolCacheadoValido(usuario) {
+        var dato = leerRolGuardado();
+        if (!dato) return null;
+
+        /* Identidades de tipo LOGIN, de la más fiable a la más débil. Solo
+           estas se pueden comparar con `dato.loginName`; un nombre corporativo
+           ("Zuleta, Dilson (Hambings - CO)") no es comparable y por tanto no
+           sirve para decidir si el rol es de otra persona. */
+        var logins = [];
+        function addLogin(v) {
+            var s = String(v || "").toLowerCase().trim();
+            if (s && s.indexOf("@") !== -1) logins.push(s);
+        }
+        addLogin(usuario && usuario.LoginName);
+        addLogin(estado && estado.loginName);
+        var cache = leerCacheContexto();
+        addLogin(cache && cache.loginName);
+
+        /* Solo se descarta si hay al menos un LOGIN conocido y NINGUNO
+           coincide. Sin login conocido —arranque en frío sin red, o una fila
+           guardada por una versión anterior que no persistía `loginName`— se
+           conserva: destruirlo dejaría al técnico en solo vista por un dato
+           que la app no puede comprobar. */
+        if (logins.length) {
+            var guardado = String(dato.loginName || "").toLowerCase().trim();
+            var coincide = logins.some(function (c) { return c === guardado; });
+            /* Compatibilidad: si el guardado no es un login (versión vieja
+               guardó el nombre), tampoco se puede comparar. */
+            if (!coincide && guardado.indexOf("@") !== -1) {
+                console.warn("[Registro diario] rd_rol_v1 pertenece a otra "
+                    + "persona; se descarta.");
+                descartarRolGuardado();
+                return null;
+            }
+        }
+        /* Sin identidad conocida (sin red y sin caché de contexto) NO se
+           descarta: es precisamente el arranque en frío que hay que soportar. */
+
+        var cuando = Date.parse(dato.verificadoEn || "");
+        if (!isFinite(cuando)) { descartarRolGuardado(); return null; }
+        var horas = (Date.now() - cuando) / 3600000;
+        if (horas > ROL_TTL_HORAS) {
+            console.warn("[Registro diario] rd_rol_v1 venció ("
+                + Math.round(horas * 10) / 10 + " h); se descarta.");
+            descartarRolGuardado();
+            return null;
+        }
+        return dato;
+    }
+
+    /* ---------- Aplicar el resultado de getPermisosBombeo() ---------- */
+
+    function aplicarPermisos(p, origen) {
+        var previo = permisos.soloVista;
+        permisos.cargado = true;
+        permisos.origen = origen || "servidor";
+
+        if (!p || !p.disponible) {
+            /* NO hay dato sobre la persona: solo un fallo. Se distinguen DOS
+               situaciones que antes se trataban igual y por eso el arranque en
+               frío quedaba bloqueado como solo vista:
+
+                 A) APP ABIERTA que perdió el Wi-Fi → ya hay permisos
+                    verificados en memoria (`permisos.rol` con
+                    `sinVerificar === false`). Se conservan tal cual.
+                 B) ARRANQUE EN FRÍO sin red → la memoria está recién iniciada.
+                    Se HIDRATA el objeto completo desde `rd_rol_v1`.
+               */
+            var fallo = (p && p.fallo) || "red";
+            var teniaPermisos = previo === false && !!permisos.rol && !permisos.sinVerificar;
+            /* Rol cacheado vigente (`rd_rol_v1`). Es la fuente del arranque en
+               frío: incluye rol, banderas y tajos. */
+            var cache = (p && p.cache) || rolCacheadoValido(p && p.usuario);
+
+            if (!teniaPermisos && cache) {
+                /* Hidratación COMPLETA: se copian todas las propiedades que
+                   consultan `abrirModal`, `guardarRegistro`,
+                   `encolarRegistro` y el panel admin. Ninguna guarda mira
+                   `disponible` cuando el origen es `rd_rol_v1` válido. */
+                permisos.rol = String(cache.rol || "");
+                permisos.tajos = (cache.tajos || []).slice();
+                permisos.registrar = cache.registrar !== false;
+                permisos.editarExistentes = !!cache.editarExistentes;
+                permisos.editarDiagrama = !!cache.editarDiagrama;
+                permisos.soloVista = !!cache.soloVista;
+                permisos.esAdmin = cache.esAdmin != null
+                    ? !!cache.esAdmin
+                    : String(cache.rol || "").toLowerCase() === "administrador";
+                permisos.activo = cache.activo !== false;
+                permisos.lecturaGlobal = cache.lecturaGlobal !== false;
+                permisos.escrituraGlobal = cache.escrituraGlobal !== false;
+                permisos.puedeEscribirLista = cache.puedeEscribirLista !== false;
+                permisos.nativo = cache.nativo || null;
+                permisos.sinRed = true;
+                permisos.sinVerificar = true;
+                permisos.origen = "cache";
+                permisos.motivo = "sin-red";
+                permisos.detalle = "Sin conexión · Trabajando con permisos guardados ("
+                    + (permisos.rol || "sin rol") + ").";
+                permisos.tajoRestringido = false;
+                permisos.puedeEscribir = !permisos.soloVista && permisos.registrar
+                    && permisos.puedeEscribirLista && tajoPermitido(estado.tajo);
+                pintarPermisos();
+                if (previo !== permisos.soloVista) pintarDiagrama();
+                return permisos;
+            }
+
+            if (fallo === "red" && teniaPermisos) {
+                /* Permisos válidos en memoria + pérdida de red: no se toca
+                   nada. El usuario sigue como estaba hasta que vuelva la red. */
+                permisos.soloVista = false;
+                permisos.motivo = "";
+                permisos.detalle = "";
+                permisos.puedeEscribir = permisos.registrar && !permisos.tajoRestringido
+                    && tajoPermitido(estado.tajo);
+                permisos.sinRed = true;
+                permisos.sinVerificar = false;
+            } else {
+                /* Sin permisos en memoria Y sin caché válido: aquí SÍ es
+                   honesto degradar a solo vista. El mensaje no promete nada
+                   que no se cumpla. */
+                permisos.soloVista = true;
+                permisos.sinRed = fallo === "red";
+                permisos.sinVerificar = true;
+                permisos.motivo = fallo === "red" ? "sin-red-sin-cache" : "sesion-expirada";
+                permisos.detalle = fallo === "red"
+                    ? "Sin conexión y sin permisos guardados en esta tablet. "
+                        + "Conéctate a la red para verificar tu rol."
+                    : "Sesión de SharePoint expirada. Toca «Reconectar» para iniciar sesión sin perder tu cola local.";
+                permisos.puedeEscribir = false;
+                permisos.registrar = false;
+                permisos.editarExistentes = false;
+                permisos.tajos = [];
+            }
+            permisos.tajoRestringido = false;
+        } else {
+            permisos.rol = String(p.rol || "");
+            permisos.tajos = (p.tajos || []).slice();
+            permisos.editarExistentes = !!p.editarExistentes;
+            permisos.registrar = !!p.registrar;
+            permisos.editarDiagrama = !!p.editarDiagrama;
+            permisos.esAdmin = !!p.esAdmin;
+            permisos.activo = p.activo !== false;
+            permisos.lecturaGlobal = p.lecturaGlobal !== false;
+            permisos.escrituraGlobal = p.escrituraGlobal !== false;
+            permisos.puedeEscribirLista = !(p.nativo && p.nativo.agregar === false);
+            permisos.nativo = p.nativo || null;
+            permisos.sinRed = false;
+            permisos.sinVerificar = false;
+
+            if (p.escrituraGlobal === false) {
+                permisos.soloVista = true;
+                permisos.motivo = "escritura-global";
+                permisos.detalle = "El registro está pausado temporalmente por la Superintendencia (modo solo lectura).";
+            } else if (p.nativo && p.nativo.agregar === false) {
+                permisos.soloVista = true;
+                permisos.motivo = "permiso-lista";
+                permisos.detalle = "Tu cuenta no tiene permiso para crear registros en esta lista.";
+            } else if (p.soloVista) {
+                permisos.soloVista = true;
+                permisos.motivo = !p.listado ? "sin-fila"
+                    : !p.activo ? "inactivo"
+                        : "solo-vista-rol";
+                permisos.detalle = !p.listado
+                    /* Este mensaje es el único legítimo: viene de una lectura
+                       REAL con 200 OK y 0 coincidencias (o de un Activo = No). */
+                    ? "Tu cuenta no está registrada en BomUsers."
+                    : !p.activo
+                        ? "Tu cuenta está desactivada en BomUsers."
+                        : "Tu perfil está configurado como solo lectura.";
+            } else {
+                permisos.soloVista = false;
+                permisos.motivo = "";
+                permisos.detalle = "";
+            }
+            permisos.puedeEscribir = !permisos.soloVista && permisos.registrar;
+        }
+
+        /* Restricción por tajo: es independiente del resto. Si el usuario
+           puede escribir pero este tajo no está en su lista, aquí se
+           convierte en solo vista SOLO para el tajo activo. */
+        permisos.tajoRestringido = !permisos.soloVista && !tajoPermitido(estado.tajo);
+        if (permisos.tajoRestringido) permisos.puedeEscribir = false;
+
+        pintarPermisos();
+        if (previo !== permisos.soloVista) pintarDiagrama();
+
+        /* Firma de los permisos vigentes. La compuerta la compara cada 30 s
+           contra la que devuelve el servidor: si cambia, la sesión se recarga
+           con el rol real. Se captura aquí para que cualquier origen —arranque,
+           caché offline o recarga manual— deje la referencia actualizada. */
+        try {
+            if (window.SPApi && typeof window.SPApi.firmaPermisos === "function") {
+                gate.firma = window.SPApi.firmaPermisos(p);
+            }
+        } catch (e) { /* la firma no debe romper el arranque */ }
+        return permisos;
+    }
+
+    /* Recalcula la parte que depende del tajo activo (al cambiar el selector). */
+    function recalcularTajoPermitido() {
+        if (!permisos.cargado || permisos.soloVista) return;
+        var restringido = !tajoPermitido(estado.tajo);
+        if (restringido === permisos.tajoRestringido) return;
+        permisos.tajoRestringido = restringido;
+        permisos.puedeEscribir = !restringido && permisos.registrar;
+        pintarPermisos();
+        pintarDiagrama();
+    }
+
+    /* ¿Este usuario puede escribir AHORA, en este tajo?
+       Con rol hidratado desde `rd_rol_v1` (arranque en frío sin red) esta
+       función debe responder que SÍ: no consulta `disponible` ni la red, solo
+       el estado resuelto de permisos. */
+    function puedeEscribirAhora() {
+        if (!permisos.cargado) return false;
+        if (permisos.soloVista) return false;
+        if (!permisos.registrar) return false;
+        if (permisos.puedeEscribirLista === false) return false;
+        if (permisos.escrituraGlobal === false) return false;
+        if (permisos.tajoRestringido) return false;
+        return tajoPermitido(estado.tajo);
+    }
+
+    /* ---------- Pintar el estado de permisos ---------- */
+
+    function pintarPermisos() {
+        /* Chip del rol REAL en el drawer. Antes la cabecera decía «Técnico»
+           fijo para todos; ahora el único texto de rol es este chip, que
+           sale de `permisos.rol` resuelto contra BomUsers/BomRoles. */
+        var elRol = document.querySelector("[data-rd-rol]");
+        if (elRol) {
+            var nombre = permisos.cargado
+                ? etiquetaRol(permisos.rol || (permisos.soloVista ? "SoloVista" : ""))
+                : "Verificando…";
+            elRol.textContent = nombre;
+            elRol.classList.toggle("is-solo-vista", permisos.soloVista);
+            elRol.classList.toggle("is-escritura", !permisos.soloVista);
+        }
+
+        /* Banner bajo la cabecera. Solo cuando hay algo que decir. */
+        var banner = document.getElementById("rd-permiso-aviso");
+        if (banner) {
+            var mostrar = permisos.cargado && (permisos.soloVista || permisos.tajoRestringido);
+            banner.hidden = !mostrar;
+            if (mostrar) {
+                var txt = document.querySelector("[data-rd-permiso-txt]", banner);
+                var mensaje = permisos.tajoRestringido && !permisos.soloVista
+                    ? "Solo lectura en " + nombreTajo(estado.tajo) + ": tu perfil no incluye este tajo."
+                    : permisos.detalle;
+                if (txt) txt.textContent = mensaje;
+                banner.classList.toggle("is-global", permisos.motivo === "escritura-global");
+            }
+        }
+
+        /* Marca discreta de solo lectura en la barra de contexto. */
+        var chip = document.querySelector("[data-rd-modo-chip]");
+        if (chip) chip.hidden = !(permisos.cargado && (permisos.soloVista || permisos.tajoRestringido));
+    }
+
+    /* Carga y aplica los permisos. Con red consulta el servidor y refresca
+       `rd_rol_v1`; sin red usa el rol cacheado válido.
+
+       REGLA DE ORO: un fallo de lectura NUNCA degrada a nadie ni dice «no
+       estás registrado». Si no hay dato, se conserva lo que ya estaba
+       verificado en esta sesión; el mensaje de «sin fila» solo puede venir de
+       una respuesta 200 OK real con 0 coincidencias. */
+    function cargarPermisos() {
+        var api = window.SPApi;
+        if (!api || typeof api.getPermisosBombeo !== "function") {
+            return Promise.resolve(aplicarPermisos(
+                { disponible: false, fallo: "red" }, "sin-permiso"));
+        }
+        return api.getPermisosBombeo().then(function (p) {
+            /* Sin dato (red o sesión): aplicar la degradación controlada, que
+               conserva los permisos vigentes cuando ya estaban verificados. */
+            if (!p || !p.disponible) {
+                var cache = rolCacheadoValido(p && p.usuario);
+                return aplicarPermisos({
+                    disponible: false,
+                    fallo: (p && p.fallo) || "red",
+                    usuario: p && p.usuario,
+                    cache: cache || null
+                }, cache ? "cache" : "sin-permiso");
+            }
+            guardarRolResuelto(p);
+            /* Identidad de la sesión: se memoriza para poder revalidar en un
+               arranque en frío sin red, donde `getCurrentUser()` no la da. */
+            if (p.usuario && p.usuario.LoginName) {
+                estado.loginName = String(p.usuario.LoginName).toLowerCase();
+            }
+            if (!estado.tecnico && p.usuario && p.usuario.Title) {
+                estado.tecnico = String(p.usuario.Title);
+            }
+            /* Sello inicial de las listas de permisos: así el primer tick no
+               confunde «nunca leído» con «cambió» y no dispara una relectura
+               innecesaria al arrancar. */
+            if (api && typeof api.getSelloPermisos === "function") {
+                api.getSelloPermisos().then(function (sp) {
+                    if (sp && !gate.selloPermisos) gate.selloPermisos = sp.huella;
+                }).catch(function () { /* opcional */ });
+            }
+            return aplicarPermisos(p, "servidor");
+        }).catch(function (error) {
+            var tipo = api && typeof api.errorTipo === "function"
+                ? api.errorTipo(error) : "red";
+            var cache = rolCacheadoValido(null);
+            return aplicarPermisos({
+                disponible: false,
+                fallo: tipo === "sesion" ? "sesion" : "red",
+                cache: cache || null
+            }, cache ? "cache" : "sin-permiso");
+        });
+    }
+
+    /* ---------- Utilidades ---------- */
+
+    function $(sel, raiz) { return (raiz || document).querySelector(sel); }
+    function $$(sel, raiz) {
+        return Array.prototype.slice.call((raiz || document).querySelectorAll(sel));
+    }
+
+    function escapar(v) {
+        return String(v == null ? "" : v)
+            .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    }
+
+    function num(v) {
+        var n = parseFloat(String(v == null ? "" : v).replace(",", "."));
+        return isFinite(n) ? n : 0;
+    }
+
+    /* Fecha de HOY en Colombia, independiente de la zona del navegador.
+       Se usa `en-CA` porque devuelve directamente YYYY-MM-DD. */
+    function hoyBogota() {
+        try {
+            return new Intl.DateTimeFormat("en-CA", {
+                timeZone: "America/Bogota",
+                year: "numeric", month: "2-digit", day: "2-digit"
+            }).format(new Date());
+        } catch (e) {
+            var d = new Date();
+            var off = 5 * 60;                       // UTC-5 sin DST
+            var local = new Date(d.getTime() - (off - (-d.getTimezoneOffset())) * 60000);
+            return local.toISOString().slice(0, 10);
+        }
+    }
+
+    /* ---------- Turno activo (regla única, UTC-5) ----------
+       La operación reporta dos turnos de 12 h. La regla vive en la capa
+       compartida (`SPApi.turnoActual`) para que el mapa y los reportes usen
+       exactamente el mismo cálculo que esta vista:
+
+         06:00 – 17:59  → Diurno,   fecha operativa = hoy
+         18:00 – 23:59  → Nocturno, fecha operativa = hoy
+         00:00 – 05:59  → Nocturno, fecha operativa = ayer
+
+       Si la capa compartida no estuviera disponible (arranque sin red con
+       el script a medias) se replica el cálculo aquí, nunca se inventa el
+       turno a partir del reloj local. */
+    function turnoActual() {
+        var api = window.SPApi;
+        if (api && typeof api.turnoActual === "function") {
+            try {
+                var t = api.turnoActual();
+                if (t && t.turno) return t;
+            } catch (e) { /* se usa el respaldo de abajo */ }
+        }
+        var d = new Date();
+        var partes;
+        try {
+            var fmt = new Intl.DateTimeFormat("en-CA", {
+                timeZone: "America/Bogota", year: "numeric", month: "2-digit",
+                day: "2-digit", hour: "2-digit", hour12: false
+            });
+            var p = {};
+            fmt.formatToParts(d).forEach(function (x) { p[x.type] = x.value; });
+            partes = {
+                anio: Number(p.year), mes: Number(p.month), dia: Number(p.day),
+                hora: Number(p.hour) % 24
+            };
+        } catch (e2) {
+            var utc = new Date(d.getTime() - 5 * 3600000);
+            partes = {
+                anio: utc.getUTCFullYear(), mes: utc.getUTCMonth() + 1,
+                dia: utc.getUTCDate(), hora: utc.getUTCHours()
+            };
+        }
+        var dos = function (n) { return ("0" + n).slice(-2); };
+        var diurno = partes.hora >= 6 && partes.hora < 18;
+        var iso = partes.anio + "-" + dos(partes.mes) + "-" + dos(partes.dia);
+        if (!diurno && partes.hora < 6) {
+            var ayer = new Date(Date.UTC(partes.anio, partes.mes - 1, partes.dia) - 86400000);
+            iso = ayer.getUTCFullYear() + "-" + dos(ayer.getUTCMonth() + 1)
+                + "-" + dos(ayer.getUTCDate());
+        }
+        return { turno: diurno ? "Diurno" : "Nocturno", fecha: iso, iso: iso };
+    }
+
+    function normalizarTurno(v) {
+        var t = String(v || "").trim().toLowerCase();
+        if (t === "diurno") return "Diurno";
+        if (t === "nocturno") return "Nocturno";
+        return "";
+    }
+
+    function etiquetaTurno(t) {
+        var n = normalizarTurno(t);
+        if (n === "Diurno") return "Diurno · 6a–6p";
+        if (n === "Nocturno") return "Nocturno · 6p–6a";
+        return "Día completo · 24 h";
+    }
+
+    function fechaLarga(iso) {
+        var p = String(iso || "").split("-");
+        if (p.length !== 3) return iso || "";
+        var meses = ["enero", "febrero", "marzo", "abril", "mayo", "junio",
+            "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+        var m = parseInt(p[1], 10) - 1;
+        return parseInt(p[2], 10) + " de " + (meses[m] || p[1]) + " de " + p[0];
+    }
+
+    /* Normaliza el estado a la clave interna usada para el color. */
+    function normalizarEstado(v) {
+        var c = String(v == null ? "" : v).trim().toLowerCase();
+        if (!c) return "sin estado";
+        if (c === "en proceso") return "en proceso";
+        if (c.indexOf("operativ") === 0 || c === "disponible") return "operativo";
+        if (c.indexOf("standby") === 0) return "standby";
+        if (c.indexOf("down") === 0) return "down";
+        return "sin estado";
+    }
+
+    /* Etiqueta visible del estado, en la grafía del catálogo. */
+    function etiquetaEstado(v) {
+        var n = normalizarEstado(v);
+        if (n === "operativo") return "Operativo";
+        if (n === "standby") return "Standby";
+        if (n === "down") return "Down";
+        if (n === "en proceso") return "En proceso";
+        return "Sin estado";
+    }
+
+    /* Códigos de motivo: MISMA tabla que usa el resto del sistema
+       (CONFIG.historico.codigosMotivo). No se crea una lista paralela. */
+    function catalogoCodigos() {
+        var cfg = (window.CONFIG && CONFIG.historico && CONFIG.historico.codigosMotivo) || {};
+        return Object.keys(cfg).map(function (k) {
+            return { codigo: String(k), texto: cfg[k] };
+        }).sort(function (a, b) { return Number(a.codigo) - Number(b.codigo); });
+    }
+
+    function descripcionCodigo(codigo) {
+        var cfg = (window.CONFIG && CONFIG.historico && CONFIG.historico.codigosMotivo) || {};
+        return cfg[String(codigo || "").trim()] || "";
+    }
+
+    /* ---------- Puente con la configuración existente ---------- */
+
+    /* Estaciones del mapa operativo.
+       FUENTE: `SPApi.getMapaEstaciones()`, la MISMA que usa el resto del
+       sistema. No se usa `App.puenteReporte()` porque `app.js` solo se carga
+       en la página del mapa: esta vista es independiente y no debe depender de
+       él. La relación posición ↔ bomba vigente sale de aquí, así que un cambio
+       de equipo se refleja sin tocar la definición de la línea. */
+    function estacionesDelMapa() {
+        /* 1) Si el mapa estuviera cargado en la misma página, se reutiliza. */
+        if (window.App && typeof App.puenteReporte === "function") {
+            var p = App.puenteReporte();
+            if (p && Array.isArray(p.stations) && p.stations.length) return p.stations;
+        }
+        /* 2) Vía directa a SharePoint (camino normal de esta vista). */
+        var api = window.SPApi;
+        if (!api || typeof api.getMapaEstaciones !== "function") return [];
+        var crudo = api.getMapaEstaciones();
+        if (Array.isArray(crudo)) return normalizarEstaciones(crudo);
+        if (crudo && crudo.__resuelto) return crudo.__resuelto;
+        return [];
+    }
+
+    /* Convierte el objeto ESTAxxx → { bomba, linea, nivel, ... } que devuelve
+       SharePoint al shape que consume esta vista. `nivel` y `tajo` no vienen en
+       el catálogo: se derivan del nombre de la estación, que es donde el
+       sistema los escribe («Estación Tabaco B1 -180 N»). */
+    function normalizarEstaciones(mapaEst) {
+        var salida = [];
+        Object.keys(mapaEst || {}).forEach(function (esta) {
+            var f = mapaEst[esta] || {};
+            var bomba = String(f.bomba || "").trim();
+            if (!bomba) return;
+            var nombre = String(f.nombre || f.ubicacion || esta);
+            var nivel = String(f.nivel || "").trim();
+            if (!nivel) {
+                var m = nombre.match(/([+-]\s*\d+(?:[.,]\d+)?(?:\s*[A-Z])?)\s*$/);
+                if (m) nivel = m[1].replace(/\s+/g, " ").trim();
+            }
+            salida.push({
+                id: bomba,                       // la identidad es el CÓDIGO
+                nombre: bomba,
+                estacion: esta,
+                lineaId: String(f.linea || "").trim(),
+                nivel: nivel,
+                tajoId: String(f.tajo || "").trim(),
+                ubicacion: nombre,
+                estado: f.estado || "",
+                posicion: String(f.posicion || "").trim()
+            });
+        });
+        return salida;
+    }
+
+    /* ---------- Fuente de la configuración ----------
+       `CONFIG.geometria.recorridos` es la fuente REAL de la relación
+       línea → bombas → nivel, y es la misma que usa el mapa. Cada recorrido
+       declara su sistema (tajo), su esquema y sus bombas con nivel:
+
+         { sistema: "Tabaco", esquema: "L1",
+           lineas: ["LIN-1-B1","LIN-1-B2","LIN-1-B3"],
+           origen: "Sumidero Tabaco B1, nivel −180 N",
+           destino: "Embalse 140",
+           bombas: [ { linea:"LIN-1-B1", codigo:"B1-5000304", nivel:"-180 N" }, … ],
+           tramos: [ { desde:"B1", hasta:"B2", linea:"LIN-1-B1" }, … ] }
+
+       Se usa esa estructura y NO `lineasCompletas`, que declara posiciones
+       abstractas (L1-20, L5/L6+40) que solo resuelven las líneas EWP.
+
+       `CONFIG.lineasCompletas` sí se usa como COMPLEMENTO: aporta el conjunto
+       L5/L6 (dos entradas que se unen en el nivel −20 y comparten la
+       continuación), información que en `recorridos` está partida en L5 y L6. */
+    function recorridosDe(tajo) {
+        var rec = (window.CONFIG && CONFIG.geometria && CONFIG.geometria.recorridos) || [];
+        var clave = normalizarClaveTajo(tajo);
+        return rec.filter(function (r) {
+            return normalizarClaveTajo(r.sistema) === clave;
+        });
+    }
+
+    /* Código de bomba sin el prefijo de posición: "B1-5000304" → "5000304".
+       El prefijo (B1, B2, L1-20…) describe la POSICIÓN; el código numérico
+       es la identidad del equipo y es lo que se guarda en la lista. */
+    function codigoNumerico(codigo) {
+        var s = String(codigo || "").trim();
+        var m = s.match(/(\d{5,})/);
+        return m ? m[1] : s;
+    }
+
+    /* Nivel de un recorrido. El de las bombas es el que manda. */
+    function nivelDeRecorrido(r) {
+        return (r.bombas && r.bombas[0] && r.bombas[0].nivel) || "";
+    }
+
+    /* Nombre legible del tajo. Los alias vienen del sistema: LA-PUENTE y
+       LA PUENTE son el mismo tajo, igual que RETENCION y Laguna Retención. */
+    var ALIAS_TAJO = {
+        "EWP": "EWP",
+        "TABACO": "Tabaco",
+        "EMBALSE 140": "Embalse 140",
+        "CRS": "CRS",
+        "LA-PUENTE": "La Puente",
+        "LA PUENTE": "La Puente",
+        "RETENCION": "Laguna Retención",
+        "COMUNEROS": "Comuneros",
+        "EJEMPLO": "El Ejemplo"
+    };
+
+    /* Nombre legible del tajo, respetando los alias del sistema. */
+    function nombreTajo(t) {
+        var s = String(t || "").trim();
+        var clave = normalizarClaveTajo(s);
+        for (var k in ALIAS_TAJO) {
+            if (normalizarClaveTajo(k) === clave) return ALIAS_TAJO[k];
+        }
+        return s;
+    }
+
+    /* Tajos que tienen configuración: los `sistema` de los recorridos. Se
+       derivan de CONFIG, no de una lista escrita a mano. */
+    function tajosDisponibles() {
+        var rec = (window.CONFIG && CONFIG.geometria && CONFIG.geometria.recorridos) || [];
+        var vistos = Object.create(null);
+        var lista = [];
+        rec.forEach(function (r) {
+            var s = String(r.sistema || "").trim();
+            if (!s) return;
+            var k = normalizarClaveTajo(s);
+            if (vistos[k]) return;
+            vistos[k] = true;
+            lista.push(s);
+        });
+        return lista.sort(function (a, b) {
+            return nombreTajo(a).localeCompare(nombreTajo(b), "es", { sensitivity: "base" });
+        });
+    }
+
+    /* Convierte un nivel textual ("-180 N", "+60 N", "-20", "+40", "Fondo")
+       en un número comparable. «Fondo» es el origen del bombeo, así que va
+       ANTES que cualquier nivel numérico: recibe el valor más bajo. Sin nivel,
+       se va al final. */
+    function nivelOrden(nivel) {
+        var s = String(nivel == null ? "" : nivel).trim();
+        if (/fondo/i.test(s)) return -99999;
+        s = s.replace(/\s+/g, "").replace(",", ".");
+        var m = s.match(/^([+-]?\d+(?:\.\d+)?)/);
+        if (!m) return 9999;
+        return parseFloat(m[1]);
+    }
+
+    function nivelTexto(nivel, posicion) {
+        var s = String(nivel == null ? "" : nivel).trim();
+        if (s) return s;
+        /* Sin nivel declarado, la bomba se ubica en el FONDO del recorrido:
+           es donde nace la línea, y así no queda fuera del eje de niveles. */
+        return "Fondo";
+    }
+
+    /* Construye el modelo del tajo desde los recorridos: líneas con sus
+       equipos y la lista de bombas ÚNICAS (una bomba compartida aparece una
+       sola vez, aunque la usen dos recorridos). */
+    function construirModelo(tajo) {
+        var recs = recorridosDe(tajo);
+
+        /* Estado vigente = el más reciente entre `BomRegistrosForm` y
+           `BomBitacoraEstados`, resuelto por `getEstadoVigentePorBomba()`.
+           Se aplica sobre el código numérico.
+
+           CON UNA FECHA HISTÓRICA en el filtro de `Horas operativas` /
+           `Reportar estado` (o el de Reporte Base Monitoreo, que comparten la misma
+           regla) el estado sale de `resolverEstadoBombaEnFecha()`: el último
+           registro de ESE día o «No reportado». Nunca el de hoy. */
+        var est = estado.estadosPorBomba || {};
+        var fechaHistorica = esFechaHistorica(estado.fecha) ? fechaOperativaISO(estado.fecha) : "";
+        /* En `?modo=horas` el cierre de horas es ESTRICTO por turno: un
+           `Diurno` no se filtra hacia `Nocturno`. En `?modo=matriz` y
+           `?modo=estado` no se pasa turno y entran ambos. */
+        var turnoModelo = (estado.modo === "horas")
+            ? normalizarTurno(estado.turno) : "";
+
+        var lineas = recs.map(function (r) {
+            var equipos = (r.bombas || []).map(function (b) {
+                var cod = codigoNumerico(b.codigo);
+                if (fechaHistorica) {
+                    var res = resolverEstadoBombaEnFecha(cod, fechaHistorica, turnoModelo);
+                    var api = window.SPApi;
+                    var codMotivoH = res.motivo || "";
+                    return {
+                        codigo: cod,
+                        codigoCompleto: String(b.codigo || ""),
+                        posicion: String(b.codigo || "").split("-")[0] || "",
+                        nivel: b.nivel || "",
+                        lineaTramo: b.linea || "",
+                        estado: res.etiqueta || ETQ_NO_REPORTADO,
+                        estadoNorm: res.norm,
+                        estadoFecha: res.cuando || null,
+                        estadoOrigen: res.origen || "",
+                        estadoMotivo: codMotivoH,
+                        estadoMotivoTexto: codMotivoH && api
+                            && typeof api.etiquetaMotivo === "function"
+                            ? api.etiquetaMotivo(codMotivoH) : "",
+                        noReportado: !!res.noReportado,
+                        /* Solo un cierre de horas del turno enciende
+                           «✓ Reportada» y el contador «X de Y». Un mero
+                           reporte de estado NO cuenta como turno capturado. */
+                        reportadoTurno: !!res.tieneHorasTurno,
+                        compartida: false
+                    };
+                }
+                var e = est[cod] || {};
+                var codMotivo = e.motivoDown || e.motivoStandby || "";
+                var api2 = window.SPApi;
+                return {
+                    codigo: cod,
+                    codigoCompleto: String(b.codigo || ""),
+                    posicion: String(b.codigo || "").split("-")[0] || "",
+                    nivel: b.nivel || "",
+                    lineaTramo: b.linea || "",
+                    estado: e.estado || "sin estado",
+                    estadoNorm: normalizarEstado(e.estado),
+                    /* `cuando` es el contrato nuevo; `fecha` se conserva por
+                       compatibilidad con los consumidores antiguos. */
+                    estadoFecha: e.cuando || e.fecha || null,
+                    estadoOrigen: e.origen || "",
+                    estadoMotivo: codMotivo,
+                    estadoMotivoTexto: codMotivo && api2
+                        && typeof api2.etiquetaMotivo === "function"
+                        ? api2.etiquetaMotivo(codMotivo) : "",
+                    noReportado: false,
+                    compartida: false
+                };
+            });
+            return {
+                id: (String(tajo) + "-" + (r.esquema || "")).toUpperCase(),
+                esquema: r.esquema || "",
+                nombre: (r.esquema || "") + " · " + (r.origen || "") + " → " + (r.destino || ""),
+                origen: r.origen || "",
+                destino: r.destino || "",
+                conjunto: null,
+                equipos: equipos,
+                serie: r.serie || null,
+                compartida: false
+            };
+        });
+
+        /* Un recorrido sin bombas no aporta nada al diagrama: se descarta en
+           lugar de dibujar un riel vacío. No se inventan conexiones. */
+        lineas = lineas.filter(function (l) { return l.equipos.length > 0; });
+
+        /* Recorridos redundantes: si TODAS sus bombas ya aparecen en otro
+           recorrido del mismo tajo y ninguna aporta un nivel nuevo, no se
+           dibuja un riel extra. Ocurre en EWP, donde EWP-RET-1/EWP-RET-2
+           repiten 5000283/5000284 que ya están en L4 con su nivel. */
+        lineas = lineas.filter(function (l) {
+            var sinNivel = l.equipos.every(function (e) {
+                return String(e.nivel || "").trim() === "";
+            });
+            if (!sinNivel) return true;
+            return !lineas.some(function (otra) {
+                if (otra === l) return false;
+                var codigos = otra.equipos.map(function (e) { return e.codigo; });
+                return l.equipos.every(function (e) { return codigos.indexOf(e.codigo) !== -1; });
+            });
+        });
+
+        /* Caso EWP L5/L6: en `recorridos` son dos recorridos con tramos
+           compartidos. Se documenta en el modelo que comparten continuación,
+           pero NO se fusionan: la bomba del nivel −20 ya aparece una sola vez
+           gracias a la deduplicación por código. */
+        var l5 = lineas.filter(function (l) { return l.esquema === "L5"; })[0];
+        var l6 = lineas.filter(function (l) { return l.esquema === "L6"; })[0];
+        if (l5 && l6) {
+            var codigosL5 = l5.equipos.map(function (e) { return e.codigo; });
+            l6.equipos.forEach(function (e) {
+                if (codigosL5.indexOf(e.codigo) !== -1) {
+                    e.compartida = true;
+                    l5.equipos.forEach(function (x) {
+                        if (x.codigo === e.codigo) x.compartida = true;
+                    });
+                }
+            });
+            l5.conjunto = "L5/L6";
+            l6.conjunto = "L5/L6";
+            l5.compartida = true;
+            l6.compartida = true;
+        }
+
+        /* Bombas únicas: la identidad es el CÓDIGO del equipo, no la posición
+           ni la línea. Una bomba que sirve a dos recorridos se cuenta UNA vez. */
+        var porCodigo = Object.create(null);
+        var bombas = [];
+        lineas.forEach(function (l) {
+            l.equipos.forEach(function (e) {
+                if (!porCodigo[e.codigo]) {
+                    porCodigo[e.codigo] = {
+                        codigo: e.codigo,
+                        nivel: e.nivel,
+                        estado: e.estado,
+                        estadoNorm: e.estadoNorm,
+                        /* El modal de horas y el resumen leen de `bombas`, no
+                           de `lineas[i].equipos`. Sin estos campos la franja
+                           «Último estado reportado» perdía el origen, la hora
+                           y el motivo legible del evento en vivo. */
+                        estadoFecha: e.estadoFecha,
+                        estadoOrigen: e.estadoOrigen,
+                        estadoMotivo: e.estadoMotivo,
+                        estadoMotivoTexto: e.estadoMotivoTexto,
+                        noReportado: !!e.noReportado,
+                        lineas: [],
+                        compartida: false,
+                        orden: nivelOrden(e.nivel)
+                    };
+                    bombas.push(porCodigo[e.codigo]);
+                }
+                var b = porCodigo[e.codigo];
+                var etq = l.esquema || l.id;
+                if (b.lineas.indexOf(etq) === -1) b.lineas.push(etq);
+                if (e.compartida) b.compartida = true;
+            });
+        });
+
+        bombas.sort(function (a, b) { return a.orden - b.orden; });
+
+        return { lineas: lineas, bombas: bombas };
+    }
+
+    /* ---------- Lectura de registros existentes ---------- */
+
+    /* Estados vigentes por bomba: los del ÚLTIMO registro del formulario.
+       Es lo que pinta el mapa, así que la vista muestra el mismo color. */
+    function cargarEstados() {
+        var api = window.SPApi;
+        if (!api || typeof api.getUltimoEstadoPorBomba !== "function") {
+            return Promise.resolve({});
+        }
+        /* REGLA ÚNICA (v14.72): el estado vigente de cada bomba es el más
+           reciente entre `BomRegistrosForm` y `BomBitacoraEstados`, comparando
+           primero la fecha calendario en Bogotá y después la hora real. Sin
+           esto, en modo `horas` una bomba aún `○ Pendiente` mostraba el estado
+           del turno anterior aunque alguien hubiera reportado `Down` en vivo
+           hace diez minutos. */
+        var fuente = typeof api.getEstadoVigentePorBomba === "function"
+            ? api.getEstadoVigentePorBomba()
+            : api.getUltimoEstadoPorBomba();
+        return fuente.then(function (obj) {
+            return obj || {};
+        }).catch(function () { return {}; });
+    }
+
+    /* Una fila por BOMBA, FECHA y TURNO. Se consulta la MISMA lista que usa
+       el sistema, filtrando por TAJO y fecha, y se indexa por código de
+       bomba. El `Diurno` y el `Nocturno` del mismo día son registros
+       distintos: nunca se pisan.
+
+       Un registro LEGADO (sin `TURNO`, consolidado de 24 h de antes) sí se
+       toma como referencia para cualquier turno de esa fecha, pero queda
+       marcado `legado: true` para que la vista lo muestre como histórico y
+       no lo sobrescriba con una fila de 12 h.
+
+       Si hubiera más de una fila para la misma bomba y turno se conserva la
+       de ID más alto (la corrección más reciente) y se avisa en consola:
+       no se sobrescribe a ciegas. */
+    function cargarRegistros(tajo, fecha) {
+        var api = window.SPApi;
+        if (!api || typeof api.getHistoricoForm !== "function" || !api.puedeConsultar()) {
+            return Promise.reject(new Error("SharePoint no está disponible en este entorno."));
+        }
+        var turnoActivo = normalizarTurno(estado.turno);
+        return api.getHistoricoForm().then(function (filas) {
+            var idx = Object.create(null);
+            var duplicados = [];
+            (filas || []).forEach(function (f) {
+                var dia = String(f.fecha || "").slice(0, 10);
+                if (dia !== fecha) return;
+                /* El histórico trae el tajo en mayúsculas tal como lo escribe
+                   el formulario. Se compara normalizado para tolerar alias. */
+                if (normalizarClaveTajo(f.tajo) !== normalizarClaveTajo(tajo)) return;
+                var cod = String(f.estacionId || "").trim();
+                if (!cod) return;
+                var turnoFila = normalizarTurno(f.turno);
+                /* Solo el turno activo. Un legado (sin turno) se admite como
+                   referencia histórica de 24 h de esa fecha. */
+                if (turnoFila !== turnoActivo && turnoFila !== "") return;
+                if (turnoFila === "" && idx[cod]) return;   // manda el turno real
+                if (idx[cod]) {
+                    duplicados.push(cod);
+                    var previo = idx[cod];
+                    /* Gana la fila con ID de elemento más reciente. */
+                    if ((f.itemId || 0) < (previo.itemId || 0)) return;
+                }
+                idx[cod] = f;
+            });
+            if (duplicados.length) {
+                console.warn("[Registro diario] Filas duplicadas para la misma bomba, fecha y turno: "
+                    + duplicados.join(", ") + ". Se usa la más reciente.");
+            }
+            return idx;
+        });
+    }
+
+    /* Clave de comparación de tajo: mayúsculas, sin tildes y con los alias
+       que ya usa el sistema (LA-PUENTE ≡ LA PUENTE, RETENCION ≡ Laguna
+       Retención). No se inventan equivalencias nuevas. */
+    function normalizarClaveTajo(t) {
+        var s = String(t || "").trim().toUpperCase()
+            .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        if (s === "LA-PUENTE" || s === "LA PUENTE") return "LA PUENTE";
+        if (s === "RETENCION" || s === "LAGUNA RETENCION") return "RETENCION";
+        if (s === "EMBALSE 140" || s === "E-140") return "EMBALSE 140";
+        return s;
+    }
+
+    /* ---------- Render: barra de contexto ---------- */
+
+    function pintarBarra() {
+        var t = $("[data-rd-tecnico]");
+        if (t) t.textContent = estado.tecnico || "—";
+        pintarAvatar();
+
+        var sel = $("[data-rd-tajo]");
+        if (sel && !sel.options.length) {
+            var tajos = tajosDisponibles();
+            sel.innerHTML = tajos.map(function (x) {
+                return '<option value="' + escapar(x) + '">' + escapar(nombreTajo(x)) + "</option>";
+            }).join("");
+        }
+        if (sel) sel.value = estado.tajo;
+
+        var fecha = $("[data-rd-fecha]");
+        if (fecha) fecha.value = estado.fecha;
+
+        pintarTurno();
+        pintarAvance();
+    }
+
+    /* ---------- Avatar del perfil ----------
+       Iniciales como respaldo SIEMPRE presentes; encima se intenta cargar la
+       foto corporativa de SharePoint (`/_layouts/15/userphoto.aspx`).
+       Si la tablet está offline o el servicio no responde, `onerror` deja la
+       imagen oculta y se ven las iniciales: nunca aparece un ícono de imagen
+       rota. La foto se pide una sola vez por sesión y solo si hay datos de
+       usuario. */
+    function inicialesDe(nombre) {
+        var txt = String(nombre || "").trim();
+        if (!txt) return "—";
+        /* Formato corporativo «Zuleta, Dilson (Hambings - CO)»: apellido antes
+           de la coma y nombre de pila después. Se descarta el paréntesis. */
+        var limpio = txt.replace(/\([^)]*\)/g, " ").trim();
+        var partes = limpio.split(",");
+        var apellido = (partes[0] || "").trim();
+        var pila = (partes[1] || "").trim();
+        var primeraApellido = apellido.charAt(0);
+        var primeraPila = pila.charAt(0);
+        var res = (primeraApellido + primeraPila).toUpperCase();
+        return res.trim() || primeraApellido.toUpperCase() || "—";
+    }
+
+    /* La sección GESTIÓN solo se muestra si hay al menos un botón activo.
+       `panel-admin.js` decide `rd-drawer-admin`; el instalador PWA decide
+       `rd-btn-instalar`. Esta función la llama todo lo que puede cambiar
+       esos dos estados. */
+    function reflejarGestion() {
+        var sec = document.getElementById("rd-drawer-gestion");
+        if (!sec) return;
+        var admin = document.getElementById("rd-drawer-admin");
+        var instalar = document.getElementById("rd-btn-instalar");
+        var hayAdmin = !!admin && !admin.hidden;
+        var hayInstalar = !!instalar && !instalar.hidden;
+        sec.hidden = !(hayAdmin || hayInstalar);
+    }
+
+    function pintarAvatar() {
+        var ini = document.querySelector("[data-rd-avatar-iniciales]");
+        if (ini) ini.textContent = inicialesDe(estado.tecnico);
+
+        var img = document.querySelector("[data-rd-avatar-foto]");
+        if (!img || img.__rdPedida) return;
+
+        var email = (permisos && permisos.email) || "";
+        if (!email) {
+            try {
+                var cache = JSON.parse(window.localStorage.getItem("rd_usuario_v1") || "null");
+                if (cache && cache.email) email = cache.email;
+            } catch (e) { /* sin caché de usuario */ }
+        }
+        if (!email) return;
+
+        img.__rdPedida = true;
+        /* `onerror` ANTES de asignar `src`: si la petición falla mientras la
+           tablet está sin red, la imagen queda oculta desde el primer intento. */
+        img.addEventListener("error", function () {
+            img.hidden = true;
+            img.removeAttribute("src");
+        });
+        img.addEventListener("load", function () {
+            if (img.naturalWidth > 0) img.hidden = false;
+        });
+        var url = "/_layouts/15/userphoto.aspx?size=M&username=" + encodeURIComponent(email);
+        img.src = url;
+    }
+
+    /* ---------- Navegación del drawer ----------
+       Marca con `is-activo` el ítem del modo en curso. Al tocar el modo ya
+       activo solo se cierra el drawer; al tocar el otro se cambia en caliente
+       (sin recargar) a través de `cambiarModo()`, que ya conserva el tajo. */
+    function pintarNavModo() {
+        var items = document.querySelectorAll("[data-rd-nav-modo]");
+        for (var i = 0; i < items.length; i++) {
+            var it = items[i];
+            var suyo = it.getAttribute("data-rd-nav-modo");
+            var activo = suyo === estado.modo;
+            it.classList.toggle("is-activo", activo);
+            it.setAttribute("aria-current", activo ? "page" : "false");
+        }
+    }
+    function enlazarNavModo() {
+        var items = document.querySelectorAll("[data-rd-nav-modo]");
+        for (var i = 0; i < items.length; i++) {
+            (function (it) {
+                if (it.__rdNavModo) return;
+                it.__rdNavModo = true;
+                it.addEventListener("click", function () {
+                    cambiarModo(it.getAttribute("data-rd-nav-modo"));
+                });
+            })(items[i]);
+        }
+        pintarNavModo();
+    }
+
+    /* Refleja el turno activo en el selector compacto y en la referencia
+       discreta de horario (6a–6p / 6p–6a). */
+    function pintarTurno() {
+        var sel = $("[data-rd-turno]");
+        if (sel) {
+            if (!sel.options.length) {
+                sel.innerHTML = TURNOS.map(function (x) {
+                    return '<option value="' + escapar(x) + '">' + escapar(x) + "</option>";
+                }).join("");
+            }
+            sel.value = normalizarTurno(estado.turno) || "Diurno";
+        }
+        var ref = $("[data-rd-turno-ref]");
+        if (ref) {
+            var n = normalizarTurno(estado.turno);
+            ref.textContent = n === "Nocturno" ? "6p–6a" : "6a–6p";
+        }
+        var chip = $("[data-rd-turno-chip]");
+        if (chip) {
+            var nn = normalizarTurno(estado.turno);
+            chip.textContent = nn || "—";
+        }
+        /* El selector del modal refleja el turno del contexto en el momento
+           de abrirlo (lista deshabilitada: el turno se cambia en la barra). */
+        var inModal = $("[data-rd-modal] [data-rd-turno-modal]");
+        if (inModal) inModal.value = nn || "—";
+    }
+
+    function pintarAvance() {
+        /* En modo «estado» no hay cierre de turno: el avance «X de 9» y la
+           fecha/turno no aplican. Se oculta y manda el resumen en vivo. */
+        var cajaAvance = $("[data-rd-avance]");
+        if (estado.modo === "estado") {
+            if (cajaAvance) cajaAvance.hidden = true;
+            pintarResumenVivo();
+            return;
+        }
+        if (cajaAvance) cajaAvance.hidden = false;
+
+        var total = estado.bombas.length;
+        /* "Reportada" = confirmada por SharePoint para el TURNO ACTIVO. Los
+           registros que solo están en la cola local NO cuentan como
+           reportados: suman al contador de envíos en cola, no al avance.
+
+           FECHA HISTÓRICA: solo cuenta el cierre de horas de `BomRegistrosForm`
+           para ESA fecha y ESE turno (`reportadoTurno`). Un reporte de estado
+           de la bitácora no es una captura de horas: si contara, el contador
+           diría «9 de 9» con los turnos sin cerrar. */
+        var historico = esFechaHistorica(estado.fecha);
+        var hechas = estado.bombas.filter(function (b) {
+            if (estaEnCola(b.codigo)) return false;
+            if (historico) {
+                /* FECHA HISTÓRICA: se pregunta al resolutor con el turno
+                   activo, no al flag del modelo. `construirModelo` se ejecuta
+                   antes de que el corte termine de cargar y puede traer el
+                   flag en falso; el resolutor consulta `histCache` en el
+                   momento del pintado. */
+                var r = resolverEstadoBombaEnFecha(b.codigo, fechaOperativaISO(estado.fecha),
+                    normalizarTurno(estado.turno));
+                return !!r.tieneHorasTurno;
+            }
+            return !!estado.registros[b.codigo];
+        }).length;
+        var num1 = $("[data-rd-avance-num]");
+        var fill = $("[data-rd-avance-fill]");
+        var etq = $("[data-rd-avance-etq]");
+        if (num1) num1.textContent = hechas + " de " + total;
+        if (etq) {
+            etq.textContent = "bombas reportadas · "
+                + (normalizarTurno(estado.turno) || "Diurno");
+        }
+        if (fill) {
+            var pct = total ? Math.round((hechas / total) * 100) : 0;
+            fill.style.width = pct + "%";
+            fill.classList.toggle("is-completo", total > 0 && hechas === total);
+        }
+    }
+
+    /* ---------- Esqueleto del diagrama ----------
+       Se muestra mientras llega la primera lectura. Se retira en el MISMO
+       frame en que el SVG real se pinta, así no hay salto de layout (el
+       esqueleto es `position: absolute` dentro de `.rd-lienzo`, que ya tiene
+       alto propio). */
+    function ocultarEsqueletoDiagrama() {
+        var esq = $("[data-rd-esq-diagrama]");
+        if (esq && !esq.hidden) esq.hidden = true;
+        var lienzo = $("[data-rd-lienzo]");
+        if (lienzo) {
+            lienzo.classList.remove("is-esqueleto", "is-cargando");
+            lienzo.removeAttribute("aria-busy");
+        }
+    }
+
+    function pintarEsqueletoDiagrama() {
+        var esq = $("[data-rd-esq-diagrama]");
+        if (esq) {
+            /* El esqueleto se AJUSTA al tajo que se va a cargar: así el salto
+               al contenido real es mínimo y se intuye que tiene 6 líneas (EWP)
+               o 3 (Tabaco). Se leen los recorridos de CONFIG, que ya están en
+               memoria: no hay ninguna petición de por medio. */
+            var n = 3;
+            try {
+                var recs = recorridosDe(estado.tajo) || [];
+                if (recs.length) n = Math.max(1, Math.min(6, recs.length));
+            } catch (e) { n = 3; }
+            var cols = esq.querySelector(".rd-esq-cols");
+            if (cols && cols.getAttribute("data-cols") !== String(n)) {
+                cols.setAttribute("data-cols", String(n));
+                cols.innerHTML = Array.from({ length: n }, function () {
+                    return '<div class="rd-esq-bomba">'
+                        + '<div class="rd-esq-bomba-top">'
+                        + '<span class="rd-skeleton rd-esq-pill"></span>'
+                        + "</div>"
+                        + '<span class="rd-skeleton rd-esq-linea"></span>'
+                        + '<span class="rd-skeleton rd-esq-linea is-corta"></span>'
+                        + "</div>";
+                }).join("");
+            }
+            esq.hidden = false;
+        }
+        /* El SVG aún está vacío, así que el lienzo no tiene alto propio: la
+           clase le reserva el alto del esqueleto para que las cajitas se vean
+           y la página no salte al llegar el diagrama real. */
+        var lienzo = $("[data-rd-lienzo]");
+        if (lienzo) {
+            lienzo.classList.add("is-esqueleto");
+            lienzo.setAttribute("aria-busy", "true");
+        }
+    }
+
+    /* Al cambiar de contexto el SVG anterior se RETIRA. Dejarlo atenuado
+       producía un fundido de la estructura vieja conviviendo con las cajitas
+       nuevas: dos diagramas superpuestos. Se queda solo el shimmer. */
+    function limpiarDiagramaParaCarga() {
+        var svg = $("[data-rd-svg]");
+        if (svg) svg.innerHTML = "";
+        /* Se restablece el encuadre: el nuevo tajo puede tener otros niveles y
+           conservar el zoom anterior dejaría el esquema fuera de vista. */
+        vista.zoom = 1;
+        vista.x = 0;
+        vista.y = 0;
+        aplicarZoom();
+    }
+
+    function mostrarEstado(tipo, mensaje) {
+        var cargando = $("[data-rd-cargando]");
+        var error = $("[data-rd-error]");
+        var vacio = $("[data-rd-vacio]");
+        var diag = $("[data-rd-diagrama]");
+
+        /* El banner «Cargando configuración y registros…» se retiró: era una
+           caja de texto que empujaba el contenido y volvía a desaparecer.
+           `data-rd-cargando` queda solo como marcador invisible. */
+        if (cargando) cargando.hidden = true;
+
+        /* MIENTRAS CARGA NO SE AVISA DE NADA. Antes, en el primer frame,
+           `mostrarEstado("vacio", …)` mostraba «El tajo Tabaco no tiene líneas
+           completas configuradas» porque el modelo todavía estaba vacío.
+           Ese aviso solo tiene sentido con la carga TERMINADA. */
+        var listo = estado.cargando !== true;
+        if (error) {
+            var verError = tipo === "error" && listo && estado.modo !== "matriz";
+            error.hidden = !verError;
+            if (verError) {
+                error.innerHTML = '<i class="fas fa-triangle-exclamation" aria-hidden="true"></i><span>'
+                    + escapar(mensaje) + "</span>";
+            }
+        }
+        if (vacio) {
+            /* Nunca en el Reporte Base Monitoreo: allí el mensaje habla de las
+               líneas del tajo activo y la vista muestra todos los tajos. */
+            var verVacio = tipo === "vacio" && listo && estado.modo !== "matriz";
+            vacio.hidden = !verVacio;
+            if (verVacio) {
+                vacio.innerHTML = '<i class="fas fa-circle-info" aria-hidden="true"></i><span>'
+                    + escapar(mensaje) + "</span>";
+            } else if (!listo) {
+                /* Al ocultarse, el texto se vacía: si quedara, un lector de
+                   pantalla o una inspección vería un aviso que ya no aplica
+                   (por ejemplo «El tajo  no tiene líneas…» con el tajo vacío
+                   de un primer intento antes de resolver el contexto). */
+                vacio.innerHTML = "";
+            }
+        }
+        /* El diagrama solo se muestra si el modo activo NO es la matriz: en
+           matriz, `mostrarEstado("ok")` des-ocultaba el diagrama por detrás y
+           se veían las dos vistas superpuestas.
+           En «cargando» SÍ se muestra el contenedor: dentro va el esqueleto
+           del diagrama, y ocultarlo dejaría la pantalla en blanco hasta que
+           llegaran los datos. */
+        if (diag) {
+            var verDiag = estado.modo !== "matriz" && (tipo === "ok" || tipo === "cargando");
+            diag.hidden = !verDiag;
+        }
+
+        /* Bandera de arranque: el CSS la usa para no mostrar vacíos ni errores
+           antes de que la primera lectura haya terminado. */
+        try {
+            if (listo) document.documentElement.setAttribute("data-rd-cargando-listo", "1");
+            else document.documentElement.removeAttribute("data-rd-cargando-listo");
+        } catch (e) { /* sin documentElement no pasa nada */ }
+    }
+
+    /* ---------- Render: diagrama operativo ----------
+       GRAFO DE FLUJO DIRIGIDO. No hay carriles ni contenedores: cada bomba
+       ÚNICA es un nodo situado en (nivel, carril) y las conexiones son curvas
+       Bézier con color semántico por línea, flujo animado y punta de flecha.
+
+       - x = columna del nivel (Fondo, -20, +40, +80 …).
+       - y = carril de la línea. Una bomba compartida por varias líneas se
+         dibuja UNA sola vez, en el promedio de los carriles que pasan por ella:
+         así L5 y L6 convergen visualmente en 5000231 y siguen como un único
+         tramo grueso hacia 5000294 y el destino.
+       - Sumideros a la izquierda, agrupados por destino real del recorrido.
+       - Destinos a la derecha, alineados con su grupo de líneas.
+       - El flujo se lee de izquierda a derecha. Una tubería puede cruzar una
+         columna de nivel sin nodo cuando esa línea no tiene bomba allí. */
+
+    var ANCHO = 1180;             // unidad de dibujo del viewBox
+    var TOPE_LBL = 30;            // franja de pastillas de nivel
+    var LANE_Y0 = 64;             // inicio de los carriles
+    var LANE_H = 112;             // alto de carril
+    var TARJETA_W = 168;
+    var TARJETA_H = 92;
+
+    var SUM_X = 20, SUM_W = 138, SUM_H = 96;
+    var DEST_W = 166, DEST_H = 88, DEST_X = 1052;
+    var COL_X0 = 292, COL_X1 = 862;   // rango de columnas de nivel
+
+    /* Paleta SEMÁNTICA de estado de línea (v14.85). Sustituye a la paleta
+       decorativa anterior (azul/cian/morado): el color ya no identifica la
+       tubería sino su ESTADO DERIVADO de las bombas, igual que en el mapa.
+       La identidad de la línea la da el pill `L1` / `L2` / `L3`, que siempre
+       queda visible y se tiñe suavemente con el color de ese estado. */
+    var COLORES_ESTADO_LINEA = {
+        operativo: "#30903A",
+        standby: "#E8B900",
+        down: "#BC3D17",
+        proceso: "#6C757D",
+        sin: "#6C757D"
+    };
+
+    /* Orden de mando al combinar varias líneas que comparten un mismo tramo:
+       un tramo por el que pasa una línea Down no puede pintarse verde. */
+    var RANGO_ESTADO_LINEA = { down: 0, standby: 1, proceso: 2, sin: 3, operativo: 4 };
+
+    function peorEstadoLinea(claves) {
+        var peor = "operativo";
+        (claves || []).forEach(function (c) {
+            if ((RANGO_ESTADO_LINEA[c] == null ? 9 : RANGO_ESTADO_LINEA[c])
+                < RANGO_ESTADO_LINEA[peor]) { peor = c; }
+        });
+        return peor;
+    }
+
+    var CLAVE_DESTINO = "__DESTINO__";
+
+    /* Color de una línea según su estado derivado (no decorativo). */
+    function colorLinea(i) {
+        var e = estadosLineaActuales[i];
+        return (e && e.color) || COLORES_ESTADO_LINEA.sin;
+    }
+
+    /* Estado derivado de la línea `i` en el último pintado. */
+    function estadoLineaActual(i) {
+        return estadosLineaActuales[i] || { clave: "sin", color: COLORES_ESTADO_LINEA.sin, flujo: false };
+    }
+
+    /* Estado de una línea del diagrama a partir de sus bombas. Es la regla
+       única compartida con el mapa (`SPApi.estadoLineaDesdeBombas`). */
+    var estadosLineaActuales = [];
+    function estadoDeLineaModelo(m) {
+        if (!m) {
+            return { clave: "sin", color: COLORES_ESTADO_LINEA.sin, flujo: false, composicion: "", total: 0 };
+        }
+        var api = window.SPApi;
+        if (api && typeof api.estadoLineaDesdeBombas === "function") {
+            var r = api.estadoLineaDesdeBombas((m.equipos || []).map(function (e) {
+                return { estado: e.estado };
+            }), m.estadoBase);
+            return {
+                clave: r.clave,
+                color: COLORES_ESTADO_LINEA[r.clave] || COLORES_ESTADO_LINEA.sin,
+                flujo: r.flujo === true,
+                composicion: r.composicion,
+                total: r.total
+            };
+        }
+        /* Respaldo local si la capa compartida no está disponible. */
+        var cuenta = { down: 0, standby: 0, operativo: 0, otro: 0 };
+        (m.equipos || []).forEach(function (e) {
+            var n = normalizarEstado(e.estado);
+            if (n === "down") cuenta.down++;
+            else if (n === "standby") cuenta.standby++;
+            else if (n === "operativo") cuenta.operativo++;
+            else cuenta.otro++;
+        });
+        var clave = cuenta.down ? "down"
+            : cuenta.standby ? "standby"
+                : (cuenta.otro || !cuenta.operativo) ? "proceso" : "operativo";
+        var total = cuenta.down + cuenta.standby + cuenta.operativo + cuenta.otro;
+        return {
+            clave: clave,
+            color: COLORES_ESTADO_LINEA[clave],
+            flujo: clave === "operativo",
+            composicion: "",
+            total: total
+        };
+    }
+
+    function idMarcador(color) {
+        return "rd-arr-" + String(color).replace("#", "");
+    }
+
+    /* ---------- Aviso a las demás pestañas ----------
+       Guardar horas o un estado aquí debe verse ya en el mapa abierto en otra
+       pestaña, sin esperar al tick. `SyncBombeo.avisarCambio()` publica en el
+       BroadcastChannel y fuerza un ciclo. Si no está disponible (página sin
+       sync.js), se emite directamente el aviso por `localStorage`. */
+    function avisarOtrasPestanas() {
+        try {
+            if (window.SyncBombeo && typeof window.SyncBombeo.avisarCambio === "function") {
+                window.SyncBombeo.avisarCambio();
+                return;
+            }
+            localStorage.setItem("bombeo-sync-aviso", String(Date.now()));
+        } catch (e) { /* el aviso nunca debe romper el guardado */ }
+    }
+
+    function pintarDiagrama() {
+        var svg = $("[data-rd-svg]");
+        if (!svg) return;
+
+        /* En el Reporte Base Monitoreo el diagrama no se pinta ni se evalúa: su
+           aviso de «líneas no configuradas» habla de un tajo concreto y aquí
+           se muestran todos. Antes se colaba y aparecía bajo la barra. */
+        if (estado.modo === "matriz") return;
+
+        var modelos = estado.lineas;
+        var bombas = estado.bombas;
+        if (!modelos.length) {
+            /* Carga en curso: NO se avisa. El modelo está vacío porque aún no
+               llegaron los datos, no porque falten líneas. */
+            if (estado.cargando) { pintarEsqueletoDiagrama(); return; }
+            ocultarEsqueletoDiagrama();
+            mostrarEstado("vacio", "El tajo " + nombreTajo(estado.tajo)
+                + " no tiene líneas completas configuradas.");
+            return;
+        }
+
+        /* ---- Columnas: niveles presentes, de Fondo hacia arriba ---- */
+        var niveles = [];
+        bombas.forEach(function (b) {
+            var n = nivelTexto(b.nivel, "");
+            if (n && niveles.indexOf(n) === -1) niveles.push(n);
+        });
+        niveles.sort(function (a, b) { return nivelOrden(a) - nivelOrden(b); });
+
+        var colX = Object.create(null);
+        var paso = niveles.length > 1
+            ? Math.min(190, (COL_X1 - COL_X0) / (niveles.length - 1))
+            : 0;
+        niveles.forEach(function (n, i) { colX[n] = COL_X0 + paso * i; });
+
+        /* ---- Carriles: una fila por línea completa ---- */
+        var carrilY = modelos.map(function (m, i) {
+            return LANE_Y0 + i * LANE_H + LANE_H / 2;
+        });
+
+        var altoTotal = LANE_Y0 + modelos.length * LANE_H + 28;
+
+        /* ---- Nodos: una entrada por bomba ÚNICA ---- */
+        var nodos = Object.create(null);
+        modelos.forEach(function (m, i) {
+            m.equipos.forEach(function (e) {
+                var nivel = nivelTexto(e.nivel, e.posicion);
+                var n = nodos[e.codigo];
+                if (!n) {
+                    n = nodos[e.codigo] = {
+                        codigo: e.codigo,
+                        nivel: nivel,
+                        x: colX[nivel] != null ? colX[nivel] : COL_X0,
+                        y: carrilY[i],
+                        lineas: [],
+                        equipo: e,
+                        compartida: false
+                    };
+                }
+                if (n.lineas.indexOf(i) === -1) n.lineas.push(i);
+            });
+        });
+        Object.keys(nodos).forEach(function (k) {
+            var n = nodos[k];
+            if (n.lineas.length > 1) {
+                var suma = 0;
+                n.lineas.forEach(function (i) { suma += carrilY[i]; });
+                n.y = suma / n.lineas.length;
+                n.compartida = true;
+            }
+        });
+
+        /* ---- Grupos por destino: sumidero y bloque de destino a la derecha ---- */
+        var destinos = [];
+        var grupos = Object.create(null);
+        modelos.forEach(function (m, i) {
+            var nombre = String(m.destino || "Destino").trim() || "Destino";
+            if (!grupos[nombre]) {
+                grupos[nombre] = { nombre: nombre, lineas: [], y: 0 };
+                destinos.push(nombre);
+            }
+            grupos[nombre].lineas.push(i);
+        });
+        destinos.forEach(function (nombre) {
+            var g = grupos[nombre];
+            var suma = 0;
+            g.lineas.forEach(function (i) { suma += carrilY[i]; });
+            g.y = suma / g.lineas.length;
+        });
+
+        /* ---- Secuencia ordenada de nodos por línea ---- */
+        var secuencias = modelos.map(function (m) {
+            var seq = [];
+            m.equipos.forEach(function (e) {
+                if (seq.length && seq[seq.length - 1] === e.codigo) return;
+                seq.push(e.codigo);
+            });
+            return seq;
+        });
+
+        /* ---- Aristas dirigidas, sin duplicar tramos compartidos ---- */
+        var aristas = [];
+        var indiceAristas = Object.create(null);
+
+        function arista(a, b, i) {
+            if (!b) return;
+            var k = a + ">" + b;
+            if (!indiceAristas[k]) {
+                indiceAristas[k] = { a: a, b: b, lineas: [] };
+                aristas.push(indiceAristas[k]);
+            }
+            if (indiceAristas[k].lineas.indexOf(i) === -1) indiceAristas[k].lineas.push(i);
+        }
+
+        modelos.forEach(function (m, i) {
+            var destino = String(m.destino || "Destino").trim() || "Destino";
+            var claveSum = "SUM:" + destino;
+            var claveDest = "DEST:" + destino;
+            var seq = secuencias[i];
+            if (!seq.length) return;
+            arista(claveSum, seq[0], i);
+            for (var k = 0; k < seq.length - 1; k++) arista(seq[k], seq[k + 1], i);
+            arista(seq[seq.length - 1], claveDest, i);
+        });
+
+        /* ---- Posición y borde de cada extremo de tramo ---- */
+        function extremo(clave, salida) {
+            if (clave.indexOf("SUM:") === 0) {
+                var gn = grupos[clave.slice(4)];
+                return { x: SUM_X + SUM_W, y: gn ? gn.y : TOPE_LBL + 40, tipo: "sum" };
+            }
+            if (clave.indexOf("DEST:") === 0) {
+                var gd = grupos[clave.slice(5)];
+                return { x: DEST_X - DEST_W / 2, y: gd ? gd.y : TOPE_LBL + 40, tipo: "dest" };
+            }
+            var n = nodos[clave];
+            if (!n) return null;
+            return salida
+                ? { x: n.x + TARJETA_W / 2, y: n.y, tipo: "bomba" }
+                : { x: n.x - TARJETA_W / 2 - 2, y: n.y, tipo: "bomba" };
+        }
+
+        function dTramo(x1, y1, x2, y2) {
+            if (Math.abs(y2 - y1) < 1) {
+                return "M" + x1 + "," + y1 + " L" + x2 + "," + y2;
+            }
+            var mx = (x1 + x2) / 2;
+            return "M" + x1 + "," + y1 + " C" + mx + "," + y1
+                + " " + mx + "," + y2 + " " + x2 + "," + y2;
+        }
+
+        /* ---- Estado DERIVADO de cada línea (v14.85) ----
+           El color de la tubería ya no es decorativo: sale del estado de la
+           línea, calculado con `SPApi.estadoLineaDesdeBombas()` — la MISMA
+           regla que usa el mapa. Verde solo si el 100 % de sus bombas están
+           operativas; ámbar si alguna está en Standby; rojo si alguna está en
+           Down. La indentidad de la tubería la da el pill `L1`/`L2`/`L3`.
+           OJO: este estado es de la LÍNEA y no se propaga a las bombas. */
+        estadosLineaActuales = modelos.map(function (m) { return estadoDeLineaModelo(m); });
+
+        var partes = [];
+
+        /* ---- defs: una punta de flecha por color de estado + degradados ---- */
+        var defs = ['<defs>'];
+        Object.keys(COLORES_ESTADO_LINEA).forEach(function (k) {
+            var c = COLORES_ESTADO_LINEA[k];
+            defs.push('<marker id="' + idMarcador(c) + '" markerUnits="userSpaceOnUse" '
+                + 'markerWidth="12" markerHeight="12" refX="10" refY="6" '
+                + 'orient="auto"><path d="M0,1 L11,6 L0,11 Z" fill="' + c + '"/></marker>');
+        });
+        defs.push('<linearGradient id="rd-agua" x1="0" y1="0" x2="0" y2="1">'
+            + '<stop offset="0%" stop-color="#38bdf8" stop-opacity="0.34"/>'
+            + '<stop offset="100%" stop-color="#00649E" stop-opacity="0.62"/>'
+            + '</linearGradient>');
+        defs.push('<linearGradient id="rd-laguna" x1="0" y1="0" x2="1" y2="1">'
+            + '<stop offset="0%" stop-color="#00AFAA" stop-opacity="0.28"/>'
+            + '<stop offset="100%" stop-color="#00649E" stop-opacity="0.55"/>'
+            + '</linearGradient>');
+        defs.push("</defs>");
+        partes.push(defs.join(""));
+
+        /* ---- Guías verticales punteadas y pastillas de nivel ---- */
+        var columnas = niveles.map(function (n) { return { etq: n, x: colX[n] }; });
+        columnas.push({ etq: "Destino Final", x: DEST_X });
+
+        columnas.forEach(function (c) {
+            var anchoEtq = Math.max(56, c.etq.length * 6.6 + 22);
+            partes.push('<line class="rd-nivel-linea" x1="' + c.x + '" y1="' + (TOPE_LBL + 14)
+                + '" x2="' + c.x + '" y2="' + (altoTotal - 10) + '"/>');
+            partes.push('<rect class="rd-nivel-pastilla" x="' + (c.x - anchoEtq / 2)
+                + '" y="6" width="' + anchoEtq + '" height="20" rx="10"/>');
+            partes.push('<text class="rd-nivel-etq" x="' + c.x + '" y="20" '
+                + 'text-anchor="middle">' + escapar(c.etq) + "</text>");
+        });
+
+        /* ---- Tuberías: halo tenue + línea principal + flujo + flecha ---- */
+        aristas.forEach(function (ar) {
+            var a = extremo(ar.a, true);
+            var b = extremo(ar.b, false);
+            if (!a || !b) return;
+
+            var compartido = ar.lineas.length > 1;
+
+            /* Estado del tramo = el PEOR de las líneas que lo comparten: una
+               tubería por la que pasa una línea Down no puede verse verde.
+               El flujo solo se anima si TODAS las líneas del tramo están
+               operativas (agua circulando de verdad). */
+            var claveTramo = peorEstadoLinea(ar.lineas.map(function (i) {
+                return estadoLineaActual(i).clave;
+            }));
+            var color = COLORES_ESTADO_LINEA[claveTramo] || COLORES_ESTADO_LINEA.sin;
+            var enFlujo = ar.lineas.every(function (i) { return estadoLineaActual(i).flujo === true; });
+
+            var d = dTramo(a.x, a.y, b.x, b.y);
+
+            partes.push('<path class="rd-tramo-halo" d="' + d + '" stroke="' + color
+                + '" stroke-width="' + (compartido ? 10 : 8)
+                + '" stroke-opacity="0.22" fill="none" stroke-linecap="round"/>');
+            partes.push('<path class="rd-tuberia" d="' + d + '" stroke="' + color
+                + '" stroke-width="' + (compartido ? 5 : 3.5)
+                + '" fill="none" stroke-linecap="round"/>');
+
+            /* Capa de flujo: animada solo en Operativo; en Standby queda un
+               punteado suave inmóvil (disponible en espera) y en Down un
+               trazo de alerta discontinuo bien contrastado (paro). */
+            var claseFlujo = "rd-flujo is-" + claveTramo
+                + (enFlujo ? " is-flujo" : " is-quieto");
+            partes.push('<path class="' + claseFlujo + '" d="' + d
+                + '" stroke="' + color + '" stroke-width="' + (compartido ? 3 : 2.2)
+                + '" fill="none" stroke-linecap="round" marker-end="url(#'
+                + idMarcador(color) + ')"/>');
+
+            /* Pastilla con el identificador de la línea en el punto medio.
+               Se tiñe suavemente con el color de su estado para no perder la
+               identidad `L1` / `L2` / `L3` cuando varias comparten color. */
+            if (b.x - a.x > 84) {
+                var etq = compartido
+                    ? ar.lineas.map(function (i) {
+                        return modelos[i].esquema || modelos[i].id;
+                    }).join(" / ")
+                    : (modelos[ar.lineas[0]].esquema || modelos[ar.lineas[0]].id);
+                var mx = (a.x + b.x) / 2;
+                var my = (a.y + b.y) / 2;
+                var w = Math.max(26, String(etq).length * 5.6 + 16);
+                partes.push('<g class="rd-etq-tramo" pointer-events="none" data-estado="'
+                    + claveTramo + '">'
+                    + '<rect x="' + (mx - w / 2) + '" y="' + (my - 20) + '" width="' + w
+                    + '" height="16" rx="8" fill="' + color + '" fill-opacity="0.14" stroke="'
+                    + color + '" stroke-width="1"/>'
+                    + '<text x="' + mx + '" y="' + (my - 8.5) + '" text-anchor="middle" fill="'
+                    + color + '">'
+                    + escapar(etq) + "</text></g>");
+            }
+        });
+
+        /* ---- Bloques de sumidero, uno por grupo de destino ---- */
+        destinos.forEach(function (nombre) {
+            var g = grupos[nombre];
+            partes.push(bloqueSumidero(SUM_X, g.y - SUM_H / 2, SUM_W, SUM_H,
+                nombreGrupo(g.lineas, modelos), nombreTajo(estado.tajo)));
+        });
+
+        /* ---- Bloques de destino final ---- */
+        destinos.forEach(function (nombre) {
+            var g = grupos[nombre];
+            partes.push(bloqueDestino(DEST_X - DEST_W / 2, g.y - DEST_H / 2,
+                DEST_W, DEST_H, nombre));
+        });
+
+        /* ---- Tarjetas de bomba, al final para quedar sobre la tubería ---- */
+        Object.keys(nodos).forEach(function (k) {
+            var n = nodos[k];
+            partes.push(tarjetaBomba(n));
+        });
+
+        svg.setAttribute("viewBox", "0 0 " + ANCHO + " " + altoTotal);
+        svg.innerHTML = partes.join("");
+
+        /* El SVG real ya está en el DOM: se retira el esqueleto en el MISMO
+           frame para que el ojo no vea ni un parpadeo intermedio. */
+        ocultarEsqueletoDiagrama();
+
+        aplicarZoom();
+        enlazarLienzo(svg);
+
+        mostrarEstado("ok", "");
+        pintarAvance();
+    }
+
+    /* Rótulo del grupo: TODAS las líneas del sector, separadas por «·».
+       Antes se colapsaba un rango consecutivo en «L1 – L3», lo que ocultaba
+       L4, L5 y L6 de EWP y daba la impresión de que el tajo tenía menos líneas
+       de las reales. Ahora se enumeran una por una. */
+    function nombreGrupo(indices, modelos) {
+        var ids = [];
+        indices.forEach(function (i) {
+            var m = modelos[i];
+            if (!m) return;
+            var nombre = m.esquema || m.id;
+            if (nombre && ids.indexOf(nombre) === -1) ids.push(nombre);
+        });
+        return ids.join(" · ");
+    }
+
+    /* Acorta un texto sin partir palabras a la mitad. */
+    function acortar(txt, max) {
+        var s = String(txt == null ? "" : txt).trim();
+        if (s.length <= max) return s;
+        return s.slice(0, max - 1).replace(/[\s,.]+\S*$/, "") + "…";
+    }
+
+    /* Sumidero: pileta con espejo de agua, el NOMBRE DEL TAJO y TODAS las
+       líneas que alimentan ese grupo.
+
+       Antes el rótulo era «Sumidero / L1 – L3», lo que hacía pensar que el tajo
+       solo tenía dos o tres líneas (el rango ocultaba L4, L5 y L6 de EWP). Con
+       muchas líneas el texto se reparte en dos renglones para no salirse de la
+       caja; el nombre del tajo va arriba y en negrita porque es el dato que
+       identifica el conjunto. */
+    function bloqueSumidero(x, y, w, h, grupo, tajo) {
+        var lineas = String(grupo == null ? "" : grupo).split(/\s*·\s*/)
+            .filter(function (s) { return !!s; });
+        /* Se prueba primero la disposición en UN renglón; si el texto no cabe,
+           se reparte en dos, y si tampoco, en tres. */
+        var renglones;
+        var anchoMax = w - 16;
+        var intentos = [lineas.length,
+            Math.ceil(lineas.length / 2),
+            Math.ceil(lineas.length / 3)];
+        for (var t = 0; t < intentos.length; t++) {
+            var por = Math.max(1, intentos[t]);
+            var prueba = [];
+            for (var i = 0; i < lineas.length; i += por) {
+                prueba.push(lineas.slice(i, i + por).join(" · "));
+            }
+            /* Ancho aproximado del texto en px de dibujo: la fuente del grupo
+               es de 7.5 px y cada carácter ronda 4.1 px. */
+            var cabe = prueba.every(function (r) { return r.length * 4.1 <= anchoMax; });
+            if (cabe || t === intentos.length - 1) { renglones = prueba; break; }
+        }
+        if (!renglones) renglones = [];
+
+        var nombreTajoTxt = String(tajo == null ? "" : tajo).trim();
+
+        var yNombre = y + 18;
+        var ySub = yNombre + 11;
+        var yAgua = ySub + Math.max(0, renglones.length - 1) * 9 + 8;
+        var textoGrupo = renglones.map(function (r, k) {
+            return '<text class="rd-sup-grupo" x="' + (x + w / 2) + '" y="'
+                + (ySub + k * 9) + '" text-anchor="middle">' + escapar(r) + "</text>";
+        }).join("");
+
+        return '<g class="rd-sup" pointer-events="none">'
+            + '<title>' + escapar("Sumidero · " + (nombreTajoTxt || "sin tajo")
+                + (grupo ? " · líneas " + grupo : "")) + "</title>"
+            + '<rect class="rd-sup-caja" x="' + x + '" y="' + y + '" width="' + w
+            + '" height="' + h + '" rx="14"/>'
+            + '<path d="M' + (x + 12) + "," + yAgua + " Q" + (x + 30) + "," + (yAgua - 10)
+            + " " + (x + 48) + "," + yAgua + " T" + (x + w - 12) + "," + yAgua
+            + " L" + (x + w - 12) + "," + (y + h - 12) + " Q" + (x + w - 12) + ","
+            + (y + h - 6) + " " + (x + w - 18) + "," + (y + h - 6)
+            + " L" + (x + 18) + "," + (y + h - 6) + " Q" + (x + 12) + "," + (y + h - 6)
+            + " " + (x + 12) + "," + (y + h - 12) + ' Z" fill="url(#rd-agua)"/>'
+            + '<path d="M' + (x + 14) + "," + (yAgua + 2) + " Q" + (x + 32) + ","
+            + (yAgua - 6) + " " + (x + 50) + "," + (yAgua + 2) + " T" + (x + w - 14)
+            + "," + (yAgua + 2)
+            + '" fill="none" stroke="#00649E" stroke-width="2" stroke-linecap="round"/>'
+            + '<text class="rd-sup-nombre" x="' + (x + w / 2) + '" y="' + yNombre
+            + '" text-anchor="middle">' + escapar(nombreTajoTxt || "Sumidero") + "</text>"
+            + textoGrupo
+            + "</g>";
+    }
+
+    /* Destino final: laguna / embalse / punto de entrega con su nombre.
+       El nombre largo se parte en dos líneas en lugar de truncarse: perder el
+       final de "Laguna de Retención" haría irreconocible el destino. */
+    function bloqueDestino(x, y, w, h, nombre) {
+        var lineas = partirNombre(nombre, 16);
+        var textoNombre = lineas.map(function (ln, i) {
+            return '<text class="rd-sup-nombre" x="' + (x + w / 2) + '" y="'
+                + (y + 22 + i * 12) + '" text-anchor="middle">' + escapar(ln) + "</text>";
+        }).join("");
+        var ySub = y + 22 + lineas.length * 12 + 4;
+
+        return '<g class="rd-sup" pointer-events="none">'
+            + '<title>' + escapar("Destino: " + nombre) + "</title>"
+            + '<rect class="rd-sup-caja" x="' + x + '" y="' + y + '" width="' + w
+            + '" height="' + h + '" rx="14"/>'
+            + '<ellipse cx="' + (x + w / 2) + '" cy="' + (y + 62) + '" rx="' + (w / 2 - 14)
+            + '" ry="20" fill="url(#rd-laguna)" stroke="#00649E" stroke-width="1.5"/>'
+            + '<path d="M' + (x + 24) + "," + (y + 58) + " Q" + (x + w / 2) + ","
+            + (y + 52) + " " + (x + w - 24) + "," + (y + 58)
+            + '" fill="none" stroke="#fff" stroke-width="1.6" stroke-opacity="0.85" '
+            + 'stroke-linecap="round"/>'
+            + '<path d="M' + (x + 32) + "," + (y + 68) + " Q" + (x + w / 2) + ","
+            + (y + 63) + " " + (x + w - 32) + "," + (y + 68)
+            + '" fill="none" stroke="#fff" stroke-width="1.3" stroke-opacity="0.7" '
+            + 'stroke-linecap="round"/>'
+            + textoNombre
+            + '<text class="rd-sup-grupo" x="' + (x + w / 2) + '" y="' + ySub
+            + '" text-anchor="middle">Descarga final</text>'
+            + "</g>";
+    }
+
+    /* Parte un nombre en varias líneas respetando los espacios. No corta
+       palabras: si una palabra sola excede el ancho, se deja entera. */
+    function partirNombre(nombre, maxPorLinea) {
+        var palabras = String(nombre == null ? "" : nombre).trim().split(/\s+/);
+        var lineas = [];
+        var actual = "";
+        palabras.forEach(function (p) {
+            if (!actual) { actual = p; return; }
+            if ((actual + " " + p).length <= maxPorLinea) {
+                actual += " " + p;
+            } else {
+                lineas.push(actual);
+                actual = p;
+            }
+        });
+        if (actual) lineas.push(actual);
+        return lineas.length ? lineas.slice(0, 2) : [""];
+    }
+
+    /* Tarjeta de bomba. Señales SEPARADAS:
+         · estado operativo  -> barra lateral, banda interna y color del icono;
+         · avance de captura -> badge del pie (Reportada / Pendiente).
+       Una bomba Down puede estar correctamente reportada y viceversa. */
+    function tarjetaBomba(n) {
+        var e = n.equipo;
+        /* Si está en cola, `estado.registros` puede tener una fila vieja de
+           SharePoint; manda la cola: aún no está reportada.
+           En modo «estado» también cuenta un reporte en vivo de esta tablet
+           (`reportesEstado`), que vive en un mapa aparte para no simular un
+           cierre de horas inexistente. */
+        var enCola = estaEnCola(n.codigo);
+        /* FECHA HISTÓRICA: `reg` es el cierre de horas del turno. Solo existe
+           si `resolverEstadoBombaEnFecha` encontró una fila de
+           `BomRegistrosForm` para esa fecha Y ese turno. Un mero reporte de
+           estado NO enciende «✓ Reportada»: la captura de horas del turno
+           sigue pendiente aunque el equipo tenga estado. */
+        var fechaHist = esFechaHistorica(estado.fecha) ? fechaOperativaISO(estado.fecha) : "";
+        var reg = enCola ? null
+            : (fechaHist
+                ? (e.reportadoTurno ? { turno: normalizarTurno(estado.turno) || "Turno" } : null)
+                : (estado.registros[n.codigo]
+                    || (estado.modo === "estado"
+                        ? (estado.reportesEstado || {})[n.codigo] : null) || null));
+        var nEstado = normalizarEstado(e.estado);
+        var color = COLORES[nEstado] || COLORES["sin estado"];
+        /* «No reportado»: la bomba no tiene NINGÚN registro en la fecha
+           histórica consultada. Se pinta en gris muy claro tirando a blanco y
+           el badge dice «No reportado», nunca el estado de hoy ni «Pendiente»
+           (que significa «aún no lo has guardado tú»). */
+        var esNoRep = !!e.noReportado;
+        if (esNoRep) color = COLOR_NO_REPORTADO.fg;
+        var compartida = n.compartida && e.compartida !== false && n.lineas.length > 1;
+
+        var x = n.x - TARJETA_W / 2;
+        var y = n.y - TARJETA_H / 2;
+
+        var nombres = modelos_esquemas(n.lineas);
+        var lineaTxt = nombres.join(" / ");
+
+        var partes = [];
+        partes.push('<g class="rd-bomba" data-bomba="' + escapar(n.codigo) + '" '
+            + 'tabindex="0" role="button" '
+            + 'aria-label="' + escapar("Bomba " + n.codigo + ", "
+                + (esNoRep ? ETQ_NO_REPORTADO : etiquetaEstado(e.estado))
+                + (reg ? ", ya reportada" : ", pendiente de registro")) + '">');
+        partes.push("<title>" + escapar("Bomba " + n.codigo + " · " + lineaTxt
+            + " · Nivel " + n.nivel + " · "
+            + (esNoRep ? ETQ_NO_REPORTADO : etiquetaEstado(e.estado))
+            + (reg
+                ? " · " + (normalizarTurno(reg.turno) || "Día completo")
+                : " · Pendiente de registro")) + "</title>");
+
+        /* Cuerpo limpio. Con «No reportado» el fondo va en gris muy claro
+           tirando a blanco, para que la tarjeta no compita con las que sí
+           tienen estado ese día. */
+        partes.push('<rect class="rd-tarjeta' + (esNoRep ? " is-noreportado" : "")
+            + '" x="' + x + '" y="' + y + '" width="'
+            + TARJETA_W + '" height="' + TARJETA_H + '" rx="16"'
+            + (esNoRep ? ' fill="' + COLOR_NO_REPORTADO.bg
+                + '" stroke="' + COLOR_NO_REPORTADO.borde + '" stroke-width="1"' : "")
+            + "/>");
+
+        /* Barra lateral de estado */
+        partes.push('<rect class="rd-tarjeta-barra" x="' + (x + 1) + '" y="' + (y + 14)
+            + '" width="4" height="' + (TARJETA_H - 28) + '" rx="2" fill="'
+            + escapar(color) + '"/>');
+
+        /* Ícono cuadrado tintado con glifo de bomba */
+        partes.push('<rect x="' + (x + 14) + '" y="' + (y + 13) + '" width="26" '
+            + 'height="26" rx="8" fill="' + escapar(color) + '" fill-opacity="0.12" '
+            + 'stroke="' + escapar(color) + '" stroke-width="1"/>');
+        partes.push('<g fill="none" stroke="' + escapar(color) + '" stroke-width="1.7" '
+            + 'stroke-linecap="round" pointer-events="none">'
+            + '<circle cx="' + (x + 27) + '" cy="' + (y + 27) + '" r="6"/>'
+            + '<path d="M' + (x + 27) + "," + (y + 21) + " L" + (x + 33) + ","
+            + (y + 21) + " L" + (x + 33) + "," + (y + 24) + '"/>'
+            + '<circle cx="' + (x + 27) + '" cy="' + (y + 27) + '" r="1.9" fill="'
+            + escapar(color) + '" stroke="none"/>'
+            + "</g>");
+
+        /* Código en negrita y subtítulo de línea */
+        partes.push('<text class="rd-tarjeta-codigo" x="' + (x + 48) + '" y="'
+            + (y + 28) + '">' + escapar(n.codigo) + "</text>");
+        partes.push('<text class="rd-tarjeta-linea' + (compartida ? " is-compartida" : "")
+            + '" x="' + (x + 48) + '" y="' + (y + 42) + '">'
+            + escapar(compartida
+                ? lineaTxt + " • Compartida"
+                : "Línea " + acortar(lineaTxt, 14)) + "</text>");
+
+        /* Banda interna: estado + origen del dato.
+           En modo «estado» el dato de la derecha es la HORA REAL del último
+           cambio (no el turno): es un reporte en vivo y lo que importa es
+           cuándo se reportó.
+           OJO: la hora NO se toma de `reg.fecha` (`FECHA_CAPTUTA`), porque esa
+           columna guarda la FECHA OPERATIVA a las 05:00 UTC —medianoche en
+           Bogotá— y la tarjeta mostraba siempre «12 a. m.». La hora real del
+           veredicto vigente está en `e.estadoFecha`. */
+        partes.push('<rect x="' + (x + 12) + '" y="' + (y + 50) + '" width="'
+            + (TARJETA_W - 24) + '" height="20" rx="6" fill="' + escapar(color)
+            + '" fill-opacity="0.12"/>');
+        partes.push('<circle cx="' + (x + 22) + '" cy="' + (y + 60) + '" r="3.2" fill="'
+            + escapar(color) + '"/>');
+        partes.push('<text class="rd-tarjeta-estado-txt" x="' + (x + 31) + '" y="'
+            + (y + 63.5) + '" fill="' + escapar(color) + '">'
+            + escapar(esNoRep ? ETQ_NO_REPORTADO : etiquetaEstado(e.estado)) + "</text>");
+        /* Etiqueta DERECHA de la franja de estado. Regla estricta (v14.80):
+             · Nunca se muestra «Vigente ref.»: sin dato, el espacio queda en
+               blanco.
+             · Solo se muestra hora si el reporte es del DÍA ACTIVO (la fecha
+               operativa seleccionada en `America/Bogota`). Una bomba sin
+               reporte hoy deja el espacio en blanco aunque herede el color de
+               un día anterior.
+             · Cierre de horas (`BomRegistrosForm`): «Turno · HH:MM».
+             · Estado en vivo (`BomBitacoraEstados`): en modo horas
+               «En vivo · HH:MM»; en modo estado solo «HH:MM».
+           `e.estadoFecha` es la hora REAL del veredicto vigente (no
+           `FECHA_CAPTUTA`, que guarda la fecha operativa a medianoche). */
+        var txtDerecha = "";
+        var fechaHistTxt = esFechaHistorica(estado.fecha) ? fechaOperativaISO(estado.fecha) : "";
+        var diaActivo = fechaCorteActiva() || fechaHistTxt || estado.fecha || hoyBogota();
+        var diaVigente = diaBogotaDe(e.estadoFecha);
+        var esDeHoy = !!diaVigente && diaVigente === diaActivo;
+
+        if (esNoRep) {
+            /* Sin registro en la fecha histórica: la derecha queda vacía. */
+            txtDerecha = "";
+        } else if (fechaHistTxt) {
+            /* FECHA HISTÓRICA: PROHIBIDO «En vivo».
+               Si el evento cayó en la madrugada del día siguiente (turno
+               nocturno) se antepone la fecha corta para no confundirlo con la
+               tarde del mismo día operativo. */
+            if (reg) {
+                var turnoTxtH = reg.turno || "Turno";
+                txtDerecha = turnoTxtH;
+            } else if (e.estadoFecha) {
+                var diaEv = diaBogotaDe(e.estadoFecha);
+                var horaEv = horaCorta(e.estadoFecha);
+                if (diaEv && diaEv > fechaHistTxt && horaEv) {
+                    var pd = diaEv.split("-");
+                    txtDerecha = pd[2] + "/" + pd[1] + " · " + horaEv;
+                } else {
+                    txtDerecha = horaEv || "";
+                }
+            } else {
+                txtDerecha = "";
+            }
+        } else if (!esDeHoy && !reg) {
+            /* Sin nada de hoy: espacio en blanco. NUNCA «Vigente ref.». */
+            txtDerecha = "";
+        } else if (e.estadoOrigen === "bitacora" && esDeHoy) {
+            var horaVivo = horaCorta(e.estadoFecha);
+            txtDerecha = estado.modo === "estado"
+                ? horaVivo
+                : (horaVivo ? "En vivo · " + horaVivo : "");
+        } else if (reg) {
+            var turnoTxt = reg.turno || "24 h";
+            var horaCierre = esDeHoy && reg.creado ? horaCorta(reg.creado) : "";
+            txtDerecha = horaCierre ? turnoTxt + " · " + horaCierre : turnoTxt;
+            if (estado.modo === "estado") {
+                txtDerecha = esDeHoy
+                    ? horaCorta(e.estadoFecha || reg.creado) : "";
+            }
+        }
+        partes.push('<text class="rd-tarjeta-fuente" x="' + (x + TARJETA_W - 14)
+            + '" y="' + (y + 63.5) + '" text-anchor="end">'
+            + escapar(txtDerecha) + "</text>");
+
+        /* Pie: nivel a la izquierda, badge de captura a la derecha.
+           En modo «estado» el badge NO habla de cierre de turno: habla del
+           último evento en vivo, que es lo que el técnico viene a reportar.
+           3 estados distintos, no 2:
+             ✓ Reportada  → SharePoint confirmó 200/201.
+             ⏳ En cola    → guardado en la tablet, esperando Wi-Fi.
+             ○ Pendiente  → sin nada guardado aún. */
+        partes.push('<text class="rd-tarjeta-nivel" x="' + (x + 12) + '" y="'
+            + (y + 84) + '">' + escapar(n.nivel) + "</text>");
+
+        var bw = TARJETA_W - 90;
+        var bx = x + 78;
+        /* Badge de CAPTURA: ✓ Reportada / ⏳ En cola / ○ Pendiente.
+           Se mantiene en los DOS modos: en «Reportar estado» sirve para saber
+           si el cierre del turno ya se reportó. */
+        if (reg) {
+            partes.push('<rect x="' + bx + '" y="' + (y + 73) + '" width="' + bw
+                + '" height="17" rx="8.5" fill="#EAF5EB" stroke="#30903A" stroke-width="1"/>');
+            partes.push('<text class="rd-captura-txt" x="' + (bx + bw / 2) + '" y="'
+                + (y + 84.5) + '" text-anchor="middle" fill="#2C7A34">✓ Reportada</text>');
+        } else if (enCola) {
+            partes.push('<rect x="' + bx + '" y="' + (y + 73) + '" width="' + bw
+                + '" height="17" rx="8.5" fill="#FEF3C7" stroke="#E8B900" stroke-width="1"/>');
+            partes.push('<text class="rd-captura-txt" x="' + (bx + bw / 2) + '" y="'
+                + (y + 84.5) + '" text-anchor="middle" fill="#8A6D00">⏳ En cola</text>');
+        } else if (fechaHist) {
+            /* FECHA HISTÓRICA sin cierre de horas de ese turno: la captura NO
+               existe. Se dice «No reportado» aunque el equipo sí tenga un
+               estado de bitácora: el estado del equipo y la captura de horas
+               del turno son dos cosas distintas. Nunca «Pendiente» (que
+               significa «aún no lo has guardado hoy»). */
+            partes.push('<rect x="' + bx + '" y="' + (y + 73) + '" width="' + bw
+                + '" height="17" rx="8.5" fill="' + COLOR_NO_REPORTADO.bg
+                + '" stroke="' + COLOR_NO_REPORTADO.borde + '" stroke-width="1"/>');
+            partes.push('<text class="rd-captura-txt" x="' + (bx + bw / 2) + '" y="'
+                + (y + 84.5) + '" text-anchor="middle" fill="'
+                + COLOR_NO_REPORTADO.fg + '">' + ETQ_NO_REPORTADO + '</text>');
+        } else {
+            partes.push('<rect x="' + bx + '" y="' + (y + 73) + '" width="' + bw
+                + '" height="17" rx="8.5" fill="#F7FAFB" stroke="#8b9aa6" stroke-width="1" '
+                + 'stroke-dasharray="3 2"/>');
+            partes.push('<text class="rd-captura-txt" x="' + (bx + bw / 2) + '" y="'
+                + (y + 84.5) + '" text-anchor="middle" fill="#55636f">○ Pendiente</text>');
+        }
+
+        partes.push("</g>");
+        return partes.join("");
+    }
+
+    /* Nombres de esquema de las líneas de un nodo. */
+    function modelos_esquemas(indices) {
+        var salida = [];
+        indices.forEach(function (i) {
+            var m = estado.lineas[i];
+            if (!m) return;
+            var nombre = m.esquema || m.id;
+            if (salida.indexOf(nombre) === -1) salida.push(nombre);
+        });
+        return salida;
+    }
+
+    /* ---------- Zoom y arrastre del diagrama ----------
+       El encuadre inicial (zoom 1) ya muestra el recorrido completo porque el
+       SVG se escala al ancho del contenedor. Los controles permiten acercar
+       para leer cómodo en tableta sin perder el conjunto. */
+
+    var vista = { zoom: 1, x: 0, y: 0 };
+
+    function aplicarZoom() {
+        var svg = $("[data-rd-svg]");
+        if (!svg) return;
+        svg.style.transform = "translate(" + vista.x + "px," + vista.y + "px) scale("
+            + vista.zoom + ")";
+        var etq = $("[data-rd-zoom-nivel]");
+        if (etq) etq.textContent = Math.round(vista.zoom * 100) + "%";
+    }
+
+    function fijarZoom(z) {
+        vista.zoom = Math.min(2.4, Math.max(1, z));
+        if (vista.zoom === 1) { vista.x = 0; vista.y = 0; }
+        aplicarZoom();
+    }
+
+    function enlazarLienzo(svg) {
+        var lienzo = svg.parentNode;
+        if (!lienzo.__lienzo) {
+            lienzo.__lienzo = true;
+
+            var arrastrando = false, ini = { x: 0, y: 0 };
+
+            lienzo.addEventListener("pointerdown", function (ev) {
+                if (ev.target.closest("[data-bomba]")) return;
+                if (ev.target.closest(".rd-zoom-float")) return;
+                if (vista.zoom <= 1) return;             // sin zoom no hay nada que mover
+                // Solo se captura el gesto cuando de verdad se va a arrastrar un
+                // diagrama ampliado. En zoom 1 el navegador conserva el
+                // pull-to-refresh y el scroll vertical nativos.
+                arrastrando = true;
+                ini = { x: ev.clientX - vista.x, y: ev.clientY - vista.y };
+                lienzo.classList.add("is-arrastrando");
+            });
+            lienzo.addEventListener("pointermove", function (ev) {
+                if (!arrastrando) return;
+                vista.x = ev.clientX - ini.x;
+                vista.y = ev.clientY - ini.y;
+                aplicarZoom();
+            });
+            var soltar = function () {
+                arrastrando = false;
+                lienzo.classList.remove("is-arrastrando");
+            };
+            lienzo.addEventListener("pointerup", soltar);
+            lienzo.addEventListener("pointercancel", soltar);
+            lienzo.addEventListener("pointerleave", soltar);
+        }
+
+        /* Un solo listener delegado: no se acumulan al repintar. */
+        if (!svg.__clics) {
+            svg.__clics = true;
+            svg.addEventListener("click", function (ev) {
+                var g = ev.target.closest ? ev.target.closest("[data-bomba]") : null;
+                if (!g) return;
+                abrirModal(g.getAttribute("data-bomba"));
+            });
+            svg.addEventListener("keydown", function (ev) {
+                if (ev.key !== "Enter" && ev.key !== " ") return;
+                var g = ev.target.closest ? ev.target.closest("[data-bomba]") : null;
+                if (!g) return;
+                ev.preventDefault();
+                abrirModal(g.getAttribute("data-bomba"));
+            });
+        }
+
+        /* Controles de zoom flotantes. Viven fuera del SVG, asi que se
+           enlazan una sola vez por boton. */
+        $$("[data-rd-zoom]").forEach(function (btn) {
+            if (btn.__zoom) return;
+            btn.__zoom = true;
+            btn.addEventListener("click", function () {
+                var accion = btn.getAttribute("data-rd-zoom");
+                if (accion === "in") fijarZoom(vista.zoom + 0.2);
+                else if (accion === "out") fijarZoom(vista.zoom - 0.2);
+                else centrarDiagrama();
+            });
+        });
+    }
+
+    /* Boton de centrado: restablece zoom 1 y devuelve el encuadre al origen.
+       No hace scroll de la pagina, solo recentra el diagrama. */
+    function centrarDiagrama() {
+        vista.zoom = 1;
+        vista.x = 0;
+        vista.y = 0;
+        aplicarZoom();
+    }
+
+    /* ---------- Visor 3D del conjunto de bombeo (Three.js) ----------
+       Se carga solo cuando hay una bomba abierta: no consume recursos en el
+       diagrama. La cámara arranca LEJOS para que el patín completo ”patín,
+       bomba, motor y tren de válvulas” entre con aire alrededor, y los presets
+       mantienen esa distancia amplia.
+
+       La animación de ensamblaje se ejecuta al abrir una bomba: cada módulo
+       entra desde fuera y se acopla en secuencia. */
+
+    var T3 = {
+        listo: false,
+        escena: null, camara: null, render: null, raiz: null,
+        patin: null, bomba: null, motor: null, valvulas: null, pulso: null,
+        animId: 0,
+        objetivo: null, objetivoDeseado: null,
+        esf: null, esfDeseado: null,
+        arrastrando: false, prevP: { x: 0, y: 0 },
+        progreso: 1, inicioAnim: 0, tPulso: 0
+    };
+
+    var DURACION_ENSAMBLE = 950;
+
+    /* Radios ampliados respecto al demo: el conjunto se ve más de lejos. */
+    var ENFOQUES = {
+        bomba: {
+            titulo: "Bomba centrífuga",
+            desc: "Voluta espiral, bridas de succión y descarga, caja de rodamientos.",
+            foco: [0.1, 0.95, 0],
+            esf: { theta: 0.55, phi: 1.14, radio: 6.4 }
+        },
+        motor: {
+            titulo: "Motor eléctrico y acople",
+            desc: "Carcasa aleteada, caja de bornes y guarda-acople.",
+            foco: [-1.85, 0.98, 0],
+            esf: { theta: -0.75, phi: 1.10, radio: 6.6 }
+        },
+        valvulas: {
+            titulo: "Tren de válvulas y descarga",
+            desc: "Válvula de compuerta, cheque, codos y manómetro.",
+            foco: [1.45, 1.75, 0],
+            esf: { theta: 0.85, phi: 1.08, radio: 6.9 }
+        },
+        completa: {
+            titulo: "Vista completa del conjunto",
+            desc: "Patín, bomba, motor y tren de válvulas ensamblados.",
+            foco: [-0.2, 1.05, 0],
+            esf: { theta: 0.68, phi: 1.13, radio: 11.2 }
+        }
+    };
+
+    var ENFOQUE_ACTUAL = "bomba";
+
+    function montarVisor3D(contenedor, estadoBomba) {
+        if (typeof window.THREE !== "object") {
+            contenedor.innerHTML = '<div class="rd-visor-sin3d">'
+                + "El visor 3D no está disponible.</div>";
+            return;
+        }
+        var THREE = window.THREE;
+
+        T3.escena = new THREE.Scene();
+        T3.camara = new THREE.PerspectiveCamera(45,
+            Math.max(1, contenedor.clientWidth) / Math.max(1, contenedor.clientHeight),
+            0.1, 200);
+
+        T3.render = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        T3.render.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        T3.render.setSize(contenedor.clientWidth, contenedor.clientHeight);
+        contenedor.appendChild(T3.render.domElement);
+
+        T3.escena.add(new THREE.AmbientLight(0xdbeafe, 0.6));
+        var key = new THREE.DirectionalLight(0xffffff, 1.1);
+        key.position.set(5, 8, 6);
+        T3.escena.add(key);
+        var rim = new THREE.DirectionalLight(0x00AFAA, 0.8);
+        rim.position.set(-6, 4, -5);
+        T3.escena.add(rim);
+        var relleno = new THREE.PointLight(0x00649E, 0.5, 18);
+        relleno.position.set(3, 2, -4);
+        T3.escena.add(relleno);
+
+        var rejilla = new THREE.GridHelper(18, 26, 0x00AFAA, 0x1e293b);
+        rejilla.position.y = -0.02;
+        rejilla.material.opacity = 0.32;
+        rejilla.material.transparent = true;
+        T3.escena.add(rejilla);
+
+        var acero = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.4 });
+        var azul = new THREE.MeshStandardMaterial({ color: 0x00649E, metalness: 0.55, roughness: 0.32 });
+        var cromo = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.18 });
+        var motorMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, metalness: 0.6, roughness: 0.35 });
+        var amarillo = new THREE.MeshStandardMaterial({ color: 0xe8b900, metalness: 0.35, roughness: 0.4 });
+        var tuberia = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.78, roughness: 0.28 });
+        var rojo = new THREE.MeshStandardMaterial({ color: 0xBC3D17, metalness: 0.4, roughness: 0.35 });
+
+        T3.raiz = new THREE.Group();
+        T3.escena.add(T3.raiz);
+
+        /* 1. Patín estructural */
+        T3.patin = new THREE.Group();
+        [-0.78, 0.78].forEach(function (z) {
+            var viga = new THREE.Mesh(new THREE.BoxGeometry(5.4, 0.18, 0.24), acero);
+            viga.position.set(-0.2, 0.09, z);
+            T3.patin.add(viga);
+        });
+        var cubierta = new THREE.Mesh(new THREE.BoxGeometry(5.1, 0.08, 1.6), acero);
+        cubierta.position.set(-0.2, 0.2, 0);
+        T3.patin.add(cubierta);
+        [[-2.5, 0.78], [2.1, 0.78], [-2.5, -0.78], [2.1, -0.78]].forEach(function (p) {
+            var perno = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.09, 6), cromo);
+            perno.position.set(p[0], 0.25, p[1]);
+            T3.patin.add(perno);
+        });
+        T3.raiz.add(T3.patin);
+
+        /* 2. Bomba centrífuga (componente prioritario) */
+        T3.bomba = new THREE.Group();
+        var pedestal = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.46, 0.78), azul);
+        pedestal.position.set(-0.2, 0.47, 0);
+        var voluta = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.64, 0.48, 30), azul);
+        voluta.rotation.z = Math.PI / 2;
+        voluta.position.set(0.28, 0.98, 0);
+        var tapa = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 0.08, 26), cromo);
+        tapa.rotation.z = Math.PI / 2;
+        tapa.position.set(0.54, 0.98, 0);
+        T3.bomba.add(pedestal, voluta, tapa);
+        for (var i = 0; i < 10; i++) {
+            var ang = (i / 10) * Math.PI * 2;
+            var perno = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.13, 6), acero);
+            perno.rotation.z = Math.PI / 2;
+            perno.position.set(0.56, 0.98 + Math.cos(ang) * 0.5, Math.sin(ang) * 0.5);
+            T3.bomba.add(perno);
+        }
+        var rodamientos = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.31, 0.8, 22), azul);
+        rodamientos.rotation.z = Math.PI / 2;
+        rodamientos.position.set(-0.32, 0.98, 0);
+        var eje = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.58, 18), cromo);
+        eje.rotation.z = Math.PI / 2;
+        eje.position.set(-0.86, 0.98, 0);
+        var descarga = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.21, 0.46, 20), azul);
+        descarga.position.set(0.28, 1.55, 0);
+        var brida = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.29, 0.08, 20), cromo);
+        brida.position.set(0.28, 1.79, 0);
+        var succion = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.23, 0.44, 20), azul);
+        succion.rotation.z = Math.PI / 2;
+        succion.position.set(0.76, 0.98, 0);
+        T3.bomba.add(rodamientos, eje, descarga, brida, succion);
+        T3.raiz.add(T3.bomba);
+
+        /* 3. Motor eléctrico */
+        T3.motor = new THREE.Group();
+        var base = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.34, 0.88), motorMat);
+        base.position.set(-1.9, 0.41, 0);
+        var cuerpo = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1.3, 26), motorMat);
+        cuerpo.rotation.z = Math.PI / 2;
+        cuerpo.position.set(-1.9, 0.98, 0);
+        T3.motor.add(base, cuerpo);
+        for (var j = 0; j < 12; j++) {
+            var a2 = (j / 12) * Math.PI * 2;
+            var aleta = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.04, 0.09), motorMat);
+            aleta.position.set(-1.9, 0.98 + Math.cos(a2) * 0.51, Math.sin(a2) * 0.51);
+            aleta.rotation.x = -a2;
+            T3.motor.add(aleta);
+        }
+        var tapaVent = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.5, 0.28, 20), acero);
+        tapaVent.rotation.z = Math.PI / 2;
+        tapaVent.position.set(-2.62, 0.98, 0);
+        var bornes = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.27, 0.36), acero);
+        bornes.position.set(-1.8, 1.58, 0);
+        var guarda = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.25, 0.25, 0.5, 18, 1, false, 0, Math.PI), amarillo);
+        guarda.rotation.z = Math.PI / 2;
+        guarda.rotation.x = -Math.PI / 2;
+        guarda.position.set(-0.98, 0.98, 0);
+        var guardaBase = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.42, 0.5), amarillo);
+        guardaBase.position.set(-0.98, 0.77, 0);
+        T3.motor.add(tapaVent, bornes, guarda, guardaBase);
+        T3.raiz.add(T3.motor);
+
+        /* 4. Tren de válvulas y descarga */
+        T3.valvulas = new THREE.Group();
+        var vertical = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.58, 18), tuberia);
+        vertical.position.set(0.28, 2.09, 0);
+        var codo = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.16, 14, 18, Math.PI / 2), tuberia);
+        codo.position.set(0.53, 2.34, 0);
+        codo.rotation.z = Math.PI / 2;
+        var horizontal = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 1.7, 18), tuberia);
+        horizontal.rotation.z = Math.PI / 2;
+        horizontal.position.set(1.36, 2.59, 0);
+        var cheque = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.38, 18), acero);
+        cheque.rotation.z = Math.PI / 2;
+        cheque.position.set(0.97, 2.59, 0);
+        var cuerpoV = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.44, 0.34), acero);
+        cuerpoV.position.set(1.65, 2.59, 0);
+        var vastago = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.48, 12), cromo);
+        vastago.position.set(1.65, 2.94, 0);
+        var volante = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.038, 10, 22), rojo);
+        volante.rotation.x = Math.PI / 2;
+        volante.position.set(1.65, 3.17, 0);
+        var vastagoMan = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.24, 8), cromo);
+        vastagoMan.position.set(0.53, 2.8, 0);
+        var esfera = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.05, 18), cromo);
+        esfera.rotation.x = Math.PI / 2;
+        esfera.position.set(0.53, 2.94, 0);
+        var tubSucc = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 1.2, 18), tuberia);
+        tubSucc.rotation.z = Math.PI / 2;
+        tubSucc.position.set(1.56, 0.98, 0);
+        var bridaSucc = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.08, 18), cromo);
+        bridaSucc.rotation.z = Math.PI / 2;
+        bridaSucc.position.set(0.98, 0.98, 0);
+        var soporte = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.085, 0.74, 10), acero);
+        soporte.position.set(1.8, 0.61, 0);
+        T3.valvulas.add(vertical, codo, horizontal, cheque, cuerpoV, vastago, volante,
+            vastagoMan, esfera, tubSucc, bridaSucc, soporte);
+        T3.raiz.add(T3.valvulas);
+
+        /* Anillo de acople: pulso al terminar el ensamblaje. */
+        var anillo = new THREE.Mesh(
+            new THREE.RingGeometry(0.2, 0.36, 36),
+            new THREE.MeshBasicMaterial({
+                color: 0x00AFAA, side: THREE.DoubleSide,
+                transparent: true, opacity: 0
+            }));
+        anillo.rotation.x = -Math.PI / 2;
+        anillo.position.set(0, 0.32, 0);
+        T3.pulso = anillo;
+        T3.escena.add(anillo);
+
+        /* “rbita manual. */
+        var dom = T3.render.domElement;
+        dom.addEventListener("pointerdown", function (ev) {
+            T3.arrastrando = true;
+            T3.prevP = { x: ev.clientX, y: ev.clientY };
+        });
+        dom.addEventListener("pointermove", function (ev) {
+            if (!T3.arrastrando) return;
+            var dx = ev.clientX - T3.prevP.x;
+            var dy = ev.clientY - T3.prevP.y;
+            T3.prevP = { x: ev.clientX, y: ev.clientY };
+            T3.esfDeseado.theta -= dx * 0.008;
+            T3.esfDeseado.phi = Math.max(0.3, Math.min(1.5, T3.esfDeseado.phi - dy * 0.008));
+        });
+        var fin = function () { T3.arrastrando = false; };
+        dom.addEventListener("pointerup", fin);
+        dom.addEventListener("pointercancel", fin);
+        dom.addEventListener("pointerleave", fin);
+        dom.addEventListener("wheel", function (ev) {
+            ev.preventDefault();
+            T3.esfDeseado.radio = Math.max(3.4, Math.min(14, T3.esfDeseado.radio + ev.deltaY * 0.005));
+        }, { passive: false });
+
+        T3.listo = true;
+        T3.objetivo = new THREE.Vector3(0, 0.95, 0);
+        T3.objetivoDeseado = new THREE.Vector3(0, 0.95, 0);
+        aplicarEnfoque3D("bomba");
+        animar3D();
+    }
+
+    function redimensionar3D(contenedor) {
+        if (!T3.listo || !contenedor) return;
+        var w = contenedor.clientWidth, h = contenedor.clientHeight;
+        if (w <= 0 || h <= 0) return;
+        T3.camara.aspect = w / h;
+        T3.camara.updateProjectionMatrix();
+        T3.render.setSize(w, h);
+    }
+
+    function aplicarEnfoque3D(clave) {
+        if (!T3.listo) return;
+        var THREE = window.THREE;
+        var p = ENFOQUES[clave] || ENFOQUES.bomba;
+        ENFOQUE_ACTUAL = clave;
+        T3.objetivoDeseado.set(p.foco[0], p.foco[1], p.foco[2]);
+        T3.esfDeseado = { theta: p.esf.theta, phi: p.esf.phi, radio: p.esf.radio };
+        if (!T3.esf) T3.esf = { theta: p.esf.theta, phi: p.esf.phi, radio: p.esf.radio };
+
+        var t = $("[data-rd-visor-titulo]");
+        if (t) t.textContent = p.titulo;
+        var d = $("[data-rd-visor-desc]");
+        if (d) d.textContent = p.desc;
+
+        $$("[data-rd-enfoque]").forEach(function (btn) {
+            btn.classList.toggle("is-activo", btn.getAttribute("data-rd-enfoque") === clave);
+        });
+    }
+
+    function dispararEnsamblaje() {
+        var reducido = window.matchMedia
+            && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        if (reducido) {
+            [T3.patin, T3.bomba, T3.motor, T3.valvulas].forEach(function (g) {
+                if (g) g.position.set(0, 0, 0);
+            });
+            T3.progreso = 1;
+            return;
+        }
+        T3.progreso = 0;
+        T3.inicioAnim = (window.performance || Date).now();
+        T3.tPulso = 0;
+    }
+
+    function easeOutBack(x) {
+        var c1 = 1.45, c3 = c1 + 1;
+        return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+    }
+
+    function animar3D() {
+        if (!T3.listo) return;
+        T3.animId = window.requestAnimationFrame(animar3D);
+        var ahora = (window.performance || Date).now();
+
+        if (T3.progreso < 1) {
+            T3.progreso = Math.min(1, (ahora - T3.inicioAnim) / DURACION_ENSAMBLE);
+            var g = T3.progreso;
+            var pPatin = Math.min(1, g / 0.45);
+            var pBomba = Math.max(0, Math.min(1, (g - 0.12) / 0.55));
+            var pMotor = Math.max(0, Math.min(1, (g - 0.25) / 0.55));
+            var pValv = Math.max(0, Math.min(1, (g - 0.38) / 0.62));
+
+            T3.patin.position.set(0, (1 - easeOutBack(pPatin)) * -2.4, 0);
+            T3.bomba.position.set(0, (1 - easeOutBack(pBomba)) * 2.6,
+                (1 - easeOutBack(pBomba)) * 2.0);
+            T3.motor.position.set((1 - easeOutBack(pMotor)) * -3.4,
+                (1 - easeOutBack(pMotor)) * 0.9, 0);
+            T3.valvulas.position.set((1 - easeOutBack(pValv)) * 2.8,
+                (1 - easeOutBack(pValv)) * 2.6, 0);
+
+            if (g >= 0.88 && !T3.tPulso) T3.tPulso = ahora;
+        }
+
+        if (T3.tPulso) {
+            var pt = (ahora - T3.tPulso) / 480;
+            if (pt < 1) {
+                var s = 1 + pt * 12;
+                T3.pulso.scale.set(s, s, 1);
+                T3.pulso.material.opacity = (1 - pt) * 0.7;
+            } else {
+                T3.pulso.material.opacity = 0;
+                T3.tPulso = 0;
+            }
+        }
+
+        T3.esf.theta += (T3.esfDeseado.theta - T3.esf.theta) * 0.1;
+        T3.esf.phi += (T3.esfDeseado.phi - T3.esf.phi) * 0.1;
+        T3.esf.radio += (T3.esfDeseado.radio - T3.esf.radio) * 0.1;
+        T3.objetivo.lerp(T3.objetivoDeseado, 0.1);
+
+        var e = T3.esf;
+        T3.camara.position.set(
+            T3.objetivo.x + e.radio * Math.sin(e.phi) * Math.sin(e.theta),
+            T3.objetivo.y + e.radio * Math.cos(e.phi),
+            T3.objetivo.z + e.radio * Math.sin(e.phi) * Math.cos(e.theta)
+        );
+        T3.camara.lookAt(T3.objetivo);
+        T3.render.render(T3.escena, T3.camara);
+    }
+
+    function destruir3D() {
+        if (T3.animId) window.cancelAnimationFrame(T3.animId);
+        if (T3.render) {
+            var dom = T3.render.domElement;
+            if (dom && dom.parentNode) dom.parentNode.removeChild(dom);
+            T3.render.dispose();
+        }
+        T3 = {
+            listo: false, escena: null, camara: null, render: null, raiz: null,
+            patin: null, bomba: null, motor: null, valvulas: null, pulso: null,
+            animId: 0, objetivo: null, objetivoDeseado: null,
+            esf: null, esfDeseado: null,
+            arrastrando: false, prevP: { x: 0, y: 0 },
+            progreso: 1, inicioAnim: 0, tPulso: 0
+        };
+    }
+
+    /* ---------- Ventana de registro ---------- */
+
+    /* ============================================================
+       MODO «REPORTAR ESTADO DE BOMBA» (v14.71)
+       ------------------------------------------------------------
+       Mismo diagrama, mismos permisos y misma sincronización, pero cambia
+       lo que se hace al tocar una bomba:
+
+         · No hay horas, ni turno, ni fecha operativa, ni barra de 12 h.
+         · El modal son tres botones (Operativo / Standby / Down), el motivo
+           del catálogo existente y un comentario opcional.
+         · Cada envío CREA UNA FILA NUEVA en `BomBitacoraEstados`. Nunca
+           actualiza la anterior: es un libro de eventos.
+         · Se confirma con `confirmar.js` antes de escribir o encolar.
+
+       El modo se detecta por `?modo=estado` / `?modo=horas` y se puede
+       cambiar en caliente desde el drawer con `history.replaceState`, sin
+       recargar la página y conservando tajo, zoom y pan.
+       ============================================================ */
+
+    var CLAVE_COLA_ESTADOS = "rd_cola_estados_v1";
+    var canalPestanas = null;     // BroadcastChannel con las demás pestañas
+
+    /* Modo desde la URL. Tres valores válidos:
+         ?modo=estado -> reporte de estado en vivo
+         ?modo=matriz -> panorámica de todos los tajos
+         (ausente)    -> cierre de horas (modo por defecto)
+       Cualquier otro valor cae en «horas», nunca en una vista rota. */
+    function modoDesdeUrl() {
+        try {
+            var m = String(new URL(window.location.href).searchParams.get("modo") || "")
+                .toLowerCase();
+            if (m === "estado") return "estado";
+            if (m === "matriz") return "matriz";
+            return "horas";
+        } catch (e) { return "horas"; }
+    }
+
+    /* La URL se actualiza sin recargar: así el QR, el botón Atrás y un
+       marcador siguen apuntando al modo correcto. */
+    function escribirModoEnUrl(modo) {
+        try {
+            var u = new URL(window.location.href);
+            if (modo === "estado" || modo === "matriz") u.searchParams.set("modo", modo);
+            else u.searchParams.delete("modo");
+            window.history.replaceState({}, document.title, u.toString());
+        } catch (e) { /* sin URL/history no pasa nada */ }
+    }
+
+    /* Aplica el modo a la interfaz. Idempotente y barato: se puede llamar
+       al arrancar y en cada cambio en caliente. */
+    function aplicarModo(sinRepintar) {
+        var esEstado = estado.modo === "estado";
+        var esMatriz = estado.modo === "matriz";
+
+        document.body.classList.toggle("rd-modo-estado", esEstado);
+        document.body.classList.toggle("rd-modo-matriz", esMatriz);
+        /* `<html data-modo>` lo fija el script del <head> antes del primer
+           pintado. Se reafirma aquí para que CSS y JS nunca discrepen (por
+           ejemplo, si alguien cambia de modo en caliente). */
+        try {
+            document.documentElement.setAttribute("data-modo", estado.modo);
+        } catch (e) { /* sin documentElement no pasa nada */ }
+
+        /* La barra de contexto (tajo / fecha / turno / avance) solo tiene
+           sentido en las vistas de captura. En la matriz sobra: es una
+           panorámica de TODOS los tajos, no de uno. */
+        var barra = document.querySelector(".rd-barra");
+        if (barra) barra.hidden = esMatriz;
+
+        /* Campos que solo existen para el cierre de horas. */
+        Array.prototype.forEach.call(
+            document.querySelectorAll("[data-rd-solo-horas]"),
+            function (el) { el.hidden = esEstado || esMatriz; });
+
+        var resumen = $("[data-rd-resumen-vivo]");
+        if (resumen) resumen.hidden = !esEstado;
+
+        /* El diagrama se oculta en matriz; la matriz se oculta fuera de ella. */
+        var diagrama = $("[data-rd-diagrama]");
+        if (diagrama && esMatriz) diagrama.hidden = true;
+        var matriz = $("[data-rd-matriz]");
+        if (matriz) matriz.hidden = !esMatriz;
+
+        var marca = $("[data-rd-marca-txt]");
+        if (marca) marca.textContent = esMatriz
+            ? "Reporte Base Monitoreo"
+            : (esEstado
+                ? "Registro de estado sistema de bombeo"
+                : "Reporte diario de horómetros del sistema de Bombeo");
+
+        /* Navegación del drawer: marca el ítem del modo en curso. Antes había
+           un botón único que alternaba texto («Reportar horas operativas» /
+           «Reportar estado de bomba») y costaba saber en qué modo estabas. */
+        pintarNavModo();
+
+        try { document.title = esMatriz
+            ? "Reporte Base Monitoreo — Sistema de Bombeo"
+            : (esEstado
+                ? "Estado de Bombas · En vivo — Sistema de Bombeo"
+                : "Sistema de Bombeo - Superintendencia de Energía | Mina Cerrejón"); }
+        catch (e) { /* sin title no pasa nada */ }
+
+        if (!sinRepintar) {
+            if (esMatriz) {
+                /* Al entrar al panel los selects deben existir ya poblados:
+                   primera vez que se abre, `pintarFiltrosPanel` los llena. */
+                pintarFiltrosPanel();
+                pintarMatriz();
+                pintarActualizado();
+                refrescarBitacora();
+            } else {
+                pintarAvance();
+                pintarResumenVivo();
+                pintarDiagrama();
+            }
+        }
+    }
+
+    /* El modal rápido de estado se cierra con Escape, igual que el largo. */
+    function cerrarModalesActivos() {
+        var modal = $("[data-rd-modal]");
+        if (modal && typeof modal.__rdCerrarEstado === "function") {
+            modal.__rdCerrarEstado();
+            return true;
+        }
+        return false;
+    }
+
+    /* Cambio de modo EN CALIENTE: sin recargar, conservando tajo, zoom y pan.
+       Funciona igual con red y sin ella (la cola local no se toca). */
+    function cambiarModo(destino) {
+        var d = String(destino || "").toLowerCase();
+        var nuevo = d === "estado" ? "estado" : (d === "matriz" ? "matriz" : "horas");
+        if (nuevo === estado.modo) { cerrarDrawer(); return; }
+
+        /* Cortina premium: marca el cambio de modo mientras se repinta. Se
+           retira sola al terminar, así que nunca bloquea. */
+        mostrarCortina(nuevo === "estado"
+            ? "Cambiando a Reportar estado"
+            : (nuevo === "matriz"
+                ? "Abriendo Reporte Base Monitoreo"
+                : "Cambiando a Horas operativas"));
+
+        estado.modo = nuevo;
+        escribirModoEnUrl(nuevo);
+        cerrarDrawer();
+        aplicarModo();
+
+        /* El repintado es sincrónico. `ocultarCortina` aplica un piso de
+           220 ms para que la transición se perciba; aquí solo se le cede el
+           turno al siguiente frame para no bloquear el pintado. */
+        var espera = window.requestAnimationFrame
+            ? window.requestAnimationFrame.bind(window)
+            : function (fn) { return setTimeout(fn, 16); };
+        espera(function () { ocultarCortina(); });
+
+        if (nuevo === "matriz") return;   // la matriz no usa toast de captura
+        mostrarToast(nuevo === "estado"
+            ? "Modo «Reportar estado»: toca una bomba para reportar su estado."
+            : "Modo «Horas operativas»: cierre de turno de 12 h.",
+            "info");
+    }
+
+    /* ---------- Cortina de cambio de modo ----------
+       Una capa translúcida con indicador girando, para que el cambio entre
+       «Horas operativas» y «Reportar estado» se sienta como una transición y
+       no como un parpadeo. Se mantiene un mínimo visible (220 ms) porque el
+       repintado del diagrama es sincrónico y, sin ese piso, la cortina se
+       retiraba antes de que el ojo la registrara. Respeta
+       `prefers-reduced-motion` desde el CSS. */
+    var cortinaTimer = 0;
+    var cortinaDesde = 0;
+    var MS_CORTINA_MIN = 220;
+
+    function obtenerCortina() {
+        var c = document.getElementById("rd-cortina");
+        if (c) return c;
+        c = document.createElement("div");
+        c.className = "rd-cortina";
+        c.id = "rd-cortina";
+        c.hidden = true;
+        c.setAttribute("role", "status");
+        c.setAttribute("aria-live", "polite");
+        c.innerHTML = '<div class="rd-cortina-caja">'
+            + '<span class="rd-cortina-aro" aria-hidden="true"></span>'
+            + '<span class="rd-cortina-txt" data-rd-cortina-txt>Cargando…</span>'
+            + "</div>";
+        document.body.appendChild(c);
+        return c;
+    }
+
+    function mostrarCortina(texto) {
+        try {
+            var c = obtenerCortina();
+            var t = c.querySelector("[data-rd-cortina-txt]");
+            if (t) t.textContent = texto || "Cargando…";
+            cortinaDesde = Date.now();
+            c.hidden = false;
+            if (cortinaTimer) clearTimeout(cortinaTimer);
+            /* Red de seguridad: si algo impidiera llegar a `ocultarCortina`,
+               la cortina no debe quedarse pegada tapando la app. */
+            cortinaTimer = setTimeout(ocultarCortina, 3000);
+            /* Doble rAF para que el navegador aplique `hidden = false` antes
+               de la transición de opacidad; con un solo frame el navegador
+               colapsa ambos estados y no se ve el fundido. */
+            var raf = window.requestAnimationFrame
+                ? window.requestAnimationFrame.bind(window)
+                : function (fn) { return setTimeout(fn, 16); };
+            raf(function () { raf(function () { c.classList.add("is-visible"); }); });
+        } catch (e) { /* la cortina nunca debe romper el cambio de modo */ }
+    }
+
+    function ocultarCortina() {
+        try {
+            var c = document.getElementById("rd-cortina");
+            if (!c) return;
+            /* Piso de visibilidad: si el repintado fue instantáneo se espera
+               lo que falta para que la transición se perciba. */
+            var transcurrido = Date.now() - cortinaDesde;
+            if (transcurrido < MS_CORTINA_MIN) {
+                if (cortinaTimer) clearTimeout(cortinaTimer);
+                cortinaTimer = setTimeout(ocultarCortina, MS_CORTINA_MIN - transcurrido);
+                return;
+            }
+            if (cortinaTimer) { clearTimeout(cortinaTimer); cortinaTimer = 0; }
+            c.classList.remove("is-visible");
+            setTimeout(function () {
+                if (c && !c.classList.contains("is-visible")) c.hidden = true;
+            }, 200);
+        } catch (e) { /* idem */ }
+    }
+
+    function enlazarModo() {
+        /* Los ítems de NAVEGACIÓN manejan el cambio en caliente. */
+        enlazarNavModo();
+
+        /* Atrás/Adelante del navegador también cambia de modo sin recargar. */
+        if (!window.__rdModoPop) {
+            window.__rdModoPop = true;
+            window.addEventListener("popstate", function () {
+                var m = modoDesdeUrl();
+                if (m === estado.modo) return;
+                estado.modo = m;
+                aplicarModo();
+            });
+        }
+    }
+
+    /* Resumen compacto del tajo activo en modo estado: «6 Operativas ·
+       2 Standby · 1 Down». Se calcula del estado VIGENTE en memoria. */
+    function pintarResumenVivo() {
+        var cont = $("[data-rd-resumen-vivo]");
+        if (!cont) return;
+        if (estado.modo !== "estado") { cont.hidden = true; return; }
+        cont.hidden = false;
+
+        /* Fuente ÚNICA: `estado.estadosPorBomba`, que viene de
+           `getEstadoVigentePorBomba()` (el más reciente entre formulario y
+           bitácora). Así el resumen nunca contradice al color de la tarjeta
+           aunque el registro del turno sea de horas y la bitácora más nueva. */
+        var vigentes = estado.estadosPorBomba || {};
+        var cuenta = { operativo: 0, standby: 0, down: 0, otro: 0, noreportado: 0 };
+        (estado.bombas || []).forEach(function (b) {
+            /* Con fecha histórica manda el resolutor único: una bomba sin
+               registros ese día cuenta como «No reportado», no como el estado
+               de hoy. */
+            if (b.noReportado) { cuenta.noreportado++; return; }
+            var v = vigentes[b.codigo];
+            var vigente = v && v.estado ? v.estado : b.estado;
+            var n = normalizarEstado(vigente);
+            if (n === "operativo") cuenta.operativo++;
+            else if (n === "standby") cuenta.standby++;
+            else if (n === "down") cuenta.down++;
+            else cuenta.otro++;
+        });
+        cont.innerHTML = '<span class="rd-rv-op"><i class="rd-dot rd-dot-operativo"></i>'
+            + cuenta.operativo + " Operativa" + (cuenta.operativo === 1 ? "" : "s") + "</span>"
+            + '<span class="rd-rv-sb"><i class="rd-dot rd-dot-standby"></i>'
+            + cuenta.standby + " Standby</span>"
+            + '<span class="rd-rv-dn"><i class="rd-dot rd-dot-down"></i>'
+            + cuenta.down + " Down</span>"
+            + (cuenta.noreportado
+                ? '<span class="rd-rv-nr"><i class="rd-dot rd-dot-sin"></i>'
+                    + cuenta.noreportado + " " + ETQ_NO_REPORTADO + "</span>"
+                : "");
+    }
+
+    /* Cola offline de eventos de estado. Es una clave DISTINTA de la de
+       horas (`rd_cola_offline_v1`) a propósito: la llave única de un evento
+       no es tajo|fecha|turno|bomba, así que mezclarlas corrompería ambas. */
+    function leerColaEstados() {
+        try {
+            var bruto = window.localStorage.getItem(CLAVE_COLA_ESTADOS);
+            var arr = bruto ? JSON.parse(bruto) : [];
+            if (!Array.isArray(arr)) return [];
+            return arr.filter(function (it) { return it && it.bomba && it.estado; });
+        } catch (e) { return []; }
+    }
+
+    function escribirColaEstados(items) {
+        try {
+            window.localStorage.setItem(CLAVE_COLA_ESTADOS, JSON.stringify(items || []));
+            pintarCola();
+            return true;
+        } catch (e) {
+            mostrarToast("No se pudo guardar el estado en el dispositivo.", "error");
+            return false;
+        }
+    }
+
+    /* ¿Esta bomba tiene un evento de estado esperando envío? */
+    function estadoEnCola(codigo) {
+        var cod = String(codigo || "");
+        return leerColaEstados().some(function (it) { return it.bomba === cod; });
+    }
+
+    /* Las horas que se muestran en el modal rápido y en la tarjeta: la hora
+       del último cambio, formateada corta («10:15 a. m.»). */
+    function horaCorta(iso) {
+        if (!iso) return "";
+        try {
+            var d = new Date(iso);
+            if (isNaN(d.getTime())) return "";
+            return d.toLocaleTimeString("es-CO", {
+                hour: "numeric", minute: "2-digit", hour12: true,
+                timeZone: "America/Bogota"
+            });
+        } catch (e) { return ""; }
+    }
+
+    /* Día calendario (YYYY-MM-DD) en America/Bogotá de un instante ISO.
+       Se usa para NO mostrar horas de días pasados en la tarjeta: si el
+       estado vigente viene de ayer, el espacio de la hora queda en blanco. */
+    function diaBogotaDe(iso) {
+        if (!iso) return "";
+        var t = new Date(iso).getTime();
+        if (isNaN(t)) return "";
+        try {
+            return new Intl.DateTimeFormat("en-CA", {
+                timeZone: "America/Bogota",
+                year: "numeric", month: "2-digit", day: "2-digit"
+            }).format(new Date(t));
+        } catch (e) { return ""; }
+    }
+
+    /* ============================================================
+       FECHA LOCAL (America/Bogota, UTC-5)
+       ------------------------------------------------------------
+       Un reporte guardado a las 8:00 p. m. de ayer en Colombia ya es
+       `01:00Z` del día siguiente en UTC. Comparar por el día UTC lo
+       asignaba al día equivocado: al filtrar ayer la bomba no aparecía, y
+       al filtrar hoy aparecía con un estado que aún no se había reportado.
+
+       `fechaLocalISO()` normaliza CUALQUIER valor (`Created`, `FECHA`,
+       `FECHA_OPERATIVA`, `FechaHora`, un `Date` o un ISO completo) al día
+       calendario de Colombia. Si ya llega como `YYYY-MM-DD` se devuelve tal
+       cual: es el contrato del filtro y evita reinterpretarlo.
+       ============================================================ */
+    function fechaLocalISO(valor) {
+        if (valor == null || valor === "") return "";
+        if (valor instanceof Date) {
+            return isNaN(valor.getTime()) ? "" : diaBogotaDe(valor.toISOString());
+        }
+        var s = String(valor).trim();
+        if (!s) return "";
+        /* Ya es un día calendario: no se reinterpreta con zona horaria. */
+        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+        var t = new Date(s).getTime();
+        if (isNaN(t)) return "";
+        return diaBogotaDe(new Date(t).toISOString());
+    }
+
+    /* Día de HOY en Colombia. Se calcula en cada llamada (no se cachea) para
+       que la app no se quede «en ayer» si la tablet pasa la medianoche
+       encendida. */
+    function hoyLocalISO() {
+        return fechaLocalISO(new Date().toISOString());
+    }
+
+    /* ============================================================
+       DÍA OPERATIVO (06:00 a. m. → 05:59:59 a. m. del día siguiente)
+       ------------------------------------------------------------
+       La operación no cierra a medianoche: un turno `Nocturno` empieza a las
+       18:00 y termina a las 05:59 del día calendario siguiente. Si se agrupa
+       por día calendario, la madrugada se parte en dos fechas y un reporte de
+       las 02:15 del 03/12 cae en un día operativo distinto del turno al que
+       pertenece.
+
+       `fechaOperativaISO()` resta 6 horas a la hora de Bogotá y toma la
+       fecha: así todo lo ocurrido entre las 06:00:00 de `D` y las 05:59:59 de
+       `D+1` devuelve `D`. Cubre exactamente un `Diurno` (06:00–17:59) más un
+       `Nocturno` (18:00–05:59) sin cortar la madrugada.
+       ============================================================ */
+    function fechaOperativaISO(valorFecha) {
+        if (valorFecha == null || valorFecha === "") return "";
+        var s = (valorFecha instanceof Date)
+            ? valorFecha.toISOString() : String(valorFecha).trim();
+        if (!s) return "";
+
+        /* Ya es un día operativo (`YYYY-MM-DD`): no se reinterpreta. */
+        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+
+        var t = new Date(s).getTime();
+        if (isNaN(t)) return "";
+
+        /* Se obtiene la hora local de Bogotá como si fuera UTC para poder
+           restar 6 h sin saltos de zona horaria. */
+        var partes = null;
+        try {
+            var fmt = new Intl.DateTimeFormat("en-CA", {
+                timeZone: "America/Bogota",
+                year: "numeric", month: "2-digit", day: "2-digit",
+                hour: "2-digit", minute: "2-digit", second: "2-digit",
+                hour12: false
+            }).formatToParts(new Date(t));
+            partes = {};
+            fmt.forEach(function (x) { partes[x.type] = x.value; });
+        } catch (e) { return fechaLocalISO(s); }
+        if (!partes || !partes.year) return fechaLocalISO(s);
+
+        var hh = Number(partes.hour) % 24;
+        var comoUtc = Date.UTC(Number(partes.year), Number(partes.month) - 1,
+            Number(partes.day), hh, Number(partes.minute), Number(partes.second));
+        return new Date(comoUtc - 6 * 3600000).toISOString().slice(0, 10);
+    }
+
+    /* Día operativo actual. */
+    function hoyOperativoISO() {
+        return fechaOperativaISO(new Date().toISOString());
+    }
+
+    /* Ventana real de un día operativo, en instantes UTC. `desde` es
+       `D 06:00:00-05:00` y `hasta` es `D+1 05:59:59.999-05:00`. Se usa tanto
+       para el `$filter` REST como para validar cada fila en cliente. */
+    function ventanaOperativa(fechaISO) {
+        var f = fechaOperativaISO(fechaISO);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) return null;
+        var p = f.split("-");
+        var y = Number(p[0]), m = Number(p[1]), d = Number(p[2]);
+        /* 06:00 en Bogotá = 11:00 UTC del mismo día (UTC-5 sin DST). */
+        var inicioMs = Date.UTC(y, m - 1, d, 11, 0, 0);
+        /* 05:59:59.999 del día siguiente en Bogotá = 10:59:59.999 UTC. */
+        var finMs = Date.UTC(y, m - 1, d + 1, 10, 59, 59, 999);
+        return {
+            desde: new Date(inicioMs).toISOString(),
+            hasta: new Date(finMs).toISOString(),
+            inicioMs: inicioMs,
+            finMs: finMs
+        };
+    }
+
+    /* ¿La fecha consultada es HISTÓRICA (anterior a hoy)? Es la única
+       condición que activa el modo corte: con la fecha de hoy o sin fecha se
+       mantiene el comportamiento en vivo. */
+    /* ¿La fecha es histórica? Se compara por DÍA OPERATIVO: durante la
+       madrugada (00:00–05:59) la fecha operativa sigue siendo la de ayer,
+       así que consultar «ayer» a las 03:00 sigue siendo el día en curso y no
+       un corte histórico. */
+    function esFechaHistorica(fecha) {
+        var f = fechaOperativaISO(fecha);
+        if (!f) return false;
+        return f < hoyOperativoISO();
+    }
+
+    /* Nombre del estado «no reportado». Se usa una sola cadena en toda la app
+       para que la vista y los indicadores digan exactamente lo mismo. */
+    var ETQ_NO_REPORTADO = "No reportado";
+
+    /* Color de la celda/tarjeta sin dato en una fecha histórica. Gris muy
+       claro tirando a blanco: no compite con el gris de «sin estado» del modo
+       en vivo ni se confunde con un estado operativo. */
+    var COLOR_NO_REPORTADO = { bg: "#f8fafc", fg: "#94a3b8", borde: "#e2e8f0" };
+
+    /* ============================================================
+       MODO MATRIZ (?modo=matriz)
+       Panorámica de TODOS los tajos en una sola pantalla, estilo tablero de
+       monitoreo. No inventa datos: reutiliza exactamente la misma fuente que
+       el diagrama —`estado.estadosPorBomba`, resuelto por
+       `getEstadoVigentePorBomba()`— y la MISMA función de estado derivado de
+       línea (`SPApi.estadoLineaDesdeBombas`), así que el color de una celda
+       nunca contradice al del diagrama ni al del mapa.
+
+       Estructura de cada tarjeta de tajo:
+         cabecera  → nombre del tajo + mini-conteo «6 · 2 · 1»
+         columnas  → una por línea, con su encabezado teñido por estado
+         celdas    → bombas apiladas, solo los 3 últimos dígitos
+       ============================================================ */
+
+    /* Color de relleno por estado de BOMBA. Vibrantes y de alto contraste,
+       pensados para leerse de lejos en la tablet de campo. */
+    var MATRIZ_COLOR = {
+        operativo: { bg: "#16a34a", fg: "#ffffff" },
+        standby: { bg: "#eab308", fg: "#0f172a" },
+        down: { bg: "#dc2626", fg: "#ffffff" },
+        otro: { bg: "#e2e8f0", fg: "#334155" }
+    };
+
+    /* Color del encabezado de LÍNEA (estado derivado, regla Down > Standby >
+       Operativo). Se usan los tonos de la paleta semántica de la app para que
+       el encabezado se distinga del bloque de la bomba sin competir con él. */
+    var MATRIZ_COLOR_LINEA = {
+        down: "#BC3D17",
+        standby: "#E8B900",
+        operativo: "#30903A",
+        proceso: "#6C757D",
+        sin: "#6C757D"
+    };
+
+    var matrizFiltro = "";       // "" | "operativo" | "standby" | "down"
+
+    /* Filtros de la barra superior del panel.
+         matrizFilTajo  → tajo seleccionado ("" = todos)
+         matrizFilBomba → código completo de bomba ("" = todas)
+         matrizFilFecha → YYYY-MM-DD. Con valor activa el CORTE HISTÓRICO:
+                          la matriz muestra el estado de cada bomba al cierre
+                          de ese día y el historial, solo los cambios de ese
+                          día. Vacío = monitoreo en vivo. */
+    var matrizFilTajo = "";
+    var matrizFilBomba = "";
+    var matrizFilFecha = "";
+
+    /* ---------- CORTE HISTÓRICO (filtro FECHA) ----------
+       `histCache` guarda el resultado ya resuelto para la fecha activa:
+         porBomba → bomba → { estado, cuando, origen, motivoDown, motivoStandby }
+         eventos  → cambios de ese día, en orden ascendente
+         fecha    → fecha a la que corresponde ("" = nada cargado)
+         cargando → hay una consulta en vuelo
+
+       Se resuelve UNA vez por fecha y se reutiliza en cada repintado: la
+       matriz y el historial se pintan muchas veces (filtros, resize, tick) y
+       recalcular el corte en cada una sería trabajo tirado. */
+    var histCache = { fecha: "", porBomba: {}, eventos: [], cargando: false };
+    var histEnCurso = null;      // promesa de la consulta en vuelo
+
+    /* Filas de `BomRegistrosForm` normalizadas como eventos de cierre de
+       turno. La lectura es única por sesión (hasta 2000 filas paginadas) y
+       se reutiliza para el feed en vivo y para el corte histórico. */
+    var histFormCache = null;
+    var histFormEnCurso = null;
+
+    /* ---------- Eventos de CIERRE DE HORAS (BomRegistrosForm) ----------
+       El historial no debe limitarse a los cambios de estado: en la misma
+       bomba también se capturan las horas del turno (Operación / Standby /
+       Down), y eso explica igual de bien «qué pasó» con el equipo.
+
+       Se normalizan al MISMO shape que los eventos de bitácora para que el
+       feed los pinte sin ramas nuevas. Un cierre lleva `tipo: "horas"` y el
+       detalle de las horas; el estado (`estadoActual`) es el que el técnico
+       declaró al cerrar, así que también entra en el cálculo del corte.
+
+       `desdeMs`/`hastaMs` acotan por la HORA REAL de captura (`Created`). Se
+       usa `Created` y no `FECHA_CAPTUTA` porque la segunda guarda el día
+       operativo a medianoche y ordenaría mal las capturas de la madrugada. */
+    function cargarFilasFormulario() {
+        if (histFormCache) return Promise.resolve(histFormCache);
+        if (histFormEnCurso) return histFormEnCurso;
+        var api = window.SPApi;
+        if (!api || typeof api.getHistoricoForm !== "function" || !api.puedeConsultar()) {
+            histFormCache = [];
+            return Promise.resolve([]);
+        }
+        histFormEnCurso = api.getHistoricoForm().then(function (filas) {
+            histFormCache = filas || [];
+            histFormEnCurso = null;
+            return histFormCache;
+        }).catch(function () {
+            histFormEnCurso = null;
+            histFormCache = [];
+            return [];
+        });
+        return histFormEnCurso;
+    }
+
+    /* Convierte una fila de `BomRegistrosForm` en un evento del feed.
+       Devuelve `null` si la fila no aporta nada (sin bomba o sin estado).
+
+       HORA DEL EVENTO: se usa `Created` (la hora real de captura) SOLO cuando
+       cae dentro del día operativo de la fila. Las filas antiguas se cargaron
+       en BLOQUE desde un consolidado: en ellas `Created` es la fecha de la
+       importación y no la del turno. Para esas se usa el mediodía del día
+       operativo (`FECHA_CAPTUTA`), que es un instante dentro del día correcto
+       y no inventa una hora que no existe. */
+    function eventoDeFormulario(f) {
+        var bomba = String(f.estacionId || "").trim();
+        if (!bomba) return null;
+        var estado = String(f.estadoActual || "").trim();
+        var dia = String(f.fecha || "").slice(0, 10);
+        var cuando = String(f.creado || "").trim();
+        var importada = false;
+        if (cuando && dia) {
+            var msReal = new Date(cuando).getTime();
+            var msDia = new Date(dia + "T12:00:00Z").getTime();
+            if (!isNaN(msReal) && !isNaN(msDia)
+                && Math.abs(msReal - msDia) > 12 * 3600000) {
+                /* El `Created` no pertenece al día operativo: fila importada. */
+                cuando = dia + "T12:00:00Z";
+                importada = true;
+            }
+        }
+        if (!cuando) cuando = dia ? dia + "T12:00:00Z" : "";
+        if (!cuando) return null;
+        return {
+            clave: "H|" + bomba + "|" + cuando + "|" + (f.turno || ""),
+            bomba: bomba,
+            tajo: String(f.tajo || ""),
+            estado: estado || "sin estado",
+            clase: claseMatriz(normalizarEstado(estado)),
+            cuando: cuando,
+            tipo: "horas",
+            turno: String(f.turno || ""),
+            legado: !!f.legado,
+            importada: importada,
+            diaOperativo: dia,
+            horas: {
+                operacion: f.horasOperacion,
+                standby: f.horasStandby,
+                down: f.horasDown
+            },
+            motivoDown: String(f.codigoDown || ""),
+            motivoStandby: String(f.codigoStandby || ""),
+            motivo: "",
+            observaciones: String(f.observaciones || ""),
+            tecnico: String(f.cedula || ""),
+            itemId: Number(f.itemId) || 0,
+            enCola: false,
+            pendiente: false,
+            previo: ""
+        };
+    }
+
+    /* Filas del formulario dentro de un rango de instantes. Sin rango
+       devuelve las de la ventana reciente (7 días), que es lo que muestra el
+       feed en vivo.
+
+       `diaOperativo` (YYYY-MM-DD) acota por el DÍA OPERATIVO de la fila
+       (`FECHA_CAPTUTA`), no por la hora real de creación. Es lo correcto para
+       el corte histórico: las filas antiguas se cargaron en BLOQUE desde un
+       consolidado, así que su `Created` es la fecha de la importación
+       (24/11/2026) y no la del turno. Filtrar por hora real metía veinte días
+       de cierres dentro del 24/11. */
+    function eventosFormularioEn(desdeMs, hastaMs, diaOperativo) {
+        return cargarFilasFormulario().then(function (filas) {
+            var salida = [];
+            (filas || []).forEach(function (f) {
+                var ev = eventoDeFormulario(f);
+                if (!ev) return;
+                var diaOp = String(f.fecha || "").slice(0, 10);
+                if (diaOperativo) {
+                    if (diaOp !== diaOperativo) return;
+                    salida.push(ev);
+                    return;
+                }
+                var ms = new Date(ev.cuando).getTime();
+                if (isNaN(ms)) return;
+                if (desdeMs != null && ms < desdeMs) return;
+                if (hastaMs != null && ms > hastaMs) return;
+                salida.push(ev);
+            });
+            return salida;
+        });
+    }
+    /* Cargados una sola vez: `pintarMatriz` se llama en cada ciclo de 15 s y
+       recalcular la lista de bombas de los 5 tajos en cada tick es trabajo
+       tirado. */
+    var matrizBombasCache = null;
+
+    function bombasDeTodosLosTajos() {
+        if (matrizBombasCache) return matrizBombasCache;
+        var lista = [];
+        var vistos = Object.create(null);
+        tajosDisponibles().forEach(function (tajo) {
+            var modelo;
+            try { modelo = construirModelo(tajo); } catch (e) { return; }
+            modelo.bombas.forEach(function (b) {
+                var cod = String(b.codigo);
+                if (vistos[cod]) return;
+                vistos[cod] = true;
+                lista.push({ codigo: cod, tajo: tajo });
+            });
+        });
+        lista.sort(function (a, b) {
+            return a.codigo.localeCompare(b.codigo, "es", { numeric: true });
+        });
+        matrizBombasCache = lista;
+        return lista;
+    }
+
+    /* Etiqueta corta de una celda: SOLO los 3 últimos dígitos, sin guiones ni
+       restos de prefijo. Cubre los códigos numéricos (`5000304` → `304`) y los
+       que llevan prefijo de posición (`BOM-30` → `30`), donde un `slice(-3)`
+       devolvería `-30` con el guion incluido. */
+    function cortoCodigo(codigo) {
+        var digitos = String(codigo == null ? "" : codigo).replace(/\D/g, "");
+        if (digitos) return digitos.slice(-3);
+        /* Sin dígitos: se recorta y se limpian los guiones iniciales. */
+        return String(codigo == null ? "" : codigo).slice(-3).replace(/^-+/, "");
+    }
+
+    function claseMatriz(estadoNorm) {
+        if (estadoNorm === "operativo") return "operativo";
+        if (estadoNorm === "standby") return "standby";
+        if (estadoNorm === "down") return "down";
+        return "otro";
+    }
+
+    /* ---------- Ventana de historia del REPORTE BASE MONITOREO ----------
+       Desde diciembre de 2026 la operación se captura en turnos de 12 h con
+       hora real. Todo lo anterior (turnos de 24 h cargados a mano, en bloque
+       el 24/11) queda FUERA del Reporte Base Monitoreo: no hay certeza de cuándo se
+       ingresó el último dato de cada bomba, así que una celda de noviembre no
+       se puede afirmar.
+
+       ALCANCE: solo la matriz y el historial de este panel. El mapa
+       (`Bombeo.aspx`), las fichas y los indicadores conservan la historia
+       completa, que ahí sí es válida. La fecha vive en
+       `CONFIG.registroDiario.panelHistoricoDesde`; con "" se desactiva. */
+    function cortePanel() {
+        var cfg = window.CONFIG || {};
+        var v = String((cfg.registroDiario || {}).panelHistoricoDesde || "").trim();
+        return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "";
+    }
+
+    /* ¿El instante ISO cae dentro de la ventana del panel? Sin fecha legible
+       no se descarta: es preferible mostrar un dato dudoso que ocultar uno
+       bueno por un formato inesperado. */
+    function dentroPanel(iso) {
+        var corte = cortePanel();
+        if (!corte) return true;
+        var dia = diaBogotaDe(iso);
+        if (!dia) return true;
+        return dia >= corte;
+    }
+
+    function fechaCorteTexto() {
+        var corte = cortePanel();
+        if (!corte) return "";
+        var p = corte.split("-");
+        return p[2] + "/" + p[1] + "/" + p[0];
+    }
+
+    /* Estado de una bomba según la fuente ÚNICA. `b` es el equipo del modelo
+       de su tajo; se prefiere `estado.estadosPorBomba` porque es el veredicto
+       vigente global y no depende de que el tajo esté abierto.
+
+       CON CORTE HISTÓRICO (`matrizFilFecha` con valor) se usa en cambio
+       `histCache.porBomba`, resuelto al cierre de esa fecha. El respaldo
+       `b.estado` NUNCA se usa en modo histórico: mostraría el estado de hoy
+       como si fuera el de un día pasado, que es justo el error que este filtro
+       debe evitar. Sin dato histórico la celda queda en gris («sin dato»). */
+    function estadoDeBombaMatriz(codigo, respaldo) {
+        /* REGLA ÚNICA: la misma función que usan `Horas operativas` y
+           `Reportar estado`. Con fecha histórica devuelve el último estado de
+           ESE día o «No reportado»; nunca el estado de hoy. */
+        if (matrizFilFecha) return resolverEstadoBombaEnFecha(codigo, matrizFilFecha);
+        var v = (estado.estadosPorBomba || {})[codigo];
+        var crudo = (v && v.estado) || respaldo || "";
+        /* FUERA DE LA VENTANA DEL PANEL: el veredicto vigente viene del
+           consolidado manual anterior a diciembre, así que no se puede afirmar
+           como estado de hoy. En su lugar se muestra el ÚLTIMO ESTADO
+           REPORTADO de la bomba (aunque sea antiguo) marcado como tal, en vez
+           de dejar un hueco gris: el panel debe leerse de un vistazo y una
+           celda vacía no dice nada. Si ni siquiera hay histórico, se devuelve
+           vacío y la celda queda como «sin dato». */
+        if (v && v.estado && !dentroPanel(v.cuando || v.fecha || "")) {
+            var ult = ultimoReportado(codigo);
+            if (ult && ult.estado) {
+                return {
+                    etiqueta: ult.estado,
+                    norm: normalizarEstado(ult.estado),
+                    cuando: ult.cuando || "",
+                    origen: "historico",
+                    motivo: ult.motivoDown || ult.motivoStandby || ""
+                };
+            }
+            return { etiqueta: "", norm: normalizarEstado(""), cuando: "",
+                origen: "", motivo: "" };
+        }
+        return {
+            etiqueta: crudo,
+            norm: normalizarEstado(crudo),
+            cuando: (v && v.cuando) || "",
+            origen: (v && v.origen) || "",
+            motivo: (v && (v.motivoDown || v.motivoStandby)) || ""
+        };
+    }
+
+    /* Último estado reportado de una bomba FUERA de la ventana del panel.
+       Se busca en las dos fuentes que ya están en memoria —bitácora e
+       histórico del formulario— y gana el instante más reciente.
+
+       El índice se construye UNA vez para todas las bombas: recorrer las ~2.700
+       filas del histórico por cada celda sería O(bombas × filas) en cada
+       repintado. Se invalida con `invalidarCachesVista()`. */
+    var ultimoReportadoCache = null;
+
+    function ultimoReportado(codigo) {
+        var cod = String(codigo || "");
+        if (!cod) return null;
+
+        if (!ultimoReportadoCache) {
+            var mapa = Object.create(null);
+            var considerar = function (bomba, estado, cuando, motivoDown, motivoStandby) {
+                var b = String(bomba || "").trim();
+                if (!b || !estado) return;
+                var ms = new Date(cuando || "").getTime();
+                if (isNaN(ms)) ms = 0;
+                var previo = mapa[b];
+                if (previo && ms <= previo.ms) return;
+                mapa[b] = {
+                    estado: estado, cuando: cuando || "", ms: ms,
+                    motivoDown: motivoDown || "", motivoStandby: motivoStandby || ""
+                };
+            };
+            (bitEventos || []).forEach(function (e) {
+                considerar(e.bomba, e.estado, e.cuando, e.motivoDown, e.motivoStandby);
+            });
+            (histFormCache || []).forEach(function (f) {
+                considerar(f.estacionId, f.estadoActual,
+                    f.creado || f.fecha, f.codigoDown, f.codigoStandby);
+            });
+            ultimoReportadoCache = mapa;
+        }
+
+        return ultimoReportadoCache[cod] || null;
+    }
+
+    /* Construye el panorama: una entrada por tajo con sus líneas y bombas. */
+    function construirMatriz() {
+        var tajos = tajosDisponibles();
+        var api = window.SPApi;
+        var salida = [];
+        var global = { operativo: 0, standby: 0, down: 0, otro: 0 };
+
+        /* Filtros de la barra superior. Tajo y Bomba recortan el panorama. La
+           FECHA no recorta las tarjetas, pero SÍ cambia de dónde sale el
+           estado de cada bomba: con una fecha histórica cada celda usa
+           `resolverEstadoBombaEnFecha()` y las bombas sin registros ese día
+           quedan en «No reportado». */
+        if (matrizFilTajo) {
+            tajos = tajos.filter(function (t) {
+                return normalizarClaveTajo(t) === normalizarClaveTajo(matrizFilTajo);
+            });
+        }
+
+        tajos.forEach(function (tajo) {
+            var modelo = construirModelo(tajo);
+            if (!modelo.lineas.length) return;
+
+            /* `noreportado` se cuenta aparte: no es un estado operativo y no
+               debe sumarse a `otro` en las píldoras de resumen. */
+            var cuenta = { operativo: 0, standby: 0, down: 0, otro: 0, noreportado: 0 };
+            var lineas = modelo.lineas.map(function (l) {
+                var equipos = l.equipos.filter(function (e) {
+                    if (!matrizFilBomba) return true;
+                    return String(e.codigo) === String(matrizFilBomba);
+                }).map(function (e) {
+                    var est = estadoDeBombaMatriz(e.codigo, e.estado);
+                    var noRep = !!est.noReportado;
+                    /* Una celda «en carga» no se cuenta todavía: el corte aún
+                       no ha llegado y contarla como «No reportado» daría una
+                       cifra que luego cambia sola. */
+                    if (est.cargando) {
+                        return { codigo: e.codigo, corto: cortoCodigo(e.codigo),
+                            nivel: e.nivel || "", estado: est, clase: "otro",
+                            noReportado: false, cargando: true,
+                            enCola: estadoEnCola(e.codigo) };
+                    }
+                    var clase = noRep ? "noreportado" : claseMatriz(est.norm);
+                    cuenta[clase] += 1;
+                    return {
+                        codigo: e.codigo,
+                        corto: cortoCodigo(e.codigo),
+                        nivel: e.nivel || "",
+                        estado: est,
+                        clase: clase,
+                        noReportado: noRep,
+                        enCola: estadoEnCola(e.codigo)
+                    };
+                });
+                return { linea: l, equipos: equipos };
+            }).filter(function (x) {
+                /* Con filtro de bomba se descartan las líneas donde no está. */
+                return x.equipos.length > 0;
+            }).map(function (x) {
+                var l = x.linea;
+                var equipos = x.equipos;
+
+                /* Estado DERIVADO de la línea. Con fecha histórica solo cuentan
+                   las bombas que SÍ tuvieron registro ese día: si todas están
+                   «No reportado», el encabezado de la línea queda neutro en
+                   lugar de mostrar un color de estado que ese día no existió. */
+                var conDato = equipos.filter(function (y) { return !y.noReportado; });
+                var derivado;
+                if (!conDato.length) {
+                    derivado = { clave: "sin", label: "No reportado" };
+                } else if (api && typeof api.estadoLineaDesdeBombas === "function") {
+                    derivado = api.estadoLineaDesdeBombas(
+                        conDato.map(function (y) { return { estado: y.estado.etiqueta }; }),
+                        l.estadoBase
+                    );
+                } else {
+                    var hayDown = conDato.some(function (y) { return y.clase === "down"; });
+                    var hayStb = conDato.some(function (y) { return y.clase === "standby"; });
+                    var todoOp = conDato.length > 0
+                        && conDato.every(function (y) { return y.clase === "operativo"; });
+                    var clave = hayDown ? "down" : hayStb ? "standby"
+                        : todoOp ? "operativo" : "proceso";
+                    derivado = { clave: clave, label: clave };
+                }
+
+                return {
+                    esquema: l.esquema || l.id,
+                    clave: derivado.clave,
+                    etiqueta: derivado.label || derivado.clave,
+                    color: MATRIZ_COLOR_LINEA[derivado.clave] || MATRIZ_COLOR_LINEA.sin,
+                    equipos: equipos
+                };
+            });
+
+            if (!lineas.length) return;
+
+            global.operativo += cuenta.operativo;
+            global.standby += cuenta.standby;
+            global.down += cuenta.down;
+            global.otro += cuenta.otro;
+            global.noreportado = (global.noreportado || 0) + cuenta.noreportado;
+
+            salida.push({
+                tajo: tajo,
+                nombre: nombreTajo(tajo),
+                cuenta: cuenta,
+                total: cuenta.operativo + cuenta.standby + cuenta.down
+                    + cuenta.otro + cuenta.noreportado,
+                /* Ancho: los tajos con 5+ líneas (EWP) necesitan más espacio.
+                   Se expone para que la grilla les dé 2 columnas. */
+                ancho: lineas.length >= 5 ? 2 : 1,
+                lineas: lineas
+            });
+        });
+
+        /* Con filtro de bomba el panorama se reduce a su tajo: una sola
+           tarjeta ocupando el ancho completo se lee mejor que una tarjeta
+           diminuta perdida en la grilla. */
+        if (matrizFilBomba && salida.length === 1) salida[0].ancho = 3;
+
+        return { tajos: salida, global: global };
+    }
+
+    /* ---------- Filtros MD3 de la barra del panel ----------
+       Tajo y Bomba recortan el panorama Y el historial; Fecha recorta solo el
+       historial. Los `<option>` se generan desde `CONFIG` (tajos) y desde el
+       modelo de cada tajo (bombas), nunca desde una lista escrita a mano. */
+
+    /* Rellena el selector de tajos respetando la selección actual. */
+    function pintarFiltrosPanel() {
+        var selTajo = $("[data-rd-fil-tajo]");
+        if (selTajo) {
+            var tajos = tajosDisponibles().slice().sort(function (a, b) {
+                return nombreTajo(a).localeCompare(nombreTajo(b), "es",
+                    { sensitivity: "base" });
+            });
+            /* La etiqueta «TAJO» ya está encima del control, así que la opción
+               por defecto dice solo «Todos»: repetir «Tajo: Todos» dentro de
+               la caja era ruido. */
+            var opciones = ['<option value="">Todos</option>'];
+            tajos.forEach(function (t) {
+                opciones.push('<option value="' + escapar(t) + '"'
+                    + (normalizarClaveTajo(t) === normalizarClaveTajo(matrizFilTajo)
+                        ? " selected" : "")
+                    + ">" + escapar(nombreTajo(t)) + "</option>");
+            });
+            selTajo.innerHTML = opciones.join("");
+        }
+        pintarFiltroBombas();
+        pintarBotonLimpiarFiltros();
+    }
+
+    /* Bombas disponibles: si hay tajo elegido, solo las de ese tajo. Se
+       ordenan por código completo para que sea fácil encontrar una. */
+    function pintarFiltroBombas() {
+        var sel = $("[data-rd-fil-bomba]");
+        if (!sel) return;
+
+        var todas = bombasDeTodosLosTajos();
+        var lista = todas.filter(function (b) {
+            if (!matrizFilTajo) return true;
+            return normalizarClaveTajo(b.tajo) === normalizarClaveTajo(matrizFilTajo);
+        });
+
+        var opciones = ['<option value="">Todas</option>'];
+        lista.forEach(function (b) {
+            opciones.push('<option value="' + escapar(b.codigo) + '"'
+                + (String(b.codigo) === String(matrizFilBomba) ? " selected" : "")
+                + ">" + escapar(cortoCodigo(b.codigo)) + " · "
+                + escapar(nombreTajo(b.tajo)) + "</option>");
+        });
+        sel.innerHTML = opciones.join("");
+
+        /* Si la bomba elegida ya no pertenece al tajo filtrado, se suelta
+           para no dejar un filtro imposible (cruce tajo/bomba). */
+        if (matrizFilBomba) {
+            var existe = lista.some(function (b) {
+                return String(b.codigo) === String(matrizFilBomba);
+            });
+            if (!existe) {
+                matrizFilBomba = "";
+                sel.value = "";
+            }
+        }
+    }
+
+    function hayFiltrosPanel() {
+        return !!(matrizFilTajo || matrizFilBomba || matrizFilFecha);
+    }
+
+    /* ¿La fecha elegida es un corte histórico? Solo cuando hay valor. */
+    /* ¿La vista está mostrando un CORTE HISTÓRICO? Lo determina cualquiera de
+       los dos filtros de fecha: el `FECHA` del Reporte Base Monitoreo y el `FECHA
+       OPERATIVA` de Horas operativas / Reportar estado. Antes solo miraba el
+       primero, así que al filtrar una fecha en modo horas `cargarContexto()`
+       daba el corte por inactivo y borraba `histCache`: las tarjetas volvían
+       al estado de hoy o quedaban «Sin estado». */
+    function modoCorte() {
+        return !!matrizFilFecha || esFechaHistorica(estado.fecha);
+    }
+
+    /* Fecha del corte activo, sea del panel o de la captura. `""` si la vista
+       está en vivo. */
+    function fechaCorteActiva() {
+        if (matrizFilFecha) return matrizFilFecha;
+        return esFechaHistorica(estado.fecha) ? fechaLocalISO(estado.fecha) : "";
+    }
+
+    /* Rótulo legible del corte: `Corte al 28/11/2026`. */
+    function textoCorte(fecha) {
+        var d = String(fecha || "").split("-");
+        if (d.length !== 3) return "Corte al " + (fecha || "—");
+        return "Corte al " + d[2] + "/" + d[1] + "/" + d[0];
+    }
+
+    /* Instantes UTC que abarcan un día OPERATIVO en Bogotá (UTC-5, sin DST
+       en Colombia). Un evento de las 20:00 del 28 en Bogotá es `2026-11-29T01`
+       en UTC: filtrar por el día calendario UTC partiría el día en dos y
+       dejaría fuera la tarde-noche, que es justo cuando se reportan las
+       fallas. Se calcula con el desplazamiento real de la zona. */
+    function rangoDiaBogota(fecha) {
+        var f = String(fecha || "").trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) return null;
+        var p = f.split("-");
+        var y = Number(p[0]), m = Number(p[1]), d = Number(p[2]);
+        /* Desplazamiento de Bogotá en ese instante concreto (por si algún día
+           cambiara): se obtiene del propio navegador, no se asume -5 fijo. */
+        var off = -300;
+        try {
+            var sonda = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+            var fmt = new Intl.DateTimeFormat("en-US", {
+                timeZone: "America/Bogota", hour12: false,
+                year: "numeric", month: "2-digit", day: "2-digit",
+                hour: "2-digit", minute: "2-digit"
+            }).formatToParts(sonda);
+            var partes = {};
+            fmt.forEach(function (x) { partes[x.type] = x.value; });
+            var horaLocal = Number(partes.hour) % 24;
+            var minLocal = Number(partes.minute);
+            off = ((horaLocal * 60 + minLocal) - (12 * 60)) * 60 * 1000;
+        } catch (e) { off = -300 * 60000; }
+
+        var inicioMs = Date.UTC(y, m - 1, d, 0, 0, 0) - off;
+        var finMs = Date.UTC(y, m - 1, d, 23, 59, 59, 999) - off;
+        return {
+            desde: new Date(inicioMs).toISOString(),
+            hasta: new Date(finMs).toISOString(),
+            inicioMs: inicioMs,
+            finMs: finMs
+        };
+    }
+
+    /* Resuelve el corte histórico de la fecha activa.
+       ORDEN DE PRECEDENCIA por bomba, acotado al cierre del día:
+         a) último evento de `BomBitacoraEstados` con FECHA_HORA <= cierre,
+         b) si no hubo ninguno, la fila de `BomRegistrosForm` de ese día (o la
+            más reciente anterior), leída de `getHistoricoForm()`,
+         c) sin registros previos queda sin dato (gris), NUNCA el estado de hoy.
+
+       Devuelve una promesa que siempre se resuelve (nunca rechaza): un corte
+       histórico fallido deja la vista en «sin dato» en vez de romperla. */
+    function cargarCorteHistorico(fecha) {
+        /* VENTANA OPERATIVA de 24 h: `D 06:00` → `D+1 05:59:59` en Bogotá.
+           Cubre exactamente un `Diurno` más un `Nocturno` sin partir la
+           madrugada en dos fechas. */
+        var rango = ventanaOperativa(fecha);
+        if (!rango) return Promise.resolve();
+        fecha = fechaOperativaISO(fecha);
+
+        /* Antes del inicio de la ventana del panel no hay historia que
+           consultar: el consolidado de 24 h cargado en bloque no permite
+           afirmar cuál fue el último estado de una bomba. Se resuelve al
+           instante con todo «sin dato», sin gastar peticiones. */
+        var inicioVentana = cortePanel();
+        if (inicioVentana && fecha < inicioVentana) {
+            histCache = { fecha: fecha, porBomba: {}, eventos: [],
+                cargando: false, antesDeVentana: true };
+            histEnCurso = null;
+            pintarEstadoCorte(false);
+            pintarMatriz();
+            refrescarBitacora();
+            return Promise.resolve();
+        }
+
+        /* Caché caliente: misma fecha y ya resuelta. */
+        if (histCache.fecha === fecha && !histCache.cargando
+            && Object.keys(histCache.porBomba).length) {
+            return Promise.resolve();
+        }
+
+        var api = window.SPApi;
+
+        /* Esqueletos: la matriz y el historial muestran shimmer mientras
+           llega el corte. `bitListo` se pone en false para que el feed no
+           pinte «sin cambios» antes de tiempo. */
+        histCache.cargando = true;
+        pintarEstadoCorte(true);
+
+        var pedirBitacora = (api && typeof api.getEventosBitacoraEnRango === "function")
+            ? api.getEventosBitacoraEnRango(rango.desde, rango.hasta)
+            : Promise.resolve([]);
+
+        /* Cierres de horas del día (y anteriores, para poder resolver el
+           último estado). Salen de la caché de `BomRegistrosForm`. */
+        var pedirHoras = eventosFormularioEn(null, rango.finMs, fecha);
+
+        histEnCurso = Promise.all([pedirBitacora, pedirHoras]).then(function (res) {
+            var eventosBitacora = res[0] || [];
+            var eventosHoras = res[1] || [];
+            /* `resolverCorte` recibe las dos fuentes por separado: necesita
+               TODAS las filas del formulario (también las anteriores al día)
+               para decidir el estado de una bomba sin eventos ese día. */
+            return cargarFilasFormulario().then(function (filas) {
+                return resolverCorte(fecha, rango, eventosBitacora, filas,
+                    eventosHoras);
+            });
+        }).catch(function (error) {
+            console.warn("[Registro diario] Corte histórico no disponible: "
+                + ((error && error.message) || error));
+            return resolverCorte(fecha, rango, [], [], []);
+        }).then(function (resultado) {
+            /* Una respuesta que llega tarde, cuando el usuario ya cambió de
+               fecha o limpió el filtro, NO debe pisar la vista. Se compara
+               contra la fecha del corte ACTIVO (panel o captura). */
+            if (fechaCorteActiva() !== fecha) return;
+            histCache = {
+                fecha: fecha,
+                porBomba: resultado.porBomba,
+                /* HISTORIAL = SOLO bitácora. `resolverCorte` devuelve en
+                   `eventos` una lista mezclada (estado + cierres) porque la
+                   NECESITA para calcular transiciones; aquí se filtra a los
+                   eventos de estado para que el feed no muestre «Cierre …». */
+                eventos: (resultado.eventos || []).filter(function (e) {
+                    return e.tipo !== "horas";
+                }),
+                ventana: resultado.ventana,
+                cargando: false
+            };
+            histEnCurso = null;
+            pintarEstadoCorte(false);
+            pintarMatriz();
+            refrescarBitacora();
+        });
+
+        return histEnCurso;
+    }
+
+    /* Cruza bitácora y formulario para obtener el estado de cada bomba al
+       cierre del día. Separado de la carga para poder probarlo y para que la
+       precedencia quede en un solo sitio legible. */
+    function resolverCorte(fecha, rango, eventosBitacora, filasForm, eventosHoras) {
+        var ventana = rango || ventanaOperativa(fecha);
+
+        /* Instante real de un valor ISO; `null` si no es comparable. */
+        var instante = function (iso) {
+            if (!iso) return null;
+            var t = new Date(iso).getTime();
+            return isNaN(t) ? null : t;
+        };
+
+        var dentro = function (iso) {
+            var ms = instante(iso);
+            if (ms == null || !ventana) return false;
+            return ms >= ventana.inicioMs && ms <= ventana.finMs;
+        };
+
+        /* Crudos por bomba: cada uno guarda de qué LISTA viene, porque la
+           regla de resolución los trata distinto (ver
+           `resolverEstadoBombaEnFecha`). */
+        var crudos = Object.create(null);
+        var agregar = function (bomba, dato) {
+            if (!bomba) return;
+            if (!crudos[bomba]) crudos[bomba] = [];
+            crudos[bomba].push(dato);
+        };
+
+        /* ---- A) Bitácora de estados: válida las 24 h operativas ----
+           No distingue turno. Se valida por instante real dentro de la ventana
+           `D 06:00 → D+1 05:59` en Bogotá, que es lo mismo que comparar
+           `fechaOperativaISO() === fecha` pero inmune a un reloj desfasado. */
+        (eventosBitacora || []).forEach(function (e) {
+            if (!dentro(e.cuando)) return;
+            agregar(String(e.bomba || "").trim(), {
+                tipo: "estado",
+                estado: e.estado,
+                cuando: e.cuando,
+                turno: "",
+                motivoDown: e.motivoDown || "",
+                motivoStandby: e.motivoStandby || "",
+                instanteMs: instante(e.cuando) || ventana.inicioMs
+            });
+        });
+
+        /* ---- B) Formulario: por FECHA OPERATIVA y por TURNO ----
+           `fecha` es el día operativo al que el técnico imputó las horas.
+           El turno se guarda aparte para que la vista pueda filtrarlo
+           (`Diurno` / `Nocturno`) sin volver a consultar SharePoint. */
+        (filasForm || []).forEach(function (f) {
+            var bomba = String(f.estacionId || "").trim();
+            if (!bomba) return;
+            /* OJO: `FECHA_CAPTUTA` NO es un instante de captura, es el DÍA
+               OPERATIVO guardado a las 05:00 UTC (= medianoche en Bogotá).
+               Aplicarle `fechaOperativaISO()` lo desplazaría un día hacia
+               atrás; aquí basta con tomar la fecha tal cual. */
+            var diaOperativo = String(f.fecha || "").slice(0, 10);
+            if (diaOperativo !== fecha) return;
+
+            var estado = String(f.estadoActual || "").trim();
+            if (!estado) return;
+
+            var msReal = instante(f.creado);
+            var msDia = instante(fecha + "T17:00:00Z");   // mediodía Bogotá
+            /* Filas importadas en bloque: su `Created` es la fecha de la
+               importación. Solo se usa la hora real si cae en la ventana. */
+            var ms = (msReal != null && ventana
+                && msReal >= ventana.inicioMs && msReal <= ventana.finMs)
+                ? msReal : (msDia != null ? msDia : ventana.inicioMs);
+
+            agregar(bomba, {
+                tipo: "horas",
+                estado: estado,
+                cuando: f.creado || diaOperativo,
+                turno: normalizarTurno(f.turno),
+                legado: !normalizarTurno(f.turno),
+                motivoDown: String(f.codigoDown || ""),
+                motivoStandby: String(f.codigoStandby || ""),
+                itemId: Number(f.itemId) || 0,
+                instanteMs: ms
+            });
+        });
+
+        /* ---- Eventos del día para el feed del historial ----
+           Mezcla los dos tipos, ordenados, con la transición calculada contra
+           el evento anterior de la MISMA bomba. */
+        var delDia = [];
+        (eventosBitacora || []).forEach(function (e) {
+            if (!dentro(e.cuando)) return;
+            var ms = instante(e.cuando);
+            if (ms == null) ms = ventana.inicioMs;
+            var cod = String(e.bomba || "").trim();
+            delDia.push({
+                clave: "E|" + cod + "|" + e.cuando + "|" + e.estado,
+                bomba: cod,
+                tajo: String(e.tajo || ""),
+                estado: e.estado,
+                clase: claseMatriz(normalizarEstado(e.estado)),
+                cuando: e.cuando,
+                tipo: "estado",
+                motivoDown: String(e.motivoDown || ""),
+                motivoStandby: String(e.motivoStandby || ""),
+                motivo: "",
+                linea: "",
+                observaciones: String(e.observaciones || ""),
+                tecnico: String(e.tecnico || ""),
+                itemId: Number(e.itemId) || 0,
+                enCola: false,
+                pendiente: false,
+                previo: "",
+                ms: ms
+            });
+        });
+        (eventosHoras || []).forEach(function (h) {
+            /* Ya vienen acotados por día operativo desde `eventosFormularioEn`;
+               no se vuelve a filtrar por hora real porque en las filas
+               importadas el `Created` no es la hora del turno. */
+            var ms = instante(h.cuando);
+            if (ms == null) ms = ventana.inicioMs;
+            var copia = {};
+            Object.keys(h).forEach(function (k) { copia[k] = h[k]; });
+            copia.tipo = "horas";
+            copia.previo = "";
+            copia.ms = ms;
+            delDia.push(copia);
+        });
+
+        delDia.sort(function (a, b) {
+            if (a.ms !== b.ms) return a.ms - b.ms;
+            return (a.itemId || 0) - (b.itemId || 0);
+        });
+
+        var ultimo = Object.create(null);
+        var eventos = delDia.map(function (e) {
+            var previo = e.previo || ultimo[e.bomba] || "";
+            ultimo[e.bomba] = e.estado;
+            e.previo = previo;
+            e.motivo = motivoBitacora(e);
+            delete e.ms;
+            return e;
+        });
+
+        return { porBomba: crudos, eventos: eventos, ventana: ventana };
+    }
+
+    /* ============================================================
+       REGLA ÚNICA DE RESOLUCIÓN POR BOMBA Y FECHA
+       ------------------------------------------------------------
+       Las TRES vistas (Reporte Base Monitoreo, Horas operativas y Reportar estado)
+       resuelven el estado con esta misma función, para que una bomba nunca se
+       pinte distinta según el modo.
+
+       Devuelve:
+         { etiqueta, norm, clase, cuando, origen, motivo, noReportado }
+
+       · Fecha HISTÓRICA con al menos un registro ese día
+             → último estado de ESA fecha (Down / Standby / Operativo).
+         Fecha HISTÓRICA sin ningún registro ese día
+             → `noReportado: true` con etiqueta «No reportado». NUNCA hereda
+               el estado de hoy ni de otro día.
+         Hoy o sin fecha
+             → el veredicto vigente en vivo (`estado.estadosPorBomba`).
+
+       La fuente histórica es `histCache`, que `cargarCorteHistorico()` llena
+       consultando SharePoint con el rango local del día.
+       ============================================================ */
+    function resolverEstadoBombaEnFecha(codigo, fechaISO, turno) {
+        var cod = String(codigo || "").trim();
+        var fecha = fechaOperativaISO(fechaISO);
+        var turnoPedido = turno ? normalizarTurno(turno) : "";
+
+        /* MODO EN VIVO: fecha operativa en curso o sin filtro. Se mantiene el
+           comportamiento normal, incluido el fallback al último estado
+           reportado del panel. */
+        if (!fecha || !esFechaHistorica(fecha)) {
+            var vivo = estadoDeBombaMatriz(cod, "");
+            vivo.clase = claseMatriz(vivo.norm);
+            vivo.noReportado = false;
+            vivo.reportadoTurno = !!estado.registros[cod];
+            vivo.tieneHorasTurno = !!estado.registros[cod];
+            return vivo;
+        }
+
+        /* CORTE HISTÓRICO: se consulta `histCache`. Si aún no está cargado
+           para esa fecha, se devuelve «cargando» para que la vista muestre el
+           shimmer en lugar de un estado inventado. */
+        if (histCache.fecha !== fecha || histCache.cargando) {
+            return {
+                etiqueta: "", norm: normalizarEstado(""), clase: "otro",
+                cuando: "", origen: "", motivo: "",
+                noReportado: false, cargando: true,
+                reportadoTurno: false, tieneHorasTurno: false
+            };
+        }
+
+        /* REGLA DIFERENCIADA POR TIPO DE REPORTE
+           ------------------------------------------------------------
+           · Estado (`BomBitacoraEstados`): válido las 24 h operativas. No se
+             filtra por turno: un `Down` reportado a las 02:15 pertenece al
+             día operativo en curso, y la tablet puede estar en `Nocturno`.
+           · Horas (`BomRegistrosForm`): ESTRICTO por turno. Un cierre `Diurno`
+             no se filtra hacia `Nocturno`; sería presentar como reportado un
+             turno que nunca se capturó.
+           Si no se pide turno (`?modo=matriz`, `?modo=estado`) entran ambos. */
+        var lista = (histCache.porBomba || {})[cod] || [];
+        var candidatos = lista.filter(function (d) {
+            if (d.tipo === "estado") return true;
+            if (!turnoPedido) return true;
+            return d.turno === turnoPedido;
+        });
+
+        /* ¿Hubo cierre de horas en el turno pedido? Es lo que enciende la
+           píldora «✓ Reportada» y el contador «X de Y» de `?modo=horas`. */
+        var tieneHorasTurno = lista.some(function (d) {
+            if (d.tipo !== "horas") return false;
+            if (!turnoPedido) return true;
+            return d.turno === turnoPedido;
+        });
+
+        if (!candidatos.length) {
+            /* CASO B: sin registros utilizables para esta fecha (y turno). */
+            return {
+                etiqueta: ETQ_NO_REPORTADO,
+                norm: normalizarEstado(""),
+                clase: "noreportado",
+                cuando: "",
+                origen: "",
+                motivo: "",
+                noReportado: true,
+                reportadoTurno: false,
+                tieneHorasTurno: false
+            };
+        }
+
+        /* Gana el más reciente por instante real. */
+        var mejor = null;
+        candidatos.forEach(function (d) {
+            if (!mejor || (d.instanteMs || 0) > (mejor.instanteMs || 0)) mejor = d;
+        });
+
+        var norm = normalizarEstado(mejor.estado);
+        return {
+            etiqueta: mejor.estado,
+            norm: norm,
+            clase: claseMatriz(norm),
+            cuando: mejor.cuando || "",
+            origen: mejor.tipo === "horas" ? "formulario" : "bitacora",
+            motivo: mejor.motivoDown || mejor.motivoStandby || "",
+            noReportado: false,
+            reportadoTurno: tieneHorasTurno,
+            tieneHorasTurno: tieneHorasTurno
+        };
+    }
+
+    /* Esqueletos del corte histórico: matriz y feed. Se reutiliza el mismo
+       sistema `rd-skeleton` del arranque para no inventar otro lenguaje
+       visual. */
+    function pintarEstadoCorte(cargando) {
+        /* El chip «Corte al dd/mm/aaaa» se retiró: la fecha ya se ve en el
+           propio filtro FECHA que está al lado, y el chip solo duplicaba el
+           dato ocupando una fila. El estado de corte se sigue comunicando con
+           el color de las celdas y con el mensaje del historial. */
+        var chip = $("[data-rd-corte-chip]");
+        if (chip) chip.hidden = true;
+
+        if (!cargando) return;
+
+        /* Matriz: 5 tarjetas skeleton mientras se resuelve el día. */
+        var cont = $("[data-rd-matriz-grid]");
+        if (cont && !cont.querySelector(".rd-esq-tajo")) {
+            cont.innerHTML = Array.from({ length: 5 }, function (_, i) {
+                return '<article class="rd-matriz-tajo rd-esq-tajo"'
+                    + (i === 4 ? ' data-ancho="2"' : "") + ' aria-hidden="true">'
+                    + '<header class="rd-matriz-tajo-head">'
+                    + '<span class="rd-skeleton rd-esq-titulo"></span>'
+                    + '<span class="rd-skeleton rd-esq-mini"></span></header>'
+                    + '<div class="rd-matriz-matriz" style="--cols:3">'
+                    + '<div class="rd-matriz-heads">'
+                    + '<span class="rd-skeleton rd-esq-lhead"></span>'
+                    + '<span class="rd-skeleton rd-esq-lhead"></span>'
+                    + '<span class="rd-skeleton rd-esq-lhead"></span></div>'
+                    + '<div class="rd-matriz-cols">'
+                    + Array.from({ length: 3 }, function () {
+                        return '<div class="rd-matriz-col">'
+                            + '<span class="rd-skeleton rd-esq-celda"></span>'
+                            + '<span class="rd-skeleton rd-esq-celda"></span></div>';
+                    }).join("")
+                    + "</div></div></article>";
+            }).join("");
+        }
+
+        /* Historial: 4 eventos skeleton. */
+        var feed = $("[data-rd-bit-feed]");
+        if (feed && !feed.querySelector(".rd-esq-ev")) {
+            var anchos = [[72, 48], [64, 56], [80, 40], [58, 66]];
+            feed.innerHTML = anchos.map(function (w) {
+                return '<div class="rd-esq-ev" aria-hidden="true">'
+                    + '<span class="rd-skeleton" style="width:' + w[0] + '%;height:11px"></span>'
+                    + '<span class="rd-skeleton" style="width:' + w[1] + '%;height:11px"></span>'
+                    + "</div>";
+            }).join("");
+        }
+    }
+
+    function pintarBotonLimpiarFiltros() {
+        var btn = $("[data-rd-fil-limpiar]");
+        if (btn) btn.hidden = !hayFiltrosPanel();
+        var fecha = $("[data-rd-fil-fecha]");
+        if (fecha && fecha.value !== matrizFilFecha) fecha.value = matrizFilFecha;
+    }
+
+    function limpiarFiltrosPanel() {
+        matrizFilTajo = "";
+        matrizFilBomba = "";
+        matrizFilFecha = "";
+        /* El corte se descarta por completo: la vista vuelve al estado en vivo
+           y el ciclo de 15 s vuelve a mandar. */
+        histCache = { fecha: "", porBomba: {}, eventos: [], cargando: false };
+        histEnCurso = null;
+        pintarFiltrosPanel();
+        pintarEstadoCorte(false);
+        pintarMatriz();
+        refrescarBitacora();
+    }
+
+    /* Aplica la fecha elegida. `""` vuelve al modo en vivo. */
+    function aplicarFiltroFecha(valor) {
+        var fecha = String(valor || "").trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) fecha = "";
+        if (fecha === matrizFilFecha) return;
+        matrizFilFecha = fecha;
+
+        if (!fecha) {
+            /* Volver a vivo: se limpia el corte y se repinta con el estado
+               vigente que ya está en memoria. Sin peticiones. */
+            histCache = { fecha: "", porBomba: {}, eventos: [], cargando: false };
+            histEnCurso = null;
+            pintarFiltrosPanel();
+            pintarEstadoCorte(false);
+            pintarMatriz();
+            refrescarBitacora();
+            repintarDiagramaSiAplica();
+            return;
+        }
+
+        pintarFiltrosPanel();
+        pintarEstadoCorte(true);
+        /* La matriz se repinta ya: con el corte aún vacío las celdas quedan en
+           «No reportado» gris durante un frame, y enseguida llegan los
+           esqueletos y el dato real. Esto evita que se vean por un instante
+           los colores del día de hoy como si fueran del día consultado. */
+        pintarMatriz();
+        cargarCorteHistorico(fecha).then(repintarDiagramaSiAplica);
+    }
+
+    /* Repinta el diagrama de `?modo=horas` / `?modo=estado` cuando cambia el
+       corte histórico. Esas vistas comparten la MISMA regla de resolución
+       (`resolverEstadoBombaEnFecha`), pero no tienen filtro de fecha propio:
+       el corte llega desde el panel y debe reflejarse aquí también. */
+    function repintarDiagramaSiAplica() {
+        if (estado.modo === "matriz") return;
+        try {
+            if (estado.modo === "horas") {
+                pintarDiagrama();
+                pintarAvance();
+            } else if (estado.modo === "estado") {
+                pintarDiagrama();
+                pintarResumenVivo();
+            }
+        } catch (e) { /* un repintado fallido nunca rompe la captura */ }
+    }
+
+    function enlazarFiltrosPanel() {
+        var selTajo = $("[data-rd-fil-tajo]");
+        if (selTajo && !selTajo.__rdFil) {
+            selTajo.__rdFil = true;
+            selTajo.addEventListener("change", function () {
+                matrizFilTajo = String(selTajo.value || "");
+                /* Al cambiar de tajo, la bomba elegida puede no existir ahí:
+                   `pintarFiltroBombas` la suelta sola. */
+                pintarFiltroBombas();
+                pintarBotonLimpiarFiltros();
+                pintarMatriz();
+                refrescarBitacora();
+            });
+        }
+
+        var selBomba = $("[data-rd-fil-bomba]");
+        if (selBomba && !selBomba.__rdFil) {
+            selBomba.__rdFil = true;
+            selBomba.addEventListener("change", function () {
+                matrizFilBomba = String(selBomba.value || "");
+                pintarBotonLimpiarFiltros();
+                pintarMatriz();
+                refrescarBitacora();
+            });
+        }
+
+        var fecha = $("[data-rd-fil-fecha]");
+        if (fecha && !fecha.__rdFil) {
+            fecha.__rdFil = true;
+            fecha.addEventListener("change", function () {
+                aplicarFiltroFecha(fecha.value);
+            });
+        }
+
+        var limpiar = $("[data-rd-fil-limpiar]");
+        if (limpiar && !limpiar.__rdFil) {
+            limpiar.__rdFil = true;
+            limpiar.addEventListener("click", limpiarFiltrosPanel);
+        }
+    }
+
+    /* Pinta la matriz completa. Idempotente: se puede llamar en cada refresco
+       (compuerta de 15 s, BroadcastChannel, visibilitychange) sin recargar.
+       El reparto de columnas se decide por ANCHO REAL disponible, no por el
+       ancho de la ventana: al ceder el 20 % derecho a la bitácora la matriz
+       se queda con menos espacio y `auto-fit` colaría una columna de más,
+       recortando la última tarjeta. */
+    function columnasDeMatriz(cont, unidades, tajos) {
+        var ancho = cont && cont.clientWidth ? cont.clientWidth : 0;
+        var ancha = 0;
+        (tajos || []).forEach(function (t) { if (t.ancho > 1) ancha = 1; });
+        /* Piso real de una tarjeta legible, más el ancho extra de los tajos
+           de 5+ líneas cuando existen. */
+        var minimo = ancha ? 300 : 200;
+        var cabe = ancho > 0 ? Math.floor(ancho / minimo) : 3;
+        if (cabe < 1) cabe = 1;
+
+        /* Se prefieren 2 filas exactas y, si no, el mayor número de columnas
+           que no deje hueco al final. Si ni así caben en 2 filas, se usa el
+           máximo de columnas: las tarjetas se hacen más estrechas antes que
+           desbordar en horizontal. */
+        for (var c = cabe; c >= 1; c--) {
+            if (unidades % c === 0 && Math.ceil(unidades / c) <= 2) return c;
+        }
+        for (var c2 = cabe; c2 >= 1; c2--) {
+            if (Math.ceil(unidades / c2) <= 2) return c2;
+        }
+        return cabe;
+    }
+
+    function pintarMatriz() {
+        var cont = $("[data-rd-matriz-grid]");
+        if (!cont) return;
+
+        var datos = construirMatriz();
+        var g = datos.global;
+        var total = g.operativo + g.standby + g.down + g.otro + (g.noreportado || 0);
+
+        var setNum = function (sel, v) {
+            var el = document.querySelector(sel);
+            if (!el) return;
+            /* Mientras no haya datos, el hueco del número queda VACÍO: el CSS
+               dibuja ahí una cajita skeleton en lugar de un «0» que parecería
+               una medición real. */
+            if (!listo) { el.textContent = ""; return; }
+            el.textContent = String(v);
+        };
+        /* `listo` = la primera lectura terminó. Si aún no, el esqueleto
+           estático del HTML se conserva intacto. Con un corte histórico en
+           vuelo tampoco se pinta: los números del día anterior pisarían los
+           esqueletos y se leerían como si fueran de la fecha consultada. */
+        var listo = estado.cargando !== true && (estado.__lecturaHecha === true);
+
+        setNum("[data-rd-matriz-total]", total);
+        setNum("[data-rd-matriz-num-operativo]", g.operativo);
+        setNum("[data-rd-matriz-num-standby]", g.standby);
+        setNum("[data-rd-matriz-num-down]", g.down);
+
+        /* Conteo de «No reportado»: solo tiene sentido con una fecha
+           histórica filtrada. En vivo se oculta para no añadir ruido. */
+        var pildoraNoRep = document.querySelector("[data-rd-matriz-chip-noreportado]");
+        if (pildoraNoRep) {
+            var mostrarNoRep = esFechaHistorica(matrizFilFecha);
+            pildoraNoRep.hidden = !mostrarNoRep;
+            if (mostrarNoRep) {
+                var numNoRep = document.querySelector("[data-rd-matriz-num-noreportado]");
+                if (numNoRep) numNoRep.textContent = String(g.noreportado || 0);
+            }
+        }
+
+        /* Refleja el filtro activo en los chips. */
+        Array.prototype.forEach.call(
+            document.querySelectorAll("[data-rd-matriz-filtro]"),
+            function (ch) {
+                ch.classList.toggle("is-activo",
+                    String(ch.getAttribute("data-rd-matriz-filtro") || "") === matrizFiltro);
+            });
+
+        /* SIN DATOS TODAVÍA: se deja el esqueleto del HTML. Pintar «No hay
+           tajos con líneas configuradas» en el primer frame era uno de los
+           falsos avisos de arranque. Lo mismo con un corte histórico que aún
+           se está consultando.
+
+           Y también se espera al histórico del formulario: si se pinta sin él,
+           las bombas cuyo único estado vive en `BomRegistrosForm` salen grises
+           y un instante después se recolorean. Un doble pintado gris → color
+           es justo lo que el usuario percibe como «primero carga mal y luego
+           carga bien». Con el esqueleto visible hasta tener las dos fuentes, el
+           cambio a color es único. */
+        if (!listo || (modoCorte() && histCache.cargando && !histCache.fecha)) return;
+        /* ESPERA DE LA PRIMERA LECTURA del histórico del formulario.
+           Solo aplica al ARRANQUE: si se pinta antes de tener esta fuente, las
+           bombas cuyo único estado vive en `BomRegistrosForm` salen grises y un
+           instante después se recolorean (doble pintado gris → color).
+           Un `histFormCache` vacío (`[]`) es una lectura YA HECHA sin filas y
+           NO debe bloquear: usarlo como condición congelaba el panel en cada
+           tick de 10 s, porque `invalidarCachesVista()` lo pone en `null` cada
+           vez y el refesco silencioso nunca llegaba a pintar. */
+        if (!modoCorte() && histFormCache === null) {
+            if (!histFormEnCurso) {
+                cargarFilasFormulario().then(function () {
+                    ultimoReportadoCache = null;
+                    if (estado.modo === "matriz") requestAnimationFrame(pintarMatriz);
+                }).catch(function () { /* sin cierres se pinta igual */ });
+            }
+            return;
+        }
+
+        if (!datos.tajos.length) {
+            cont.innerHTML = '<p class="rd-matriz-vacia">No hay tajos con líneas '
+                + "configuradas.</p>";
+            return;
+        }
+
+        /* Orden por PESO: las tarjetas angostas van primero y las anchas (5+
+           líneas, como EWP) al final. Así el «span 2» cierra la fila en lugar
+           de dejar huecos a la derecha. */
+        datos.tajos.sort(function (a, b) {
+            if (a.ancho !== b.ancho) return a.ancho - b.ancho;
+            return a.nombre.localeCompare(b.nombre, "es", { sensitivity: "base" });
+        });
+
+        /* COLUMNAS CALCULADAS: cada tajo ocupa 1 unidad y los anchos (5+
+           líneas) 2. Se elige el número de columnas que reparte esas unidades
+           en 1–3 filas EXACTAS, sin huecos ni recortes. Con los 5 tajos
+           actuales son 6 unidades → 3 columnas × 2 filas perfectas. */
+        var unidades = datos.tajos.reduce(function (n, t) { return n + (t.ancho || 1); }, 0);
+        var cols = columnasDeMatriz(cont, unidades, datos.tajos);
+        cont.style.setProperty("--matriz-cols", String(cols));
+
+        cont.innerHTML = datos.tajos.map(function (t) {
+            var cab = '<span class="rd-matriz-mini">'
+                + '<i class="rd-matriz-punto" style="background:#16a34a" aria-hidden="true"></i>' + t.cuenta.operativo
+                + '<i class="rd-matriz-punto" style="background:#eab308" aria-hidden="true"></i>' + t.cuenta.standby
+                + '<i class="rd-matriz-punto" style="background:#dc2626" aria-hidden="true"></i>' + t.cuenta.down
+                + "</span>";
+
+            /* Fila de ENCABEZADOS de línea: fondo neutro, punto del color del
+               estado derivado y borde inferior grueso. Es un encabezado
+               técnico, NO un equipo: solo las bombas llevan bloque sólido. */
+            var heads = t.lineas.map(function (l) {
+                var sinDatoLinea = l.clave === "sin" ? ' data-sin-dato="1"' : "";
+                return '<div class="rd-matriz-lhead"' + sinDatoLinea + ">"
+                    + '<i class="rd-matriz-ldot" style="background:' + l.color + '" aria-hidden="true"></i>'
+                    + '<span class="rd-matriz-lnom">' + escapar(l.esquema) + "</span>"
+                    + "</div>";
+            }).join("");
+
+            var cols = t.lineas.map(function (l) {
+                var celdas = l.equipos.map(function (e) {
+                    /* «No reportado» tiene su propio color: gris muy claro
+                       tirando a blanco, para no confundirse con un estado real
+                       ni con el gris de «sin estado» del modo en vivo. */
+                    var esNoRep = e.clase === "noreportado";
+                    var c = esNoRep ? COLOR_NO_REPORTADO : MATRIZ_COLOR[e.clase];
+                    var esHistorico = !esNoRep && !e.cargando
+                        && e.estado.origen === "historico";
+                    /* «Sin dato» del modo en vivo: la bomba no tiene NINGÚN
+                       estado conocido. En fecha histórica el equivalente es
+                       «No reportado», que ya trae su propio estilo. */
+                    var sinDato = !esNoRep && !(e.estado && e.estado.etiqueta);
+                    var etqCelda = esNoRep ? ETQ_NO_REPORTADO
+                        : etiquetaEstado(e.estado.etiqueta);
+                    var titulo = e.codigo + " · " + etqCelda
+                        + (esHistorico
+                            ? " · último estado reportado"
+                                + (e.estado.cuando ? " " + horaBitacora(e.estado.cuando) : "")
+                            : "");
+                    /* La celda lleva el estado como atributo para que el
+                       filtro pueda atenuarla sin recalcular nada. */
+                    return '<button type="button" class="rd-matriz-celda"'
+                        + ' data-rd-matriz-celda="' + escapar(e.codigo) + '"'
+                        + ' data-rd-matriz-tajo="' + escapar(t.tajo) + '"'
+                        + ' data-rd-matriz-linea="' + escapar(l.esquema) + '"'
+                        + (sinDato ? ' data-rd-matriz-sin-dato="1"' : "")
+                        + (esNoRep ? ' data-rd-matriz-noreportado="1"' : "")
+                        + (esHistorico ? ' data-rd-matriz-historico="1"' : "")
+                        + ' data-rd-matriz-estado="' + e.clase + '"'
+                        + ' style="background:' + c.bg + ';color:' + c.fg
+                        + (esNoRep ? ";border:1px solid " + c.borde : "") + '"'
+                        + ' title="' + escapar(titulo) + '">'
+                        + escapar(e.corto)
+                        + (e.enCola ? '<i class="rd-matriz-cola" aria-hidden="true"></i>' : "")
+                        + "</button>";
+                }).join("");
+
+                return '<div class="rd-matriz-col">' + celdas + "</div>";
+            }).join("");
+
+            return '<article class="rd-matriz-tajo" data-matriz-tajo="' + escapar(t.tajo) + '"'
+                + ' data-lineas="' + t.lineas.length + '"'
+                + (t.ancho > 1 ? ' data-ancho="2"' : "")
+                + ">"
+                + '<header class="rd-matriz-tajo-head">'
+                + '<h3 class="rd-matriz-tajo-nom">' + escapar(t.nombre.toUpperCase()) + "</h3>"
+                + cab
+                + "</header>"
+                + '<div class="rd-matriz-matriz" style="--cols:' + t.lineas.length + '">'
+                + '  <div class="rd-matriz-heads">' + heads + "</div>"
+                + '  <div class="rd-matriz-cols">' + cols + "</div>"
+                + "</div>"
+                + "</article>";
+        }).join("");
+
+        aplicarFiltroMatriz();
+    }
+
+    /* Atenúa las celdas que no coinciden con el filtro y resalta las que sí.
+       Con el filtro vacío se ve todo sin atenuación. */
+    function aplicarFiltroMatriz() {
+        var celdas = document.querySelectorAll("[data-rd-matriz-celda]");
+        var hay = !!matrizFiltro;
+        Array.prototype.forEach.call(celdas, function (c) {
+            var coincide = !hay || c.getAttribute("data-rd-matriz-estado") === matrizFiltro;
+            c.classList.toggle("is-atenuada", hay && !coincide);
+            c.classList.toggle("is-resaltada", hay && coincide);
+        });
+        Array.prototype.forEach.call(
+            document.querySelectorAll(".rd-matriz-tajo"),
+            function (art) {
+                var visibles = art.querySelectorAll(
+                    "[data-rd-matriz-celda].is-resaltada, [data-rd-matriz-celda]:not(.is-atenuada)");
+                art.classList.toggle("is-sin-coincidencias", hay && visibles.length === 0);
+            });
+    }
+
+    function enlazarMatriz() {
+        /* Filtros rápidos: tocar el activo lo quita (vuelve a «Todas»). */
+        Array.prototype.forEach.call(
+            document.querySelectorAll("[data-rd-matriz-filtro]"),
+            function (ch) {
+                if (ch.__rdMatriz) return;
+                ch.__rdMatriz = true;
+                ch.addEventListener("click", function () {
+                    var f = String(ch.getAttribute("data-rd-matriz-filtro") || "");
+                    matrizFiltro = (matrizFiltro === f) ? "" : f;
+                    Array.prototype.forEach.call(
+                        document.querySelectorAll("[data-rd-matriz-filtro]"),
+                        function (x) { x.classList.remove("is-activo"); });
+                    if (!matrizFiltro) {
+                        var todas = document.querySelector('[data-rd-matriz-filtro=""]');
+                        if (todas) todas.classList.add("is-activo");
+                    } else {
+                        ch.classList.add("is-activo");
+                    }
+                    aplicarFiltroMatriz();
+                });
+            });
+
+        /* Delegación: las celdas se recrean en cada repintado. */
+        var grid = $("[data-rd-matriz-grid]");
+        if (grid && !grid.__rdMatriz) {
+            grid.__rdMatriz = true;
+            grid.addEventListener("click", function (ev) {
+                var celda = ev.target.closest
+                    ? ev.target.closest("[data-rd-matriz-celda]") : null;
+                if (!celda) return;
+                abrirPopMatriz(celda.getAttribute("data-rd-matriz-celda"),
+                    celda.getAttribute("data-rd-matriz-tajo"),
+                    celda.getAttribute("data-rd-matriz-linea"));
+            });
+        }
+
+        /* Cerrar el popover: fondo, Escape o botón.
+           `.rd-matriz-pop-verhist` NO debe cerrar el popover: su handler ya
+           cierra y filtra en el orden correcto. Sin esta exclusión, el clic
+           burbujeaba hasta aquí y el velo se cerraba antes de leer el código,
+           dejando la tarjeta visible pero sin efecto aparente. */
+        var pop = $("[data-rd-matriz-pop]");
+        if (pop && !pop.__rdMatriz) {
+            pop.__rdMatriz = true;
+            pop.addEventListener("click", function (ev) {
+                if (ev.target.closest && ev.target.closest("[data-rd-matriz-verbita]")) return;
+                if (ev.target === pop) cerrarPopMatriz();
+            });
+            document.addEventListener("keydown", function (ev) {
+                if (ev.key === "Escape" && pop && !pop.hidden) cerrarPopMatriz();
+            });
+        }
+
+        /* El número de columnas depende del ANCHO REAL de la grilla. Al
+           rotar la tablet o redimensionar, se recalcula sin recargar. */
+        if (!window.__rdMatrizResize) {
+            window.__rdMatrizResize = true;
+            var pendiente = 0;
+            var recalcular = function () {
+                if (estado.modo !== "matriz") return;
+                pintarMatriz();
+            };
+            window.addEventListener("resize", function () {
+                if (pendiente) clearTimeout(pendiente);
+                pendiente = setTimeout(function () {
+                    pendiente = 0;
+                    recalcular();
+                }, 160);
+            });
+            /* El ancho real solo se conoce cuando el panel ya tiene layout.
+               Sin este segundo pase, abrir `?modo=matriz` desde otra vista
+               podía fijar las columnas con `clientWidth = 0`. */
+            setTimeout(recalcular, 120);
+        }
+    }
+
+    function cerrarPopMatriz() {
+        var pop = $("[data-rd-matriz-pop]");
+        if (!pop) return;
+        pop.hidden = true;
+        var caja = $("[data-rd-matriz-pop-caja]");
+        if (caja) caja.innerHTML = "";
+        quitarResaltadoMatriz();
+    }
+
+    /* Mini-sección «Historial reciente de esta bomba» dentro del detalle de la
+       celda. Sale del feed YA cargado (sin peticiones extra) para diagnosticar
+       fallas repetitivas sin salir de la pantalla. */
+    function historialPopHtml(codigo) {
+        var props = historialBomba(codigo, 6);
+        var filas = props.map(function (e) {
+            /* FILA 1: qué cambió + cuándo. La transición usa el mismo lenguaje
+               que el panel derecho (badge del estado nuevo) y la hora queda a
+               la derecha en tipografía discreta. */
+            var clase = e.clase || "otro";
+            var transicion = (e.previo
+                ? '<span class="rd-matriz-hp-prev">' + escapar(etiquetaEstado(e.previo))
+                    + "</span>"
+                    + '<span class="rd-matriz-hp-arrow" aria-hidden="true">&rarr;</span>'
+                : '<span class="rd-matriz-hp-arrow" aria-hidden="true">&rarr;</span>')
+                + '<span class="rd-matriz-hp-pill" data-estado="' + clase + '">'
+                + escapar(etiquetaEstado(e.estado)) + "</span>";
+
+            /* FILA 2: solo en Down y Standby. Un Operativo no tiene causa que
+               explicar y las cadenas técnicas crudas («Horas 12/0/0») se
+               retiraron: no aportaban y ensuciaban la tarjeta. El historial
+               solo trae eventos de `BomBitacoraEstados`, así que todos son
+               cambios de estado declarados. */
+            var detalle = "";
+            if ((clase === "down" || clase === "standby") && e.motivo) {
+                detalle += '<span class="rd-matriz-hp-causa">Causa: '
+                    + escapar(e.motivo) + "</span>";
+            }
+            if (e.observaciones) {
+                detalle += '<span class="rd-matriz-hp-obs">'
+                    + escapar(e.observaciones) + "</span>";
+            }
+
+            /* FILA 3: responsable, al pie y en gris, igual que el panel. */
+            var tecnico = e.tecnico
+                ? '<span class="rd-matriz-hp-tec">' + escapar(e.tecnico) + "</span>"
+                : "";
+
+            return '<li class="rd-matriz-hp-ev" data-estado="' + clase + '">'
+                + '<span class="rd-matriz-hp-f1">'
+                + '<span class="rd-matriz-hp-tx">' + transicion + "</span>"
+                + '<span class="rd-matriz-hp-hora">' + escapar(horaBitacora(e.cuando))
+                + (e.enCola ? " &middot; en cola" : "") + "</span>"
+                + "</span>"
+                + detalle
+                + tecnico
+                + "</li>";
+        }).join("");
+
+        return '<section class="rd-matriz-hp">'
+            + '<header class="rd-matriz-hp-head">'
+            + "<h4>Historial reciente de esta bomba</h4>"
+            + "</header>"
+            + (filas
+                ? '<ul class="rd-matriz-hp-list">' + filas + "</ul>"
+                : '<p class="rd-matriz-hp-vacia">Sin cambios registrados.</p>')
+            + "</section>";
+    }
+
+    /* Detalle rápido de una celda. Muestra el código COMPLETO, tajo, línea,
+       estado vigente, motivo legible y la hora si el reporte es de hoy. */
+    function abrirPopMatriz(codigo, tajo, linea) {
+        var pop = $("[data-rd-matriz-pop]");
+        var caja = $("[data-rd-matriz-pop-caja]");
+        if (!pop || !caja) return;
+
+        var est = estadoDeBombaMatriz(codigo, "");
+        var noRep = !!est.noReportado;
+        var clase = noRep ? "noreportado" : claseMatriz(est.norm);
+        var color = noRep ? COLOR_NO_REPORTADO : MATRIZ_COLOR[clase];
+
+        var api = window.SPApi;
+        var motivo = est.motivo && api && typeof api.etiquetaMotivo === "function"
+            ? api.etiquetaMotivo(est.motivo)
+            : (est.motivo ? String(est.motivo) : "");
+
+        /* REGLA DE CAUSAS: solo Standby y Down tienen motivo que explicar. Si
+           la bomba está Operativa o «No reportado», la fila MOTIVO se omite
+           por completo. */
+        var estadoNorm = normalizarEstado(est.etiqueta);
+        var conCausa = estadoNorm === "down" || estadoNorm === "standby";
+        if (!conCausa || noRep) motivo = "";
+
+        /* Observaciones del último reporte de esta bomba: contexto útil que
+           antes no se veía en el detalle. Se toma el evento más reciente que
+           las tenga. */
+        var ultObs = "";
+        var recientes = historialBomba(codigo, 8);
+        for (var oi = 0; oi < recientes.length; oi++) {
+            var ob = String(recientes[oi].observaciones || "").trim();
+            if (ob) { ultObs = ob; break; }
+        }
+
+        /* Solo se muestra la hora si el reporte es de HOY en Bogotá. En corte
+           histórico la hora que importa es la del último cambio de ESE día, y
+           se etiqueta con el día del corte para que no se confunda con hoy. */
+        var hoy = diaBogotaDe(new Date().toISOString());
+        var dia = diaBogotaDe(est.cuando);
+        var hora = "";
+        if (noRep) {
+            hora = "";
+        } else if (fechaCorteActiva()) {
+            /* Con fecha filtrada, la hora solo tiene sentido si el veredicto
+               pertenece a ese mismo día. */
+            hora = dia === fechaCorteActiva() ? horaCorta(est.cuando) : "";
+        } else if (hoy && dia === hoy) {
+            hora = horaCorta(est.cuando);
+        } else if (est.cuando) {
+            /* MODO VIVO: se muestra el último estado reportado aunque NO sea
+               de hoy, con su día. Un hueco no dice nada; la fecha deja claro
+               que el dato es antiguo. */
+            hora = horaBitacora(est.cuando);
+        }
+        var esVivo = est.origen === "bitacora" && !modoCorte();
+
+        var puede = permisos.cargado && !permisos.soloVista && permisos.registrar
+            && permisos.puedeEscribirLista !== false
+            && permisos.escrituraGlobal !== false;
+
+        caja.innerHTML = ''
+            + '<div class="rd-matriz-pop-head">'
+            + '  <span class="rd-matriz-pop-ico" style="background:' + color.bg
+            + ';color:' + color.fg + '">' + escapar(cortoCodigo(codigo)) + "</span>"
+            + '  <div class="rd-matriz-pop-id">'
+            + '    <h3 id="rd-matriz-pop-tit">Bomba ' + escapar(codigo) + "</h3>"
+            + '    <p class="rd-matriz-pop-meta">' + escapar(nombreTajo(tajo))
+            + " · " + escapar(linea) + "</p>"
+            + "  </div>"
+            + '  <button type="button" class="rd-matriz-pop-cerrar" data-rd-matriz-cerrar'
+            + '          aria-label="Cerrar">'
+            + '    <svg viewBox="0 0 24 24" width="18" height="18" fill="none"'
+            + '         stroke="currentColor" stroke-width="2" stroke-linecap="round">'
+            + '      <path d="M6 6l12 12M18 6L6 18"/></svg>'
+            + "  </button>"
+            + "</div>"
+            + '<dl class="rd-matriz-pop-datos">'
+            + "  <div><dt>Estado</dt><dd><span class=\"rd-matriz-pop-pill\" style=\"background:"
+            + color.bg + ";color:" + color.fg + '">' + escapar(etiquetaEstado(est.etiqueta)) + "</span></dd></div>"
+            + (motivo ? "  <div><dt>Motivo</dt><dd>" + escapar(motivo) + "</dd></div>" : "")
+            + (hora ? "  <div><dt>Reportado</dt><dd>" + (esVivo ? "En vivo · " : "") + escapar(hora) + "</dd></div>" : "")
+            + (ultObs ? "  <div class=\"rd-matriz-pop-obs\"><dt>Observaciones</dt><dd>"
+                + escapar(ultObs) + "</dd></div>" : "")
+            + "</dl>"
+            + historialPopHtml(codigo)
+            /* El salto al historial vive al PIE del detalle, no en la cabecera
+               del bloque de historial: ahí competía con el título. Así cierra
+               la tarjeta como una acción más, después de revisar las filas. */
+            + '<button type="button" class="rd-matriz-pop-verhist"'
+            + '        data-rd-matriz-verbita>'
+            + '  <svg viewBox="0 0 24 24" width="15" height="15" fill="none"'
+            + '       stroke="currentColor" stroke-width="2" stroke-linecap="round">'
+            + '    <path d="M4 6h16M4 12h16M4 18h10"/></svg>'
+            + "  Ver esta bomba en el historial"
+            + "</button>";
+
+        pop.hidden = false;
+
+        var cerrar = caja.querySelector("[data-rd-matriz-cerrar]");
+        if (cerrar) cerrar.addEventListener("click", cerrarPopMatriz);
+
+        /* Salto cruzado: filtra el historial por esta bomba y lleva el foco al
+           panel. Se CIERRA el detalle antes de filtrar: si la tarjeta se queda
+           abierta, tapa la columna del historial justo cuando el usuario quiere
+           verla. El resaltado se aplica DESPUÉS del cierre porque
+           `cerrarPopMatriz()` lo retira al limpiar el popover. */
+        var verBita = caja.querySelector("[data-rd-matriz-verbita]");
+        if (verBita) {
+            verBita.addEventListener("click", function () {
+                bitBomba = String(codigo || "");
+                cerrarPopMatriz();
+                pintarFeedBitacora();
+                resaltarCeldaMatriz(codigo);
+                var panel = $("[data-rd-bitacora]");
+                try {
+                    if (panel && panel.scrollIntoView) {
+                        panel.scrollIntoView({ block: "nearest", behavior: "smooth" });
+                    }
+                } catch (e) { /* sin scroll suave no pasa nada */ }
+            });
+        }
+    }
+
+    /* Busca la representación de la bomba en el modelo de SU tajo, con la
+       forma que espera `abrirModalEstado` (código, líneas, nivel, estado). */
+    function buscarBombaDeTajo(tajo, codigo) {
+        var modelo = construirModelo(tajo);
+        var cod = codigoNumerico(codigo);
+        var encontrada = null;
+        modelo.lineas.forEach(function (l) {
+            l.equipos.forEach(function (e) {
+                if (encontrada) return;
+                if (e.codigo !== cod) return;
+                encontrada = {
+                    codigo: e.codigo,
+                    lineas: [l.esquema || l.id],
+                    nivel: e.nivel || "",
+                    estado: e.estado
+                };
+            });
+        });
+        return encontrada;
+    }
+
+    /* Salta al diagrama del tajo en el modo pedido. Se prefiere «Reportar
+       estado» (es el flujo natural tras mirar la matriz); si el usuario no
+       puede reportar, cae a «Horas operativas». */
+    function irAlTajoDesdeMatriz(tajo, codigo) {
+        var puedeEstado = permisos.cargado && !permisos.soloVista && permisos.registrar;
+        mostrarCortina("Abriendo " + nombreTajo(tajo));
+
+        estado.tajo = tajo;
+        estado.modo = puedeEstado ? "estado" : "horas";
+        try {
+            var sel = $("[data-rd-tajo]");
+            if (sel) {
+                if (!sel.options.length) {
+                    sel.innerHTML = tajosDisponibles().map(function (x) {
+                        return '<option value="' + escapar(x) + '">' + escapar(nombreTajo(x)) + "</option>";
+                    }).join("");
+                }
+                sel.value = tajo;
+            }
+        } catch (e) { /* la barra puede no existir todavía */ }
+
+        escribirModoEnUrl(estado.modo);
+        aplicarModo();
+
+        var espera = window.requestAnimationFrame
+            ? window.requestAnimationFrame.bind(window)
+            : function (fn) { return setTimeout(fn, 16); };
+        espera(function () { ocultarCortina(); });
+
+        /* Recargar el contexto del tajo nuevo es lo que trae sus registros.
+           Se hace después de pintar para no bloquear la transición. */
+        Promise.resolve()
+            .then(function () { return cargarContexto(true); })
+            .then(function () {
+                if (codigo && puedeEstado) {
+                    var b = buscarBombaDeTajo(tajo, codigo);
+                    if (b) abrirModalEstado(b);
+                }
+            })
+            .catch(function () { /* la carga ya avisa por su cuenta */ });
+    }
+
+    /* ============================================================
+       HISTORIAL DE ESTADOS (columna derecha de la matriz)
+       ------------------------------------------------------------
+       Responde a «qué cambió y por qué» sin salir de la vista. Se alimenta de
+       las DOS fuentes que ya existen, sin listas nuevas:
+
+         · `BomBitacoraEstados` (append-only) vía `SPApi.getEventosBitacora()`
+         · la cola offline `rd_cola_estados_v1`, marcada «En cola»
+
+       La causa se resuelve SIEMPRE con `SPApi.etiquetaMotivo()` sobre el
+       catálogo compartido (`CONFIG.historico.codigosMotivo`), así que se lee
+       «15 · BAJA POTENCIA» y nunca el número suelto.
+
+       La transición (`Operativo → Down`) se deduce del evento inmediatamente
+       anterior de la MISMA bomba dentro de la ventana de 7 días: la lista es
+       append-only, así que el anterior es fiable. Si no hay anterior se pinta
+       «Estado: Down», sin inventar el origen.
+       ============================================================ */
+
+    var bitFiltro = "";          // "" | "down" | "standby"
+    var bitBomba = "";           // código completo, filtro por bomba
+    var bitEventos = [];         // ascendente (más antiguo primero)
+    var bitPendientes = [];      // reflejo optimista hasta que el POST confirma
+    var bitFirmas = null;        // claves ya vistas, para animar solo lo nuevo
+    var bitEnCurso = null;       // guardia contra lecturas simultáneas
+    var bitListo = false;        // la primera lectura del historial ya terminó
+    var bitRepetir = false;      // hubo un cambio mientras se leía
+
+    /* Estado ANTERIOR por evento. SharePoint no guarda la transición: la lista
+       es append-only y solo conserva el estado NUEVO. Para poder pintar
+       «Operativo → Down» en el primer cambio de una bomba (sin eventos previos
+       en la ventana de 7 días) se recuerda aquí el vigente al momento del
+       envío, indexado por bomba+instante+estado. Se persiste en localStorage
+       para que sobreviva a una recarga de la tablet. */
+    var CLAVE_PREVIOS = "rd_bit_previos_v1";
+
+    function leerPreviosLocales() {
+        try {
+            var bruto = window.localStorage.getItem(CLAVE_PREVIOS);
+            var obj = bruto ? JSON.parse(bruto) : {};
+            return obj && typeof obj === "object" ? obj : {};
+        } catch (e) { return {}; }
+    }
+
+    function guardarPrevioLocal(clave, previo) {
+        if (!clave || !previo) return;
+        try {
+            var obj = leerPreviosLocales();
+            obj[clavePrevioNorm(clave)] = String(previo);
+            /* Tope defensivo: la ventana de la bitácora es de 7 días, así que
+               no hace falta acumular cientos de entradas. */
+            var claves = Object.keys(obj);
+            if (claves.length > 400) {
+                claves.slice(0, claves.length - 400).forEach(function (k) { delete obj[k]; });
+            }
+            window.localStorage.setItem(CLAVE_PREVIOS, JSON.stringify(obj));
+        } catch (e) { /* sin almacenamiento simplemente no se recuerda */ }
+    }
+
+    /* Clave estable de una transición. SharePoint devuelve `FECHA_HORA` sin
+       los milisegundos que sí lleva el instante del evento recién creado, así
+       que se compara solo hasta el minuto: nunca falla por un `.123`. */
+    function clavePrevio(bomba, cuando, estado) {
+        return clavePrevioNorm(String(bomba || "") + "|" + String(cuando || "")
+            + "|" + String(estado || ""));
+    }
+
+    function clavePrevioNorm(clave) {
+        var partes = String(clave || "").split("|");
+        if (partes.length < 3) return clave;
+        var iso = partes[1].replace(/\.\d+Z?$/, "Z");
+        return partes[0] + "|" + iso.slice(0, 16) + "|" + partes[2];
+    }
+
+    function instanteDeBit(iso) {
+        var t = new Date(iso || "").getTime();
+        return isNaN(t) ? 0 : t;
+    }
+
+    /* Hora del evento: solo la hora si es de hoy, «Ayer 6:10 p. m.» si es del
+       día anterior y fecha corta para lo demás. Nunca se inventa la hora. */
+    function horaBitacora(iso) {
+        if (!instanteDeBit(iso)) return "";
+        var hoy = diaBogotaDe(new Date().toISOString());
+        var dia = diaBogotaDe(iso);
+        var hora = horaCorta(iso);
+        if (dia && dia === hoy) return hora;
+        var ayer = diaBogotaDe(new Date(Date.now() - 86400000).toISOString());
+        if (dia && dia === ayer) return "Ayer " + hora;
+        var fecha = "";
+        try {
+            fecha = new Date(iso).toLocaleDateString("es-CO", {
+                day: "numeric", month: "short", timeZone: "America/Bogota"
+            });
+        } catch (e) { fecha = dia; }
+        return (fecha ? fecha + " " : "") + hora;
+    }
+
+    /* Causa legible del evento según su estado: el `Down` usa `MOTIVO_DOWN`
+       y el `Standby` usa `MOTIVO_STANDBY`. Operativo no lleva motivo. Se
+       prefiere `CAUSA`/`MOTIVO` (columnas alternativas de la lista) cuando
+       las dos primeras vienen vacías, para no perder el dato real. */
+    function motivoBitacora(ev) {
+        var cod = ev.clase === "down"
+            ? (ev.motivoDown || ev.motivo || ev.causa)
+            : ev.clase === "standby"
+                ? (ev.motivoStandby || ev.motivo || ev.causa)
+                : "";
+        if (!cod) return "";
+        var api = window.SPApi;
+        return api && typeof api.etiquetaMotivo === "function"
+            ? api.etiquetaMotivo(cod) : String(cod);
+    }
+
+    /* Combina las tres fuentes y resuelve la transición de cada evento.
+       Orden de mezcla = prioridad de deduplicación: la cola offline manda
+       sobre la fila ya guardada, y la fila real manda sobre el reflejo
+       optimista. La clave es bomba + instante + estado, así que el mismo
+       evento nunca se cuenta dos veces. */
+    function mezclarEventosBitacora(guardados) {
+        var crudos = [];
+        var vistos = Object.create(null);
+
+        function agregar(e, enCola, pendiente) {
+            var cod = String(e.bomba || "").trim();
+            var est = String(e.estado || "").trim();
+            if (!cod || !est) return;
+            var cuando = String(e.cuando || e.fechaHora || "");
+            /* VENTANA DEL PANEL: el historial en vivo tampoco muestra el
+               consolidado de 24 h anterior a diciembre. Las filas de la cola
+               offline son de esta sesión y siempre entran. */
+            if (!enCola && !pendiente && !dentroPanel(cuando)) return;
+            var clave = cod + "|" + cuando + "|" + est;
+            if (vistos[clave]) return;
+            vistos[clave] = true;
+            var clase = claseMatriz(normalizarEstado(est));
+            var ev = {
+                clave: clave,
+                bomba: cod,
+                tajo: String(e.tajo || ""),
+                estado: est,
+                clase: clase,
+                cuando: cuando,
+                /* El feed es SIEMPRE de eventos de estado: los cierres de
+                   `BomRegistrosForm` ya no entran aquí. */
+                tipo: "estado",
+                turno: String(e.turno || ""),
+                horas: e.horas || null,
+                motivoDown: String(e.motivoDown || ""),
+                motivoStandby: String(e.motivoStandby || ""),
+                /* Columnas alternativas (`MOTIVO`, `CAUSA`) y la línea, por si
+                   la lista no usa exactamente `MOTIVO_DOWN/MOTIVO_STANDBY`. */
+                motivo: String(e.motivo || e.MOTIVO || ""),
+                causa: String(e.causa || e.CAUSA || ""),
+                linea: String(e.linea || e.LINEA || ""),
+                observaciones: String(e.observaciones || ""),
+                tecnico: String(e.tecnico || ""),
+                itemId: Number(e.itemId) || 0,
+                enCola: !!enCola,
+                pendiente: !!pendiente,
+                previo: String(e.previo || "")
+            };
+            ev.motivo = motivoBitacora(ev);
+            crudos.push(ev);
+        }
+
+        leerColaEstados().forEach(function (it) {
+            agregar({ bomba: it.bomba, tajo: it.tajo, estado: it.estado,
+                cuando: it.fechaHora || it.guardadoEn, motivoDown: it.motivoDown,
+                motivoStandby: it.motivoStandby, observaciones: it.observaciones,
+                tecnico: it.tecnico, linea: it.linea }, true, false);
+        });
+        bitPendientes.forEach(function (e) { agregar(e, false, true); });
+        (guardados || []).forEach(function (e) { agregar(e, false, false); });
+
+        crudos.sort(function (a, b) {
+            var ta = instanteDeBit(a.cuando);
+            var tb = instanteDeBit(b.cuando);
+            if (ta !== tb) return ta - tb;
+            return a.itemId - b.itemId;
+        });
+
+        /* Transición: el estado inmediatamente anterior de la MISMA bomba.
+           Prioridad de la fuente:
+             1. `previo` que trajo el evento o que se recordó al enviarlo
+                (fiable incluso si la bomba es nueva en la bitácora).
+             2. el estado del evento anterior de esa bomba en la ventana. */
+        var previos = leerPreviosLocales();
+        var ultimo = Object.create(null);
+        crudos.forEach(function (e) {
+            if (!e.previo) e.previo = previos[clavePrevio(e.bomba, e.cuando, e.estado)]
+                || ultimo[e.bomba] || "";
+            ultimo[e.bomba] = e.estado;
+        });
+        return crudos;
+    }
+
+    /* Lee la bitácora y repinta el feed. La caché de la capa REST hace que
+       llamarlo en cada tick de 10 s no cueste ninguna petición extra. */
+    function refrescarBitacora() {
+        var feed = $("[data-rd-bit-feed]");
+        if (!feed) return Promise.resolve();
+        /* Si ya hay una lectura en vuelo (tick + guardado propio + aviso de
+           otra tablet), el aviso se anota y se relanza al terminar: nunca se
+           pierde el último cambio por una carrera de lecturas. */
+        if (bitEnCurso) {
+            bitRepetir = true;
+            return bitEnCurso;
+        }
+
+        var api = window.SPApi;
+        var lectura = (api && typeof api.getEventosBitacora === "function")
+            ? api.getEventosBitacora("").catch(function () { return null; })
+            : Promise.resolve(null);
+
+        var terminar = function () {
+            bitEnCurso = null;
+            if (!bitRepetir) return;
+            bitRepetir = false;
+            /* 300 ms: da tiempo a SharePoint a indexar dos escrituras que
+               llegaron casi al mismo tiempo antes de volver a preguntar. */
+            window.setTimeout(function () { refrescarBitacora(); }, 300);
+        };
+
+        if (modoCorte()) {
+            bitEnCurso = lectura.then(function () {
+                bitEventos = (histCache.eventos || []).slice();
+                bitListo = true;
+                pintarFeedBitacora();
+                /* El aviso de cambio nuevo también debe dispararse con el
+                   filtro de fecha puesto: el `Id` recién llegado es igual de
+                   urgente se esté mirando el día que se esté mirando. */
+                evaluarAlertasBitacora();
+            }).catch(function () {
+                bitEventos = (histCache.eventos || []).slice();
+                pintarFeedBitacora();
+            }).then(terminar, terminar);
+            return bitEnCurso;
+        }
+
+        bitEnCurso = lectura.then(function (lista) {
+            /* HISTORIAL DE ESTADOS = SOLO `BomBitacoraEstados`.
+               Antes se fusionaban aquí los cierres de `BomRegistrosForm` para
+               que el feed contara «qué pasó» con las horas del turno. El
+               efecto secundario era malo: un cierre rutinario
+               `Operativo → Operativo` aparecía como evento, y un cambio real
+               hecho desde Horas operativas se veía DOS veces (la fila de la
+               bitácora y su «Cierre …»). El historial es ahora un libro de
+               cambios de estado, nada más. */
+            bitEventos = mezclarEventosBitacora(lista || []);
+            ultimoReportadoCache = null;   // el memo se apoya en bitEventos
+            bitListo = true;
+            pintarFeedBitacora();
+            /* Motor de alertas: se evalúa aquí porque este es el único punto
+               por el que pasan TODAS las lecturas. */
+            evaluarAlertasBitacora();
+        }).catch(function () {
+            bitEventos = mezclarEventosBitacora(null);
+            pintarFeedBitacora();
+        }).then(terminar, terminar);
+        return bitEnCurso;
+    }
+
+    /* Pinta el feed aplicando los filtros activos. Idempotente. */
+    function pintarFeedBitacora() {
+        var feed = $("[data-rd-bit-feed]");
+        if (!feed) return;
+
+        /* PRIMERA LECTURA EN CURSO: se conserva el esqueleto del HTML. Sin
+           esta guarda se pintaba «Sin cambios de estado registrados» en el
+           primer frame, cuando en realidad aún no se había consultado nada. */
+        if (!bitListo) return;
+
+        sincronizarChipsBit();
+
+        var visibles = bitEventos.filter(function (e) {
+            if (bitBomba && e.bomba !== bitBomba) return false;
+            if (bitFiltro && e.clase !== bitFiltro) return false;
+            /* Filtros de la barra del panel: se combinan con los del historial
+               (píldoras de estado y filtro por bomba). */
+            if (matrizFilTajo && normalizarClaveTajo(e.tajo)
+                !== normalizarClaveTajo(matrizFilTajo)) return false;
+            if (matrizFilBomba && String(e.bomba) !== String(matrizFilBomba)) return false;
+            if (matrizFilFecha && diaBogotaDe(e.cuando) !== matrizFilFecha) return false;
+            /* SIN FECHA ELEGIDA: el historial muestra SOLO los movimientos de
+               hoy. Antes listaba los últimos 7 días y el panel se leía como un
+               archivo; ahora el panel es el tablero del día en curso, y el
+               pasado se consulta eligiendo la fecha. La cola offline (aún sin
+               confirmar) siempre entra: es trabajo de esta sesión. */
+            if (!matrizFilFecha && !e.enCola && !e.pendiente) {
+                var hoyPanel = diaBogotaDe(new Date().toISOString());
+                if (hoyPanel && diaBogotaDe(e.cuando) !== hoyPanel) return false;
+            }
+            return true;
+        });
+
+        var cuenta = $("[data-rd-bit-cuenta]");
+        if (cuenta) cuenta.textContent = String(visibles.length);
+
+        if (!visibles.length) {
+            /* El mensaje distingue «no hay eventos» de «el filtro no deja ver
+               ninguno». Con fecha activa se dice explícitamente que ese día no
+               hubo cambios, salvo que el corte siga cargando: ahí no se afirma
+               nada, porque todavía no se sabe. */
+            var msg;
+            if (matrizFilFecha && histCache.cargando) {
+                msg = "Consultando los cambios del "
+                    + textoCorte(matrizFilFecha).replace("Corte al ", "") + "…";
+            } else if (matrizFilFecha && histCache.antesDeVentana) {
+                /* Fecha anterior al inicio de la captura en turnos de 12 h: no
+                   se afirma «sin cambios», porque el histórico de esa época se
+                   cargó a mano y no hay certeza de sus datos. */
+                msg = "El historial del panel comienza el " + fechaCorteTexto()
+                    + ", cuando se empezó a capturar en turnos de 12 h con hora real.";
+            } else if (matrizFilFecha) {
+                var d = matrizFilFecha.split("-");
+                msg = "Sin cambios de estado del " + (d.length === 3
+                    ? d[2] + "/" + d[1] + "/" + d[0] : matrizFilFecha) + ".";
+            } else if (bitEventos.length) {
+                msg = "Ningún cambio coincide con el filtro.";
+            } else {
+                msg = "Sin cambios de estado registrados hoy.";
+            }
+            feed.innerHTML = '<p class="rd-bit-vacia">' + escapar(msg) + "</p>";
+            return;
+        }
+
+        /* Se animan SOLO los eventos nuevos: en el primer pintado no hay
+           firmas previas y no debe parpadear todo el feed. Las firmas se
+           calculan sobre TODOS los eventos (no solo los visibles) para que
+           cambiar de filtro no re-anime lo que ya estaba. */
+        var previas = bitFirmas || Object.create(null);
+        var nuevas = Object.create(null);
+        bitEventos.forEach(function (e) { nuevas[e.clave] = true; });
+
+        /* Índice bomba → línea por tajo, construido UNA sola vez por pintado:
+           la matriz puede tener decenas de eventos y reconstruir el modelo de
+           cada tajo por evento sería costoso. */
+        var indiceLineas = indiceLineasPorBomba(visibles);
+
+        var html = visibles.slice().reverse().map(function (e) {
+            var animar = bitFirmas && !previas[e.clave];
+
+            /* Ubicación: tajo + línea. Se prefiere la `LINEA` real de la lista;
+               si no viene, se resuelve desde el modelo del tajo y si tampoco
+               se conoce se omite en lugar de inventarla. */
+            var linea = e.linea || lineaDeBomba(e.tajo, e.bomba, indiceLineas);
+            var ubi = [];
+            if (e.tajo) ubi.push(escapar(nombreTajo(e.tajo)));
+            if (linea) ubi.push(escapar(linea));
+
+            /* Transición explícita. El primer registro de una bomba se muestra
+               como «Estado: Down» (no hay origen que comparar). El historial
+               es exclusivamente de `BomBitacoraEstados`, así que toda tarjeta
+               es un cambio de estado declarado: no hay rama de «Cierre». */
+            var ahora = '<span class="rd-bit-pill" data-estado="' + e.clase + '">'
+                + escapar(etiquetaEstado(e.estado)) + "</span>";
+            var transicion = e.previo
+                ? '<span class="rd-bit-prev">' + escapar(etiquetaEstado(e.previo))
+                    + "</span>"
+                    + '<span class="rd-bit-arrow" aria-hidden="true">&rarr;</span>' + ahora
+                : '<span class="rd-bit-prev">Estado:</span> ' + ahora;
+
+            /* Causa: SOLO en Standby y Down. Un evento Operativo no tiene
+               causa que explicar (volver a servicio no es una falla), así que
+               la tarjeta se queda limpia y compacta, sin «Sin causa
+               registrada». En Standby/Down el bloque sí es obligatorio: si un
+               registro antiguo no trae motivo se dice explícitamente. */
+            var conCausa = e.clase === "down" || e.clase === "standby";
+            var etiquetaCausa = e.motivo
+                ? "Causa: " + e.motivo
+                : "Sin causa registrada";
+            var bloqueCausa = conCausa
+                ? '<span class="rd-bit-causa' + (e.motivo ? "" : " is-vacia") + '">'
+                    + escapar(etiquetaCausa) + "</span>"
+                : "";
+
+            return '<button type="button" class="rd-bit-ev'
+                + (animar ? " is-nuevo" : "") + '"'
+                + ' data-bit-bomba="' + escapar(e.bomba) + '"'
+                + ' data-bit-tajo="' + escapar(e.tajo) + '"'
+                + ' data-estado="' + e.clase + '"'
+                + ' data-tipo="' + (e.tipo || "estado") + '"'
+                + ' title="Ver esta bomba en la matriz">'
+                + '<span class="rd-bit-fila1">'
+                + '  <span class="rd-bit-eq">' + escapar(e.bomba)
+                + (ubi.length ? ' <span class="rd-bit-ubi">· ' + ubi.join(" · ") + "</span>" : "")
+                + "  </span>"
+                + '  <span class="rd-bit-hora">' + escapar(horaBitacora(e.cuando))
+                + (e.enCola ? '<span class="rd-bit-cola-badge">&#9203; En cola</span>' : "")
+                + "  </span>"
+                + "</span>"
+                + '<span class="rd-bit-fila2">' + transicion + "</span>"
+                + bloqueCausa
+                + (e.observaciones ? '<span class="rd-bit-obs">'
+                    + escapar(e.observaciones) + "</span>" : "")
+                + (e.tecnico ? '<span class="rd-bit-fila4">' + escapar(e.tecnico) + "</span>" : "")
+                + "</button>";
+        }).join("");
+
+        feed.innerHTML = html;
+        bitFirmas = nuevas;
+    }
+
+    /* Índice «tajo|código → línea» para los eventos visibles. Se construye una
+       vez por pintado, así una lista larga no reconstruye el modelo del tajo
+       una vez por evento. */
+    function indiceLineasPorBomba(eventos) {
+        var indice = Object.create(null);
+        var porTajo = Object.create(null);
+        (eventos || []).forEach(function (e) {
+            if (!e.tajo || !e.bomba) return;
+            if (porTajo[e.tajo]) return;
+            porTajo[e.tajo] = true;
+            try {
+                var modelo = construirModelo(e.tajo);
+                modelo.lineas.forEach(function (l) {
+                    l.equipos.forEach(function (x) {
+                        var k = e.tajo + "|" + x.codigo;
+                        if (!indice[k]) indice[k] = l.esquema || l.id || "";
+                    });
+                });
+            } catch (err) { /* un tajo sin modelo simplemente no aporta líneas */ }
+        });
+        return indice;
+    }
+
+    /* Línea de una bomba dentro de su tajo. `""` si no se conoce: nunca se
+       inventa una línea. */
+    function lineaDeBomba(tajo, codigo, indice) {
+        if (!tajo || !codigo || !indice) return "";
+        return indice[tajo + "|" + codigo] || "";
+    }
+
+    /* ============================================================
+       ALERTAS EN PRIMER PLANO (sonido + aviso visual)
+       ------------------------------------------------------------
+       Reglas anti-spam, en este orden:
+
+         1. La PRIMERA lectura solo memoriza el `Id` más alto: abrir la vista
+            nunca dispara sonido ni popup.
+         2. Cada `Id` avisa UNA sola vez (`Set` en memoria), aunque el ciclo
+            vuelva a leer la misma fila.
+         3. Un envío propio se registra como notificado antes del POST, así que
+            la propia tablet no se auto-interrumpe; el cambio hecho en OTRA
+            tablet sí avisa cuando llega por BroadcastChannel o por el ciclo.
+
+       El sonido se sintetiza con Web Audio API: cero archivos, cero CDN. El
+       `AudioContext` se crea/reanuda en el primer gesto del usuario para
+       cumplir la política de autoplay de Edge, Chrome y Safari iOS.
+       ============================================================ */
+
+    var CLAVE_SONIDO = "rd_matriz_sonido_v1";
+    var CLAVE_ALERTAS = "rd_matriz_alertas_v1";
+    var ALERTA_MS = 6000;              // autocierre del aviso visual
+    var audioCtx = null;
+    var audioDesbloqueado = false;
+    var sonidoActivo = true;           // hidratado desde localStorage
+    var alertasActivas = true;         // tarjeta flotante de cambios
+    var alertaTimer = 0;
+    var alertaActual = null;
+
+    /* Ids ya PROCESADOS en esta sesión. `null` en `ultimoIdNotificado`
+       significa «todavía no hubo lectura»: la primera solo memoriza. */
+    var ultimoIdNotificado = null;
+    var idsNotificados = Object.create(null);
+
+    /* CONJUNTO DE REFERENCIA (`Set`), no un umbral. Con `Id > ultimoId` dos
+       escrituras simultáneas de técnicos distintos se pisaban: si SharePoint
+       indexaba primero el 72 y después el 71, el 71 quedaba definitivamente
+       saltado y su cambio nunca aparecía ni alertaba. El `Set` recuerda los
+       `Id` vistos uno por uno, así que el orden de indexación deja de
+       importar. */
+    var idsVistosBitacora = (typeof Set !== "undefined") ? new Set() : null;
+
+    /* Ids que ESTA pestaña acaba de crear. Vive solo en memoria (nunca en
+       localStorage): sirve para que la tablet que reportó no se auto-avise,
+       pero cualquier otra pestaña —aunque comparta equipo— sí reciba el
+       aviso cuando el `Id` aparezca por BroadcastChannel o por el ciclo. */
+    var idsPropiosPestana = (typeof Set !== "undefined") ? new Set() : null;
+
+    var PESO_ESTADO = { down: 3, standby: 2, operativo: 1, otro: 0 };
+
+    function leerPreferencia(clave, porDefecto) {
+        try {
+            var v = window.localStorage.getItem(clave);
+            if (v === "0") return false;
+            if (v === "1") return true;
+        } catch (e) { /* sin almacenamiento se queda el valor por defecto */ }
+        return porDefecto;
+    }
+
+    function guardarPreferencia(clave, v) {
+        try { window.localStorage.setItem(clave, v ? "1" : "0"); } catch (e) { /* noop */ }
+    }
+
+    /* Contexto de audio compartido. Se crea la primera vez que hace falta y
+       se reanuda si el navegador lo suspendió (iOS/Edge lo hacen al cambiar
+       de pestaña o tras inactividad). Se guarda en `window._rdAudioCtx` para
+       que sea UNA sola instancia en toda la página: crear varios contextos
+       agota el límite del navegador y deja el audio mudo sin dar error. */
+    function contextoAudio() {
+        try {
+            var ctx = window._rdAudioCtx;
+            if (!ctx) {
+                var Ctor = window.AudioContext || window.webkitAudioContext;
+                if (!Ctor) return null;
+                ctx = new Ctor();
+                window._rdAudioCtx = ctx;
+                audioCtx = ctx;          // espejo local para las guardas
+            }
+            if (ctx.state === "suspended" && typeof ctx.resume === "function") {
+                ctx.resume();
+            }
+            return ctx;
+        } catch (e) { return null; }
+    }
+
+    /* Desbloqueo silencioso: un buffer de 1 muestra a volumen 0 dentro del
+       gesto del usuario deja el contexto en `running`. En tablets con Edge o
+       Chrome hace falta un gesto REAL (touch/click/tecla): por eso los tres
+       listeners de `enlazarAlertas` llaman aquí sin `once`. */
+    function desbloquearAudio() {
+        var ctx = contextoAudio();
+        if (!ctx) return;
+        /* Ya está corriendo: no hace falta volver a inyectar el buffer en
+           cada clic de la página. */
+        if (audioDesbloqueado && ctx.state === "running") return;
+        try {
+            if (typeof ctx.resume === "function" && ctx.state !== "running") {
+                ctx.resume();
+            }
+            var buf = ctx.createBuffer(1, 1, 22050);
+            var src = ctx.createBufferSource();
+            src.buffer = buf;
+            src.connect(ctx.destination);
+            if (typeof src.start === "function") src.start(0);
+            else if (typeof src.noteOn === "function") src.noteOn(0);
+            audioDesbloqueado = ctx.state === "running";
+        } catch (e) { /* el desbloqueo es best-effort */ }
+    }
+
+    /* Un tono limpio: envolvente corta para evitar el "click" del corte.
+       Se suman dos formas de onda (triángulo + seno) porque el seno puro al
+       volumen necesario para una tablet resulta chillón en frecuencias
+       altas, y el triángulo da cuerpo sin saturar. */
+    function emitirTono(ctx, frecuencia, inicio, duracion, volumen) {
+        var vol = volumen == null ? 0.45 : volumen;
+        var envolvente = function (tipo, peso) {
+            var osc = ctx.createOscillator();
+            var gan = ctx.createGain();
+            osc.type = tipo;
+            osc.frequency.setValueAtTime(frecuencia, inicio);
+            gan.gain.setValueAtTime(0.0001, inicio);
+            gan.gain.exponentialRampToValueAtTime(
+                Math.max(0.0002, vol * peso), inicio + 0.012);
+            gan.gain.exponentialRampToValueAtTime(0.0001, inicio + duracion);
+            osc.connect(gan);
+            gan.connect(ctx.destination);
+            osc.start(inicio);
+            osc.stop(inicio + duracion + 0.02);
+        };
+        envolvente("triangle", 0.75);
+        envolvente("sine", 0.35);
+    }
+
+    /* Down → 880 Hz cae a 659 Hz (~350 ms): alarma inconfundible.
+       Standby / Operativo → 587 Hz sube a 784 Hz (~240 ms): confirmación. */
+    function sonarAlerta(clase) {
+        if (!sonidoActivo) return;
+        var ctx = contextoAudio();
+        if (!ctx) return;
+        try {
+            var t = ctx.currentTime + 0.02;
+            if (clase === "down") {
+                emitirTono(ctx, 880, t, 0.17);
+                emitirTono(ctx, 659, t + 0.18, 0.17);
+            } else {
+                emitirTono(ctx, 587, t, 0.12);
+                emitirTono(ctx, 784, t + 0.12, 0.12);
+            }
+        } catch (e) { /* un fallo de audio nunca debe romper el refresco */ }
+    }
+
+    /* Refleja el estado de los dos interruptores de Ajustes. */
+    function pintarAjustes() {
+        var btnSon = document.getElementById("rd-ajuste-sonido");
+        if (btnSon) {
+            btnSon.setAttribute("aria-pressed", sonidoActivo ? "true" : "false");
+            var txtSon = document.querySelector("[data-rd-matriz-sonido-txt]");
+            if (txtSon) txtSon.textContent = sonidoActivo
+                ? "Sonido activado" : "Sonido silenciado";
+            var icoSon = document.querySelector("[data-rd-matriz-sonido-ico]");
+            if (icoSon) {
+                icoSon.innerHTML = sonidoActivo
+                    ? '<path d="M11 5L6.5 9H3v6h3.5L11 19V5z"/>'
+                        + '<path d="M15.5 8.5a5 5 0 010 7"/>'
+                        + '<path d="M18.5 6a8.5 8.5 0 010 12"/>'
+                    : '<path d="M11 5L6.5 9H3v6h3.5L11 19V5z"/>'
+                        + '<path d="M16 10l4 4M20 10l-4 4"/>';
+            }
+        }
+
+        var btnAle = document.getElementById("rd-ajuste-alertas");
+        if (btnAle) btnAle.setAttribute("aria-pressed", alertasActivas ? "true" : "false");
+        var txtAle = document.querySelector("[data-rd-ajuste-alertas-txt]");
+        if (txtAle) {
+            txtAle.textContent = alertasActivas
+                ? "Alertas visuales activadas" : "Alertas visuales desactivadas";
+        }
+        if (!alertasActivas) cerrarAlerta();
+    }
+
+    function alternarSonido() {
+        sonidoActivo = !sonidoActivo;
+        guardarPreferencia(CLAVE_SONIDO, sonidoActivo);
+        pintarAjustes();
+        /* TIMBRE DE PRUEBA: el clic en el interruptor es un gesto de usuario
+           legítimo, así que aquí se desbloquea el hardware y se suena el
+           timbre en el acto. Es la única forma de que el técnico compruebe
+           en la tablet que el volumen no está en cero antes de confiar en la
+           alerta de verdad. */
+        if (sonidoActivo) {
+            desbloquearAudio();
+            sonarAlerta("standby");
+        }
+    }
+
+    function alternarAlertas() {
+        alertasActivas = !alertasActivas;
+        guardarPreferencia(CLAVE_ALERTAS, alertasActivas);
+        pintarAjustes();
+    }
+
+    /* Hora de la última lectura correcta (formato 12 h de Colombia). */
+    function pintarActualizado() {
+        var el = $("[data-rd-matriz-actualizado]");
+        if (!el) return;
+        if (!gate.ultimoChequeo) { el.textContent = "Sin lectura"; return; }
+        var hora = "";
+        try {
+            hora = new Date(gate.ultimoChequeo).toLocaleTimeString("es-CO", {
+                hour: "numeric", minute: "2-digit", hour12: true,
+                timeZone: "America/Bogota"
+            });
+        } catch (e) { hora = horaCorta(new Date(gate.ultimoChequeo).toISOString()); }
+        el.textContent = "Actualizado " + hora;
+        var edad = Date.now() - gate.ultimoChequeo;
+        el.classList.toggle("is-viejo", edad > TICK_MS * 4);
+        el.classList.toggle("is-fresco", edad <= TICK_MS * 4);
+    }
+
+    /* Texto del aviso según el estado más crítico. */
+    function tituloAlerta(clase) {
+        if (clase === "down") return "¡Bomba en Down!";
+        if (clase === "standby") return "Cambio a Standby";
+        return "Bomba Operativa";
+    }
+
+    function icoAlerta(clase) {
+        if (clase === "down") return "!";
+        if (clase === "standby") return "!";
+        return "&#10003;";
+    }
+
+    /* Cierra el aviso y reinicia su barra de progreso. */
+    function cerrarAlerta() {
+        var capa = document.getElementById("rd-alerta");
+        if (alertaTimer) { clearTimeout(alertaTimer); alertaTimer = 0; }
+        alertaActual = null;
+        if (!capa) return;
+        capa.hidden = true;
+        var prog = $("[data-rd-alerta-progreso]");
+        if (prog) { prog.style.animation = "none"; prog.style.transform = "scaleX(1)"; }
+    }
+
+    /* Eventos nuevos no avisados, del más antiguo al más nuevo.
+       La deduplicación es EXCLUSIVAMENTE por `Id` de SharePoint: no existe
+       ninguna llave por `BOMBA` + fecha, así que varios cambios de la misma
+       bomba en el mismo día entran todos. `idsVistosBitacora` (el `Set`) es la
+       autoridad: si un `Id` ya se procesó, no vuelve a entrar, y si es nuevo
+       entra aunque su número sea MENOR que otro ya visto (dos técnicos
+       escribiendo a la vez pueden indexarse 72 → 71). */
+    function nuevosSinAvisar() {
+        var pendientes = [];
+        bitEventos.forEach(function (e) {
+            var id = Number(e.itemId) || 0;
+            if (!id) return;                          // reflejo local sin Id aún
+            var procesado = idsNotificados[id]
+                || (idsVistosBitacora && typeof idsVistosBitacora.has === "function"
+                    && idsVistosBitacora.has(id));
+            if (procesado) return;
+            /* Los creados en esta misma pestaña no se auto-avisan. */
+            if (idsPropiosPestana && typeof idsPropiosPestana.has === "function"
+                && idsPropiosPestana.has(id)) {
+                idsNotificados[id] = true;
+                if (idsVistosBitacora && typeof idsVistosBitacora.add === "function") {
+                    idsVistosBitacora.add(id);
+                }
+                return;
+            }
+            pendientes.push(e);
+        });
+        return pendientes;
+    }
+
+    /* Compara con la lectura anterior y decide si hay que avisar.
+       AGRUPACIÓN ANTI-RÁFAGA: un solo sonido y una sola tarjeta por lote,
+       aunque lleguen N eventos en el mismo refresco (dos técnicos a la misma
+       hora, o la sincronización masiva de la cola offline). */
+    function evaluarAlertasBitacora() {
+        var maxId = 0;
+        bitEventos.forEach(function (e) {
+            var id = Number(e.itemId) || 0;
+            if (id > maxId) maxId = id;
+        });
+
+        /* Primera lectura: solo se memoriza. Abrir la vista nunca alerta. */
+        if (ultimoIdNotificado === null) {
+            ultimoIdNotificado = maxId;
+            bitEventos.forEach(function (e) {
+                var id = Number(e.itemId) || 0;
+                if (!id) return;
+                idsNotificados[id] = true;
+                if (idsVistosBitacora && typeof idsVistosBitacora.add === "function") {
+                    idsVistosBitacora.add(id);
+                }
+            });
+            return;
+        }
+
+        var nuevos = nuevosSinAvisar();
+        if (!nuevos.length) {
+            if (maxId > ultimoIdNotificado) ultimoIdNotificado = maxId;
+            return;
+        }
+
+        /* El lote se marca como procesado de una vez: si el pintado siguiente
+           llega antes de que termine el aviso, no se repite el sonido. */
+        nuevos.forEach(function (e) {
+            var id = Number(e.itemId) || 0;
+            idsNotificados[id] = true;
+            if (idsVistosBitacora && typeof idsVistosBitacora.add === "function") {
+                idsVistosBitacora.add(id);
+            }
+        });
+        if (maxId > ultimoIdNotificado) ultimoIdNotificado = maxId;
+
+        nuevos.sort(function (a, b) {
+            var ta = instanteDeBit(a.cuando);
+            var tb = instanteDeBit(b.cuando);
+            if (ta !== tb) return ta - tb;
+            return (Number(a.itemId) || 0) - (Number(b.itemId) || 0);
+        });
+
+        /* El más crítico manda en el título, el color y el sonido. */
+        var critico = nuevos[nuevos.length - 1];
+        nuevos.forEach(function (e) {
+            if ((PESO_ESTADO[e.clase] || 0) >= (PESO_ESTADO[critico.clase] || 0)) critico = e;
+        });
+
+        /* BLINDAJE: el aviso es accesorio. Si formatear la causa de un
+           `Operativo` (sin motivo, sin técnico) lanzara una excepción, esa
+           excepción subía al `.catch` de `refrescarBitacora` y BORRABA el feed
+           —el síntoma exacto de «se bloquea al pasar a Operativo»—. Aquí se
+           contiene: el historial y la matriz ya están pintados. */
+        try {
+            /* UN SOLO sonido por refresco: nunca N pitidos superpuestos. */
+            sonarAlerta(critico.clase);
+            if (!alertasActivas) return;
+            if (nuevos.length === 1) {
+                mostrarAlertaEstado(critico, 1);
+            } else {
+                mostrarAlertaLote(nuevos, critico);
+            }
+        } catch (error) {
+            console.warn("[Registro diario] Aviso de cambio no mostrado: "
+                + ((error && error.message) || error));
+        }
+    }
+
+    /* Tarjeta consolidada de un lote de cambios. Una sola tarjeta con la
+       severidad más alta, el conteo total, el desglose por estado y la
+       referencia al último evento crítico. */
+    function mostrarAlertaLote(lista, critico) {
+        var capa = document.getElementById("rd-alerta");
+        var caja = $("[data-rd-alerta-caja]");
+        if (!capa || !caja || !lista || !lista.length) return;
+
+        var clase = (critico && critico.clase) || "otro";
+        alertaActual = critico;
+        caja.setAttribute("data-estado", clase);
+
+        var cuenta = { down: 0, standby: 0, operativo: 0 };
+        lista.forEach(function (e) {
+            var c = e.clase === "down" ? "down"
+                : (e.clase === "standby" ? "standby" : "operativo");
+            cuenta[c] += 1;
+        });
+
+        var tit = $("[data-rd-alerta-tit]");
+        if (tit) {
+            tit.textContent = lista.length + " cambios de estado";
+        }
+        var ico = $("[data-rd-alerta-ico]");
+        if (ico) ico.innerHTML = icoAlerta(clase);
+
+        var eq = $("[data-rd-alerta-eq]");
+        if (eq) {
+            var piezas = [];
+            if (cuenta.down) piezas.push(cuenta.down + " Down");
+            if (cuenta.standby) piezas.push(cuenta.standby + " Standby");
+            if (cuenta.operativo) piezas.push(cuenta.operativo + " Operativo");
+            eq.textContent = piezas.join(" · ");
+        }
+
+        var det = $("[data-rd-alerta-det]");
+        if (det) {
+            var partes = [];
+            if (critico) {
+                partes.push(escapar(critico.bomba)
+                    + (critico.estado ? " &rarr; " + escapar(etiquetaEstado(critico.estado)) : ""));
+            }
+            if ((clase === "down" || clase === "standby") && critico && critico.motivo) {
+                partes.push("<b>" + escapar("Causa: " + critico.motivo) + "</b>");
+            }
+            det.innerHTML = partes.join(" &middot; ");
+        }
+
+        var prog = $("[data-rd-alerta-progreso]");
+        if (prog) {
+            prog.style.animation = "none";
+            prog.style.transform = "scaleX(1)";
+            void prog.offsetWidth;
+            prog.style.animation = "";
+        }
+
+        capa.hidden = false;
+        if (alertaTimer) clearTimeout(alertaTimer);
+        alertaTimer = setTimeout(cerrarAlerta, ALERTA_MS);
+    }
+
+    /* Marca la alerta del lote como ya enfocada: al tocar la tarjeta se salta
+       a la bomba del evento más crítico. */
+
+    /* Salta a la celda afectada: cierra el aviso y resalta la bomba. */
+    function enfocarBombaDeAlerta(codigo) {
+        cerrarAlerta();
+        var celda = document.querySelector(
+            '[data-rd-matriz-celda="' + String(codigo || "").replace(/"/g, '\\"') + '"]');
+        if (!celda) return;
+        try {
+            if (celda.scrollIntoView) celda.scrollIntoView({ block: "nearest", inline: "nearest" });
+        } catch (e) { /* sin scroll suave no pasa nada */ }
+        resaltarCeldaMatriz(codigo);
+    }
+
+    /* Tarjeta flotante estilo SweetAlert. No bloquea: el contenedor tiene
+       `pointer-events: none` y solo la tarjeta los recupera. */
+    function mostrarAlertaEstado(ev, total) {
+        var capa = document.getElementById("rd-alerta");
+        var caja = $("[data-rd-alerta-caja]");
+        if (!capa || !caja || !ev) return;
+
+        var clase = ev.clase || "otro";
+        alertaActual = ev;
+
+        caja.setAttribute("data-estado", clase);
+        var tit = $("[data-rd-alerta-tit]");
+        if (tit) {
+            tit.textContent = tituloAlerta(clase)
+                + (total > 1 ? " · +" + (total - 1) + " cambio" + (total > 2 ? "s" : "") + " más" : "");
+        }
+        var ico = $("[data-rd-alerta-ico]");
+        if (ico) ico.innerHTML = icoAlerta(clase);
+
+        var eq = $("[data-rd-alerta-eq]");
+        if (eq) {
+            var ubi = [];
+            if (ev.tajo) ubi.push(nombreTajo(ev.tajo));
+            var linea = ev.linea || lineaDeBombaPop(ev.tajo, ev.bomba);
+            if (linea) ubi.push(linea);
+            eq.textContent = ev.bomba + (ubi.length ? " · " + ubi.join(" · ") : "");
+        }
+
+        var det = $("[data-rd-alerta-det]");
+        if (det) {
+            var partes = [];
+            partes.push(ev.previo
+                ? escapar(etiquetaEstado(ev.previo)) + " &rarr; " + escapar(etiquetaEstado(ev.estado))
+                : "Estado: " + escapar(etiquetaEstado(ev.estado)));
+            /* La causa solo tiene sentido cuando hay una falla que explicar.
+               `motivo` puede llegar `null`/`undefined` en un Operativo: se
+               comprueba con `!= null` para no llamar a `.split`/`escapar`
+               sobre un nulo y romper el aviso justo al volver a servicio. */
+            if ((clase === "down" || clase === "standby") && ev.motivo != null
+                && String(ev.motivo).trim() !== "") {
+                partes.push("<b>" + escapar("Causa: " + ev.motivo) + "</b>");
+            } else if (clase === "operativo") {
+                partes.push(escapar(ev.observaciones && String(ev.observaciones).trim()
+                    ? String(ev.observaciones).trim()
+                    : "Equipo operativo / disponible"));
+            }
+            if (ev.tecnico != null && String(ev.tecnico).trim() !== "") {
+                partes.push(escapar(String(ev.tecnico).split("(")[0].trim()));
+            }
+            det.innerHTML = partes.join(" &middot; ");
+        }
+
+        var prog = $("[data-rd-alerta-progreso]");
+        if (prog) {
+            prog.style.animation = "none";
+            prog.style.transform = "scaleX(1)";
+            /* Reflow explícito: sin él el navegador no reinicia la animación
+               al reutilizar el mismo nodo para un aviso consecutivo. */
+            void prog.offsetWidth;
+            prog.style.animation = "";
+        }
+
+        capa.hidden = false;
+        if (alertaTimer) clearTimeout(alertaTimer);
+        alertaTimer = setTimeout(cerrarAlerta, ALERTA_MS);
+    }
+
+    /* Línea de la bomba para el aviso, tolerante a que el tajo no exista. */
+    function lineaDeBombaPop(tajo, codigo) {
+        if (!tajo || !codigo) return "";
+        try {
+            var info = buscarBombaDeTajo(tajo, codigo);
+            return info && info.lineas && info.lineas.length ? info.lineas[0] : "";
+        } catch (e) { return ""; }
+    }
+
+    /* Marca un `Id` como propio para que no se auto-alerte. Se llama tras un
+       guardado correcto desde esta pestaña. */
+    function marcarIdPropio(id) {
+        var n = Number(id) || 0;
+        if (!n) return;
+        idsNotificados[n] = true;
+        /* Se recuerda que este `Id` lo creó ESTA pestaña: así el aviso
+           SweetAlert solo suena para cambios ajenos. El `Set` es de sesión
+           (nunca `localStorage`), porque en la tablet que reporta la
+           confirmación ya la da el propio formulario. */
+        if (idsPropiosPestana && typeof idsPropiosPestana.add === "function") {
+            idsPropiosPestana.add(n);
+        }
+        if (ultimoIdNotificado === null || n > ultimoIdNotificado) {
+            ultimoIdNotificado = n;
+        }
+    }
+
+    /* Enlaza el botón de sonido, el cierre del aviso y el desbloqueo de audio
+       en el primer gesto. */
+    function enlazarAlertas() {
+        var btnSon = document.getElementById("rd-ajuste-sonido");
+        if (btnSon && !btnSon.__rdSonido) {
+            btnSon.__rdSonido = true;
+            btnSon.addEventListener("click", function (ev) {
+                ev.preventDefault();
+                alternarSonido();
+            });
+        }
+
+        var btnAle = document.getElementById("rd-ajuste-alertas");
+        if (btnAle && !btnAle.__rdAlertas) {
+            btnAle.__rdAlertas = true;
+            btnAle.addEventListener("click", function (ev) {
+                ev.preventDefault();
+                alternarAlertas();
+            });
+        }
+
+        var cer = $("[data-rd-alerta-cerrar]");
+        if (cer && !cer.__rdAlerta) {
+            cer.__rdAlerta = true;
+            cer.addEventListener("click", function (ev) {
+                ev.stopPropagation();
+                cerrarAlerta();
+            });
+        }
+
+        var caja = $("[data-rd-alerta-caja]");
+        if (caja && !caja.__rdAlerta) {
+            caja.__rdAlerta = true;
+            caja.addEventListener("click", function (ev) {
+                if (ev.target.closest && ev.target.closest("[data-rd-alerta-cerrar]")) return;
+                var ev0 = alertaActual;
+                if (!ev0) { cerrarAlerta(); return; }
+                enfocarBombaDeAlerta(ev0.bomba);
+            });
+        }
+
+        /* Desbloqueo del hardware de audio. En tablets con Edge/Chrome el
+           contexto nace `suspended` y solo se activa con un gesto REAL:
+           `pointerdown` cubre ratón y lápiz, `touchstart` cubre el dedo en
+           Android/iPad y `keydown` cubre teclado. Se registran los tres y SIN
+           `once`, porque el navegador puede suspender el contexto otra vez al
+           cambiar de pestaña o al volver de segundo plano; volver a llamar a
+           `desbloquearAudio()` es barato e idempotente. */
+        if (!window.__rdAudioGesto) {
+            window.__rdAudioGesto = true;
+            var desbloquear = function () { desbloquearAudio(); };
+            var opcionesGesto = { capture: true, passive: true };
+            document.addEventListener("pointerdown", desbloquear, opcionesGesto);
+            document.addEventListener("touchstart", desbloquear, opcionesGesto);
+            document.addEventListener("keydown", desbloquear, opcionesGesto);
+        }
+    }
+
+    /* Refleja el filtro activo en los chips y muestra/oculta el chip de bomba. */
+    function sincronizarChipsBit() {
+        Array.prototype.forEach.call(
+            document.querySelectorAll("[data-rd-bit-filtro]"),
+            function (ch) {
+                var f = String(ch.getAttribute("data-rd-bit-filtro") || "");
+                ch.classList.toggle("is-activo", f === bitFiltro);
+            });
+        var chipBomba = $("[data-rd-bit-bomba]");
+        if (chipBomba) {
+            chipBomba.hidden = !bitBomba;
+            var txt = $("[data-rd-bit-bomba-txt]");
+            if (txt) txt.textContent = bitBomba ? "Bomba " + bitBomba : "";
+        }
+        /* El panel entero se marca cuando hay un filtro por bomba: así se
+           distingue «estoy viendo una sola bomba» de «no hay más eventos». */
+        var panel = $("[data-rd-bitacora]");
+        if (panel) panel.classList.toggle("is-filtrado", !!bitBomba);
+    }
+
+    /* Resalta la celda de una bomba en la matriz. El resaltado se mantiene
+       mientras esté abierta la tarjeta de detalle y se retira al cerrarla. */
+    function resaltarCeldaMatriz(codigo) {
+        var cod = String(codigo || "");
+        Array.prototype.forEach.call(
+            document.querySelectorAll("[data-rd-matriz-celda].is-flash"),
+            function (c) { c.classList.remove("is-flash"); });
+        if (!cod) return;
+        var celda = document.querySelector(
+            '[data-rd-matriz-celda="' + cod.replace(/"/g, '\\"') + '"]');
+        if (!celda) return;
+        celda.classList.add("is-flash");
+        try {
+            if (celda.scrollIntoView) celda.scrollIntoView({ block: "nearest", inline: "nearest" });
+        } catch (e) { /* navegadores antiguos: sin desplazamiento */ }
+        setTimeout(function () { celda.classList.remove("is-flash"); }, 4000);
+    }
+
+    function quitarResaltadoMatriz() {
+        Array.prototype.forEach.call(
+            document.querySelectorAll("[data-rd-matriz-celda].is-flash"),
+            function (c) { c.classList.remove("is-flash"); });
+    }
+
+    /* Últimos `n` cambios de una bomba, del más reciente al más antiguo. Se
+       lee del feed ya cargado para no disparar ninguna petición al abrir el
+       detalle de una celda. */
+    function historialBomba(codigo, n) {
+        var cod = String(codigo || "");
+        var limite = Number(n) || 5;
+        /* CON FECHA HISTÓRICA el popover muestra los eventos del DÍA OPERATIVO
+           (06:00 → 05:59 del día siguiente), no los últimos del feed en vivo:
+           si no, al abrir ayer se listaban cambios de hoy. */
+        var fuente = esFechaHistorica(fechaCorteActiva() || matrizFilFecha)
+            ? (histCache.eventos || [])
+            : bitEventos;
+        var propios = fuente.filter(function (e) { return e.bomba === cod; });
+        return propios.slice(-limite).reverse();
+    }
+
+    /* Enlaza la bitácora con la matriz: al tocar un evento se resalta su celda
+       y se abre su tarjeta de detalle; dentro de la tarjeta se puede filtrar
+       la bitácora por esa bomba. */
+    function enlazarBitacora() {
+        Array.prototype.forEach.call(
+            document.querySelectorAll("[data-rd-bit-filtro]"),
+            function (ch) {
+                if (ch.__rdBit) return;
+                ch.__rdBit = true;
+                ch.addEventListener("click", function () {
+                    var f = String(ch.getAttribute("data-rd-bit-filtro") || "");
+                    bitFiltro = (bitFiltro === f) ? "" : f;
+                    pintarFeedBitacora();
+                });
+            });
+
+        var chipBomba = $("[data-rd-bit-bomba]");
+        if (chipBomba && !chipBomba.__rdBit) {
+            chipBomba.__rdBit = true;
+            chipBomba.addEventListener("click", function () {
+                bitBomba = "";
+                pintarFeedBitacora();
+            });
+        }
+
+        var feed = $("[data-rd-bit-feed]");
+        if (feed && !feed.__rdBit) {
+            feed.__rdBit = true;
+            feed.addEventListener("click", function (ev) {
+                var boton = ev.target.closest
+                    ? ev.target.closest("[data-bit-bomba]") : null;
+                if (!boton) return;
+                var cod = boton.getAttribute("data-bit-bomba");
+                var tajo = boton.getAttribute("data-bit-tajo");
+                resaltarCeldaMatriz(cod);
+                var info = tajo ? buscarBombaDeTajo(tajo, cod) : null;
+                var linea = info && info.lineas && info.lineas.length
+                    ? info.lineas[0] : "";
+                abrirPopMatriz(cod, tajo, linea);
+            });
+        }
+    }
+
+    /* Punto ÚNICO de repintado tras un cambio de datos. Antes cada guardado
+       llamaba a `pintarDiagrama()` directamente, lo que en modo matriz
+       des-ocultaba el diagrama y dejaba la tarjeta con el color viejo.
+       Ahora se decide según `estado.modo`: la matriz repinta sus celdas y sus
+       KPIs; los modos de captura repintan el diagrama como siempre. */
+    function repintarVistaActiva() {
+        if (estado.modo === "matriz") {
+            pintarMatriz();
+            refrescarBitacora();
+            return;
+        }
+        pintarDiagrama();
+        pintarResumenVivo();
+    }
+
+    /* ---------- Modal rápido de ESTADO ---------- */
+    function abrirModalEstado(b) {
+        var modal = $("[data-rd-modal]");
+        if (!modal) return;
+
+        var reg = estado.registros[b.codigo] || null;
+        /* Estado VIGENTE por la regla única (`estado.estadosPorBomba` viene de
+           `getEstadoVigentePorBomba`): puede ganar la bitácora sobre el
+           formulario del turno. `b.estado` ya se construye desde ahí, así que
+           sirve de respaldo cuando la fila de presentación no existe. */
+        var vigentes = estado.estadosPorBomba || {};
+        var v = vigentes[b.codigo];
+        var vigente = v && v.estado ? v.estado : (reg ? reg.estadoActual : b.estado);
+        var nVigente = normalizarEstado(vigente);
+        var enCola = estadoEnCola(b.codigo);
+        /* Motivo legible y hora del veredicto ganador. */
+        var motivoVigente = "";
+        try {
+            var apiMot = window.SPApi;
+            var codMot = (v && (v.motivoDown || v.motivoStandby))
+                || (reg && (reg.codigoDown || reg.codigoStandby)) || "";
+            motivoVigente = codMot && apiMot && typeof apiMot.etiquetaMotivo === "function"
+                ? apiMot.etiquetaMotivo(codMot)
+                : (codMot ? String(codMot) : "");
+        } catch (e) { motivoVigente = ""; }
+        var horaVigente = horaCorta((v && v.cuando) || (reg && reg.fecha) || "");
+        var esVivo = !!(v && v.origen === "bitacora");
+
+        /* Se puede reportar si el perfil escribe; si no, el modal es de
+           consulta. En modo estado NO existe el bloqueo por «ya reportada»:
+           un Supervisor o Técnico puede reportar N cambios al día. */
+        var puedeReportar = permisos.cargado && !permisos.soloVista
+            && permisos.registrar && permisos.puedeEscribirLista !== false
+            && permisos.escrituraGlobal !== false && tajoPermitido(estado.tajo);
+
+        var codigos = catalogoCodigos();
+        var opciones = function (seleccion) {
+            return '<option value="">(sin motivo)</option>' + codigos.map(function (c) {
+                return '<option value="' + escapar(c.codigo) + '"'
+                    + (c.codigo === seleccion ? " selected" : "") + ">"
+                    + escapar(c.codigo + " · " + acortar(c.texto, 40)) + "</option>";
+            }).join("");
+        };
+
+        var claseVigente = nVigente === "operativo" ? "is-operativo"
+            : nVigente === "standby" ? "is-standby"
+                : nVigente === "down" ? "is-down" : "";
+
+        modal.innerHTML = ''
+            + '<div class="rd-modal-caja rd-modal-caja-estado" role="document">'
+            + '  <div class="rd-modal-head">'
+            + '    <div class="rd-modal-head-txt">'
+            + '      <h2 class="rd-modal-titulo">Bomba ' + escapar(b.codigo) + '</h2>'
+            + '      <p class="rd-modal-meta">' + escapar(nombreTajo(estado.tajo))
+            + " · " + escapar(b.lineas.join(" / "))
+            + (nivelTexto(b.nivel, "") ? " · " + escapar(nivelTexto(b.nivel, "")) : "")
+            + (horaVigente
+                ? " · " + (esVivo ? "En vivo " : "") + escapar(horaVigente)
+                : "")
+            + (motivoVigente ? " · " + escapar(motivoVigente) : "")
+            + "</p>"
+            + '    </div>'
+            + '    <span class="rd-modal-estado ' + claseVigente + '">'
+            + escapar(etiquetaEstado(vigente)) + "</span>"
+            + '    <button type="button" class="rd-modal-cerrar" data-rd-cerrar '
+            + '            aria-label="Cerrar"><i class="fas fa-times" aria-hidden="true"></i></button>'
+            + '  </div>'
+            + '  <div class="rd-modal-cuerpo rd-cuerpo-estado">'
+            + (enCola
+                ? '<div class="rd-estado-en-cola"><i class="fas fa-clock" aria-hidden="true"></i>'
+                    + " Hay un reporte de estado en cola para esta bomba: se enviará"
+                    + " automáticamente al recuperar la conexión.</div>"
+                : "")
+            + '    <div class="rd-estado-botones" role="group" aria-label="Estado de la bomba">'
+            + '      <button type="button" class="rd-eb is-operativo" data-rd-estado-opcion="Operativo">'
+            + '        <i class="fas fa-power-off" aria-hidden="true"></i><span>Operativo</span></button>'
+            + '      <button type="button" class="rd-eb is-standby" data-rd-estado-opcion="Standby">'
+            + '        <i class="fas fa-pause-circle" aria-hidden="true"></i><span>Standby</span></button>'
+            + '      <button type="button" class="rd-eb is-down" data-rd-estado-opcion="Down">'
+            + '        <i class="fas fa-exclamation-triangle" aria-hidden="true"></i><span>Down</span></button>'
+            + '    </div>'
+            + '    <label class="rd-campo-estado" data-rd-motivo-caja hidden>'
+            + '      <span class="rd-etq" data-rd-motivo-etq>Motivo</span>'            + '      <select class="rd-select" data-rd-motivo>' + opciones("") + "</select>"
+            + '    </label>'
+            + '    <label class="rd-campo-estado">'
+            + '      <span class="rd-etq">Comentario (opcional)</span>'
+            + '      <textarea class="rd-obs rd-obs-estado" data-rd-comentario rows="2"'
+            + '                placeholder="Detalle breve del cambio de estado"></textarea>'
+            + '    </label>'
+            + (puedeReportar ? ""
+                : '<div class="rd-aviso-consulta"><i class="fas fa-lock" aria-hidden="true"></i>'
+                    + " Tu perfil no puede reportar estados: el modal es de consulta.</div>")
+            + '  </div>'
+            + '  <div class="rd-modal-pie">'
+            + '    <button type="button" class="rd-btn rd-btn-secundario" data-rd-cerrar>Cancelar</button>'
+            + (puedeReportar
+                ? '<button type="button" class="rd-btn rd-btn-primario" data-rd-enviar-estado>'
+                    + '<i class="fas fa-paper-plane" aria-hidden="true"></i> Enviar estado</button>'
+                : "")
+            + '  </div>'
+            + "</div>";
+
+        modal.hidden = false;
+        modal.removeAttribute("aria-hidden");
+        document.body.classList.add("rd-modal-abierto");
+
+        var sel = { estado: nVigente === "down" ? "Down"
+            : nVigente === "standby" ? "Standby"
+                : nVigente === "operativo" ? "Operativo" : "" };
+
+        function pintarSeleccion() {
+            Array.prototype.forEach.call(
+                modal.querySelectorAll("[data-rd-estado-opcion]"),
+                function (el) {
+                    var v = el.getAttribute("data-rd-estado-opcion");
+                    el.classList.toggle("is-activo", v === sel.estado);
+                    el.setAttribute("aria-pressed", v === sel.estado ? "true" : "false");
+                });
+            var caja = modal.querySelector("[data-rd-motivo-caja]");
+            var etq = modal.querySelector("[data-rd-motivo-etq]");
+            if (caja) caja.hidden = sel.estado === "Operativo" || !sel.estado;
+            if (etq) etq.textContent = sel.estado === "Down"
+                ? "Motivo Down · obligatorio" : "Motivo de Standby · obligatorio";
+            /* Al cambiar de estado se limpia el error: el aviso pertenece al
+               intento anterior, no al estado recién elegido. */
+            limpiarMotivoObligatorio(modal);
+        }
+        pintarSeleccion();
+
+        modal.addEventListener("click", function (ev) {
+            var op = ev.target.closest("[data-rd-estado-opcion]");
+            if (op) {
+                sel.estado = op.getAttribute("data-rd-estado-opcion");
+                pintarSeleccion();
+                return;
+            }
+            if (ev.target.closest("[data-rd-cerrar]")) { cerrarModalEstado(); return; }
+            if (ev.target.closest("[data-rd-enviar-estado]")) {
+                enviarEstadoDesdeModal(modal, b, sel);
+            }
+        });
+        /* Tocar el velo (fuera de la caja) cierra, como en el modal largo. */
+        modal.addEventListener("mousedown", function (ev) {
+            if (ev.target === modal) cerrarModalEstado();
+        });
+        modal.__rdCerrarEstado = cerrarModalEstado;
+
+        setTimeout(function () {
+            var foco = modal.querySelector("[data-rd-estado-opcion]");
+            if (foco) foco.focus();
+        }, 40);
+    }
+
+    function cerrarModalEstado() {
+        var modal = $("[data-rd-modal]");
+        if (!modal) return;
+        modal.hidden = true;
+        modal.setAttribute("aria-hidden", "true");
+        modal.innerHTML = "";
+        modal.__rdCerrarEstado = null;
+        document.body.classList.remove("rd-modal-abierto");
+    }
+
+    /* Confirmación + escritura (o encolado) de un evento de estado. */
+    /* ---------- Motivo obligatorio (Standby / Down) ----------
+       Marca visualmente el selector y su etiqueta cuando falta el motivo. Es
+       solo presentación: la decisión de bloquear el envío vive en
+       `enviarEstadoDesdeModal`, que es el único camino al POST. */
+    function marcarMotivoObligatorio(modal, estadoElegido) {
+        var caja = modal.querySelector("[data-rd-motivo-caja]");
+        var etq = modal.querySelector("[data-rd-motivo-etq]");
+        var sel = modal.querySelector("[data-rd-motivo]");
+        if (caja) caja.classList.add("is-error");
+        if (etq) {
+            etq.textContent = (estadoElegido === "Down" ? "Motivo Down" : "Motivo de Standby")
+                + " · obligatorio";
+            etq.classList.add("is-error");
+        }
+        if (sel) {
+            sel.setAttribute("aria-invalid", "true");
+            sel.classList.add("is-error");
+        }
+    }
+
+    function limpiarMotivoObligatorio(modal) {
+        var caja = modal.querySelector("[data-rd-motivo-caja]");
+        var etq = modal.querySelector("[data-rd-motivo-etq]");
+        var sel = modal.querySelector("[data-rd-motivo]");
+        if (caja) caja.classList.remove("is-error");
+        if (etq) etq.classList.remove("is-error");
+        if (sel) {
+            sel.removeAttribute("aria-invalid");
+            sel.classList.remove("is-error");
+        }
+    }
+
+    function enviarEstadoDesdeModal(modal, b, sel) {
+        var elegido = String(sel.estado || "").trim();
+        if (!elegido) {
+            mostrarToast("Selecciona el estado de la bomba antes de enviar.", "aviso");
+            return Promise.resolve();
+        }
+        var motivoSel = modal.querySelector("[data-rd-motivo]");
+        var comentarioEl = modal.querySelector("[data-rd-comentario]");
+        var motivo = elegido === "Operativo" ? "" : String((motivoSel && motivoSel.value) || "");
+        var comentario = String((comentarioEl && comentarioEl.value) || "").trim();
+
+        /* MOTIVO OBLIGATORIO en Standby y Down. Un cambio a Standby o Down sin
+           causa no se puede analizar después (ni en el historial ni en los
+           indicadores), así que el envío se detiene aquí. El foco se lleva al
+           propio selector para que corregirlo sea un solo toque. */
+        if (elegido !== "Operativo" && !motivo) {
+            marcarMotivoObligatorio(modal, elegido);
+            mostrarToast("Indica el motivo de " + (elegido === "Down" ? "Down" : "Standby")
+                + ": es obligatorio para reportar ese estado.", "error");
+            if (motivoSel && typeof motivoSel.focus === "function") motivoSel.focus();
+            return Promise.resolve();
+        }
+        limpiarMotivoObligatorio(modal);
+
+        var descripcionMotivo = elegido === "Operativo" ? ""
+            : elegido === "Down" ? descripcionCodigo(motivo)
+                : descripcionCodigo(motivo);
+
+        /* confirmar.js cuando está disponible; si no, confirmación nativa.
+           Se pide SIEMPRE, tanto para escribir en línea como para encolar. */
+        var detalle = "Bomba " + b.codigo + " · " + nombreTajo(estado.tajo)
+            + " · " + b.lineas.join(" / ")
+            + "\nNuevo estado: " + elegido
+            + (motivo ? "\nMotivo: " + motivo + (descripcionMotivo ? " · " + descripcionMotivo : "") : "")
+            + (comentario ? "\nComentario: " + comentario : "");
+
+        var promesaConfirmar;
+        if (window.Confirmar && typeof window.Confirmar.pedir === "function") {
+            promesaConfirmar = window.Confirmar.pedir({
+                titulo: "¿Estás seguro de reportar este estado?",
+                texto: detalle.replace(/\n/g, "<br>"),
+                aceptar: "Sí, enviar estado",
+                cancelar: "Cancelar"
+            });
+        } else if (window.Swal) {
+            promesaConfirmar = window.Swal.fire({
+                title: "¿Estás seguro de reportar este estado?",
+                text: detalle,
+                icon: "question",
+                showCancelButton: true,
+                confirmButtonText: "Sí, enviar estado",
+                cancelButtonText: "Cancelar",
+                confirmButtonColor: "#00AFAA"
+            }).then(function (r) { return !!(r && r.isConfirmed); });
+        } else {
+            promesaConfirmar = Promise.resolve(window.confirm(
+                "¿Estás seguro de reportar este estado?\n\n" + detalle));
+        }
+
+        return promesaConfirmar.then(function (ok) {
+            if (!ok) return false;   // canceló: se queda en el modal, sin perder nada
+
+            var evento = {
+                bomba: b.codigo,
+                tajo: estado.tajo,
+                estacion: b.codigo,
+                estado: elegido,
+                /* Estado VIGENTE antes del envío. Viaja con el evento para que
+                   la bitácora pueda pintar «Operativo → Down» sin depender de
+                   que exista un evento previo en los 7 días. */
+                previo: (function () {
+                    var v = (estado.estadosPorBomba || {})[b.codigo];
+                    return (v && v.estado) || b.estado || "";
+                })(),
+                motivoStandby: elegido === "Standby" ? motivo : "",
+                motivoDown: elegido === "Down" ? motivo : "",
+                observaciones: comentario,
+                tecnico: estado.tecnico || "",
+                turnoRef: turnoActual().turno,
+                fechaHora: new Date().toISOString()
+            };
+
+            cerrarModalEstado();
+            return guardarEventoEstado(evento);
+        });
+    }
+
+    /* Escribe el evento. Con red va directo a SharePoint; sin red (o si la
+       sesión está caída) se encola y se envía al reconectar. NUNCA descarta. */
+    function guardarEventoEstado(evento) {
+        var api = window.SPApi;
+        var sinRed = navigator.onLine === false || permisos.sinRed
+            || cola.sesionExpirada || !api || typeof api.guardarEstadoBitacora !== "function";
+
+        if (sinRed) return encolarEventoEstado(evento);
+
+        /* Reflejo inmediato en memoria: el color y la HORA cambian ya, sin
+           esperar la relectura. Si el POST falla, se revierte al encolar. */
+        aplicarEstadoEnModelo(evento.bomba, evento.estado, evento.fechaHora,
+            "bitacora", evento.motivoDown || evento.motivoStandby || "");
+        var previsual = {            id: "local-" + Date.now(),
+            itemId: 0,
+            idEnvio: "BT-LOCAL",
+            estacionCodigo: evento.bomba,
+            estacionId: evento.bomba,
+            fecha: evento.fechaHora,
+            cedula: evento.tecnico,
+            tajo: tajoParaLista(evento.tajo),
+            turno: evento.turnoRef,
+            legado: false,
+            estadoActual: evento.estado,
+            codigoStandby: evento.motivoStandby,
+            codigoDown: evento.motivoDown,
+            descripcionStandby: descripcionCodigo(evento.motivoStandby),
+            descripcionDown: descripcionCodigo(evento.motivoDown),
+            comentario: evento.observaciones,
+            observaciones: evento.observaciones,
+            fuente: "Bitácora de estados"
+        };
+        if (!estado.reportesEstado) estado.reportesEstado = {};
+        estado.reportesEstado[evento.bomba] = previsual;
+        /* El veredicto en memoria que lee la tarjeta también se actualiza:
+           así la HORA que se pinta es la real del evento y no la fecha
+           operativa del turno. */
+        if (!estado.estadosPorBomba) estado.estadosPorBomba = {};
+        estado.estadosPorBomba[evento.bomba] = {
+            estado: evento.estado,
+            origen: "bitacora",
+            cuando: evento.fechaHora,
+            turno: evento.turnoRef,
+            itemId: 0,
+            motivoStandby: evento.motivoStandby,
+            motivoDown: evento.motivoDown,
+            observaciones: evento.observaciones
+        };
+        bitPendientes.unshift({
+            bomba: evento.bomba,
+            tajo: evento.tajo,
+            estado: evento.estado,
+            cuando: evento.fechaHora,
+            previo: evento.previo || "",
+            motivoDown: evento.motivoDown,
+            motivoStandby: evento.motivoStandby,
+            observaciones: evento.observaciones,
+            tecnico: evento.tecnico
+        });
+        /* Se recuerda la transición ANTES de releer: al confirmar el POST la
+           caché se invalida y el evento vuelve de SharePoint sin `previo`. */
+        guardarPrevioLocal(
+            clavePrevio(evento.bomba, evento.fechaHora, evento.estado),
+            evento.previo);
+        repintarVistaActiva();
+        /* El envío propio se recuerda como notificado ANTES del POST: al
+           confirmar SharePoint su Id real, `marcarIdPropio` lo consolida y la
+           lectura siguiente no lo considera ajeno. */
+        if (bitPendientes[0]) bitPendientes[0].propio = true;
+        mostrarGuardando("Reportando estado · bomba " + evento.bomba + "…");
+
+        return api.guardarEstadoBitacora(evento).then(function (res) {
+            if (res && res.ID) previsual.itemId = res.ID;
+            /* El Id propio se marca como avisado: esta tablet no debe
+               interrumpir a quien acaba de reportar. El cambio hecho en otra
+               tablet sí alertará cuando llegue por canal o por el ciclo. */
+            if (res && res.ID) marcarIdPropio(res.ID);
+            estado.reportesEstado[evento.bomba] = previsual;
+            if (estado.estadosPorBomba && estado.estadosPorBomba[evento.bomba]) {
+                estado.estadosPorBomba[evento.bomba].itemId = (res && res.ID) || 0;
+            }
+            /* El evento real ya viaja a la caché de la bitácora. Al soltar el
+               pendiente y releer, el feed muestra la fila de SharePoint (con
+               su ID) sin duplicar. */
+            bitPendientes = bitPendientes.filter(function (p) {
+                return p.bomba !== evento.bomba || p.cuando !== evento.fechaHora;
+            });
+            /* El aviso a las demás pestañas se emite AQUÍ, con el POST ya
+               confirmado y el Id real en la mano: avisar antes hacía que la
+               otra tablet releyera con la escritura a medio indexar y se
+               quedara con el dato viejo. */
+            avisarOtrasPestanas();
+            if (estado.modo === "matriz") refrescarBitacora();
+            repintarVistaActiva();
+            ocultarGuardando();
+            mostrarToast("Estado reportado · " + evento.bomba + " · "
+                + evento.estado, "ok");
+            return res;
+        }).catch(function (error) {
+            /* El POST no confirmó: se revierte el reflejo optimista y el
+               evento pasa a la cola local. Nada se pierde. */
+            ocultarGuardando();
+            delete estado.reportesEstado[evento.bomba];
+            delete estado.estadosPorBomba[evento.bomba];
+            repintarVistaActiva();
+            mostrarToast("No se pudo enviar el estado. Se guardó en cola.", "aviso");
+            encolarEventoEstado(evento);
+            return null;
+        });
+    }
+
+    function encolarEventoEstado(evento) {
+        var items = leerColaEstados();
+        /* DEDUPLICACIÓN. El puente desde Horas operativas trae `claveEvento`
+           (bomba + día operativo + turno): si el técnico edita dos veces sin
+           señal, la segunda edición REEMPLAZA a la primera en vez de encolar
+           un evento repetido. Un reporte manual de estado sigue usando su
+           propia clave por instante, porque cada toque sí es un evento. */
+        var clave = evento.claveEvento
+            || ("BT|" + evento.bomba + "|" + evento.fechaHora);
+        var previo = null;
+        items.forEach(function (it) { if (it.clave === clave) previo = it; });
+        var conservar = (previo && previo.guardadoEn) || new Date().toISOString();
+
+        items = items.filter(function (it) { return it.clave !== clave; });
+        items.push(Object.assign({}, evento, {
+            clave: clave,
+            guardadoEn: conservar,
+            actualizadoEn: new Date().toISOString(),
+            sync: "esperando"
+        }));
+        escribirColaEstados(items);
+        guardarPrevioLocal(
+            clavePrevio(evento.bomba, evento.fechaHora, evento.estado),
+            evento.previo);
+        /* El pendiente ya es una fila de la cola: `leerColaEstados()` lo
+           devuelve y el feed lo pinta con el badge «⏳ En cola». */
+        bitPendientes = bitPendientes.filter(function (p) {
+            return p.bomba !== evento.bomba || p.cuando !== evento.fechaHora;
+        });
+        if (estado.modo === "matriz") refrescarBitacora();
+        mostrarToast("Estado en cola: se enviará al recuperar la conexión.", "aviso");
+        return Promise.resolve(null);
+    }
+
+    /* Envía la cola de estados en orden cronológico. Respeta permisos y
+       revalidación: si el perfil perdió la escritura, los ítems quedan. */
+    function sincronizarColaEstados() {
+        var api = window.SPApi;
+        if (!api || typeof api.guardarEstadoBitacora !== "function") return Promise.resolve(0);
+        if (navigator.onLine === false) return Promise.resolve(0);
+        if (permisos.disponible === false || permisos.sinVerificar) return Promise.resolve(0);
+        if (!puedeEscribirAhora()) return Promise.resolve(0);
+
+        var items = leerColaEstados();
+        if (!items.length) return Promise.resolve(0);
+
+        items.sort(function (a, b) {
+            return String(a.fechaHora || "").localeCompare(String(b.fechaHora || ""));
+        });
+
+        var enviados = 0;
+        var cadena = Promise.resolve();
+        items.forEach(function (it) {
+            cadena = cadena.then(function () {
+                var actual = leerColaEstados().filter(function (x) { return x.clave === it.clave; });
+                if (!actual.length) return null;
+                return api.guardarEstadoBitacora({
+                    bomba: it.bomba, tajo: it.tajo, estacion: it.estacion,
+                    estado: it.estado, motivoStandby: it.motivoStandby,
+                    motivoDown: it.motivoDown, observaciones: it.observaciones,
+                    tecnico: it.tecnico, turnoRef: it.turnoRef, fechaHora: it.fechaHora
+                }).then(function () {
+                    enviados++;
+                    escribirColaEstados(leerColaEstados().filter(function (x) {
+                        return x.clave !== it.clave;
+                    }));
+                }).catch(function () { return null; });
+            });
+        });
+        return cadena.then(function () {
+            if (enviados) {
+                mostrarToast(enviados + (enviados === 1
+                    ? " estado sincronizado." : " estados sincronizados."), "ok");
+            }
+            return enviados;
+        });
+    }
+
+    function abrirModal(codigo) {
+        var b = null;
+        for (var i = 0; i < estado.bombas.length; i++) {
+            if (estado.bombas[i].codigo === codigo) { b = estado.bombas[i]; break; }
+        }
+        if (!b) return;
+
+        /* En modo «estado» el modal es otro: compacto, sin horas, sin turno
+           y sin panel 3D. Se delega antes de construir el formulario largo. */
+        if (estado.modo === "estado") { abrirModalEstado(b); return; }
+
+        estado.bombaAbierta = b;
+        estado.sucio = false;
+
+        var reg = estado.registros[codigo] || null;
+        var modal = $("[data-rd-modal]");
+        if (!modal) return;
+
+        var codigos = catalogoCodigos();
+        var opciones = function (seleccion) {
+            return '<option value="">(sin motivo)</option>' + codigos.map(function (c) {
+                return '<option value="' + escapar(c.codigo) + '"'
+                    + (c.codigo === seleccion ? " selected" : "") + ">"
+                    + escapar(c.codigo + " · " + acortar(c.texto, 42)) + "</option>";
+            }).join("");
+        };
+
+        var hOp = reg ? num(reg.horasOperacion) : "";
+        var hSb = reg ? num(reg.horasStandby) : "";
+        var hDn = reg ? num(reg.horasDown) : "";
+        var cSb = reg ? String(reg.codigoStandby || "") : "";
+        var cDn = reg ? String(reg.codigoDown || "") : "";
+        var obs = reg ? String(reg.observaciones || "") : "";
+
+        /* El chip del visor 3D dice el estado VIGENTE (el mismo que pinta la
+           tarjeta), no el del cierre de horas: si la bitácora reportó `Down`
+           a las 16:13 y el cierre de las 08:00 decía `Operativo`, el visor
+           mostraba `Operativo` mientras la tarjeta de fondo ya estaba en
+           `Down`. Dos estados distintos en la misma pantalla. */
+        var veredicto = (estado.estadosPorBomba || {})[codigo];
+        var estadoVigor = (veredicto && veredicto.estado)
+            ? veredicto.estado : (reg ? reg.estadoActual : b.estado);
+        var nEstado = normalizarEstado(estadoVigor);
+        var claseEstado = nEstado === "operativo" ? "is-operativo"
+            : nEstado === "standby" ? "is-standby"
+                : nEstado === "down" ? "is-down" : "";
+        var textoEstado = etiquetaEstado(estadoVigor);
+
+        var nivel = nivelTexto(b.nivel, "");
+        var lineaTxt = b.lineas.join(" / ");
+        var esCompartida = b.lineas.length > 1;
+
+        /* ------------------------------------------------------------
+           ¿Este modal se abre en SOLO LECTURA?
+           Tres motivos independientes, de más fuerte a más débil:
+
+           1. El perfil no puede escribir nada (solo vista global o por tajo).
+           2. La bomba ya tiene registro confirmado del día y el perfil no
+              puede corregir existentes (Técnico). Regla pedida por el
+              cliente: «solo un Supervisor o Administrador puede corregirlo».
+           3. La bomba está en cola local: manda el borrador del técnico, no
+              el servidor, pero si no puede escribir tampoco lo edita.
+
+           El aviso cambia según el motivo: no es lo mismo «no tienes
+           permiso» que «este registro ya fue reportado».
+           ------------------------------------------------------------ */
+        var enColaEsta = estaEnCola(codigo);
+        var tieneRegistro = !!reg && !enColaEsta;
+        /* Un registro LEGADO (sin TURNO) es el consolidado de 24 h de una
+           regla anterior. NO se edita desde un turno de 12 h: se muestra como
+           consulta histórica. Así el formulario nunca mezcla las dos reglas y
+           las horas digitadas siempre suman 12. */
+        var esLegado = tieneRegistro && !normalizarTurno(reg.turno);
+        var sinEscrituraGlobal = !puedeEscribirAhora();
+        /* CANDADO ANTI-EVASIÓN OFFLINE (v14.67)
+           ----------------------------------------------------------
+           Si la bomba ya tiene registro CONFIRMADO del servidor en la caché
+           local (`✓ Reportada`), el rol sin `PuedeEditarExistentes` no puede
+           editarla aunque apague el Wi-Fi. Antes el bloqueo dependía de una
+           lectura en vivo y, sin red, el modal se abría editable: bastaba
+           cortar la conexión para saltarse la restricción. */
+        var bloqueadaPorRol = tieneRegistro && !permisos.editarExistentes;
+        var soloLectura = sinEscrituraGlobal || bloqueadaPorRol || esLegado;
+
+        var avisoLectura = "";
+        if (sinEscrituraGlobal) {
+            avisoLectura = permisos.detalle
+                || "Tu perfil no permite modificar registros en esta vista.";
+        } else if (esLegado) {
+            avisoLectura = "Registro histórico de 24 h, anterior a los turnos. "
+                + "Se muestra solo como referencia y no se modifica desde aquí.";
+        } else if (bloqueadaPorRol) {
+            avisoLectura = "Este registro del turno " + (normalizarTurno(estado.turno) || "")
+                + " ya fue reportado. Solo un Supervisor o Administrador puede corregirlo.";
+        }
+
+        /* Franja «Último estado reportado».
+           REGLA (v14.74): la franja muestra SIEMPRE el veredicto VIGENTE de
+           `getEstadoVigentePorBomba()`, no el cierre del turno. Antes, si
+           existía un registro de horas, la franja se quedaba con el estado de
+           ese cierre aunque hubiera un evento de bitácora POSTERIOR; el
+           usuario veía «predomina el de estado nada más» y era correcto.
+           Si el vigente viene de la bitácora, se dice «reportado en vivo
+           17:32» con su motivo legible; si viene del cierre, «cierre de turno». */
+        var vigenteEquipo = null;
+        (estado.bombas || []).forEach(function (x) {
+            if (x.codigo === codigo) vigenteEquipo = x;
+        });
+        var origenVigente = (vigenteEquipo && vigenteEquipo.estadoOrigen) || "";
+        var estadoVigenteTxt = vigenteEquipo && vigenteEquipo.estado
+            ? vigenteEquipo.estado
+            : (reg ? reg.estadoActual : b.estado);
+        var previoEstado = etiquetaEstado(estadoVigenteTxt);
+        var previoTiene = normalizarEstado(previoEstado) !== "sin estado";
+        var origenPrevio = origenVigente === "bitacora" ? "bitacora"
+            : origenVigente === "formulario" ? "formulario"
+                : (reg ? "formulario" : "lista");
+        var textoOrigenPrevio = "";
+        if (previoTiene && origenPrevio === "bitacora") {
+            var horaVivo = horaCorta(vigenteEquipo && vigenteEquipo.estadoFecha);
+            textoOrigenPrevio = "reportado en vivo" + (horaVivo ? " " + horaVivo : "");
+        } else if (previoTiene && origenPrevio === "formulario") {
+            textoOrigenPrevio = "cierre de turno";
+        }
+        /* Motivo legible del evento vigente, si lo hay. */
+        var motivoPrevio = String(
+            (vigenteEquipo && vigenteEquipo.estadoMotivoTexto) || "");
+
+        /* Botones de estado TOGGLE. No usan <input type=radio> para poder
+           desmarcarse al pulsar de nuevo el que ya estaba activo. El valor
+           que se envía a SharePoint sigue siendo exactamente el mismo:
+           Operativo / Standby / Down.
+
+           PRESELECCIÓN (v14.74): si la bomba aún no tiene cierre de horas del
+           turno (`○ Pendiente`), se marca el ESTADO VIGENTE de referencia —el
+           que salió de `BomBitacoraEstados` o del último reporte—. Así el
+           técnico no repite el estado que alguien ya reportó en vivo hace
+           media hora ni deja el bloque en blanco. */
+        /* BUG CORREGIDO: antes, con registro del turno, se prefería SIEMPRE
+           `reg.estadoActual` aunque el veredicto vigente viniera de la
+           bitácora. Una bomba en `Down` en vivo (bitácora 16:13) reaparecía
+           como `Operativo` (su cierre de horas de la mañana) al abrir el
+           formulario de tiempos. `getEstadoVigentePorBomba()` ya decidió por
+           instante real cuál manda: se usa ESE valor. */
+        var estadoBase = estadoVigenteTxt;
+        var nBase = normalizarEstado(estadoBase);
+        var estadosHtml = ESTADOS.map(function (e) {
+            var clave = normalizarEstado(e).replace(/\s+/g, "");
+            var marcado = nBase === normalizarEstado(e);
+            return '<button type="button" class="rd-estado-op is-' + clave
+                + (marcado ? " is-marcado" : "") + '"'
+                + ' data-rd-estado="' + escapar(e) + '"'
+                + (soloLectura ? " disabled" : "")
+                + ' aria-pressed="' + (marcado ? "true" : "false") + '">'
+                + "<span>" + escapar(e) + "</span></button>";
+        }).join("");
+        var haySeleccion = ESTADOS.some(function (e) {
+            return nBase === normalizarEstado(e);
+        });
+
+        /* Si no hay registro del turno, los motivos se sugieren desde el
+           evento vigente: el motivo del `Down`/`Standby` ya reportado. */
+        var esReferencia = !reg;
+        var sugSb = esReferencia && nBase === "standby"
+            ? String((vigenteEquipo && vigenteEquipo.estadoMotivo) || "") : cSb;
+        var sugDn = esReferencia && nBase === "down"
+            ? String((vigenteEquipo && vigenteEquipo.estadoMotivo) || "") : cDn;
+
+        /* Atributos de solo lectura para los campos. `disabled` en los
+           <select> y `readonly` en los de texto: así no se pueden cambiar ni
+           con teclado ni con autocompletar, y el navegador no los envía. */
+        var roInput = soloLectura ? ' readonly aria-readonly="true"' : "";
+        var roSelect = soloLectura ? ' disabled aria-disabled="true"' : "";
+
+        modal.innerHTML = ''
+            + '<div class="rd-modal-caja' + (soloLectura ? " is-solo-lectura" : "") + '" role="document">'
+
+            + '  <div class="rd-modal-head">'
+            + '    <div class="rd-modal-head-txt">'
+            + '      <h2 class="rd-modal-titulo" id="rd-modal-titulo">Bomba '
+            + escapar(b.codigo) + "</h2>"
+            + '      <p class="rd-modal-meta">' + escapar(nombreTajo(estado.tajo))
+            + " · Línea " + escapar(lineaTxt) + " · Nivel " + escapar(nivel || "”")
+            + " · " + escapar(fechaLarga(estado.fecha))
+            + (normalizarTurno(estado.turno)
+                ? " · <b>" + escapar(normalizarTurno(estado.turno)) + "</b>"
+                : "")
+            + "</p>"
+            + "    </div>"
+            + '    <button type="button" class="rd-modal-cerrar" data-rd-cerrar '
+            + 'aria-label="Cerrar"><i class="fas fa-times" aria-hidden="true"></i></button>'
+            + "  </div>"
+
+            + (esCompartida ? '<p class="rd-aviso-compartida">'
+                + "Equipo compartido entre " + escapar(b.lineas.join(" y "))
+                + ": este registro único cubre ambos recorridos y no se duplica.</p>" : "")
+
+            + '  <div class="rd-modal-cuerpo">'
+
+            /* --- Visor 3D --- */
+            + '    <div class="rd-visor">'
+            + '      <span class="rd-visor-estado ' + claseEstado + '">'
+            + '<i></i>' + escapar(textoEstado)
+            + (veredicto && veredicto.origen === "bitacora"
+                ? " · reportado en vivo"
+                : (reg ? " · registro del día" : " · referencia vigente")) + "</span>"
+            + '      <div class="rd-visor-canvas" data-rd-visor></div>'
+            + '      <div class="rd-visor-ficha">'
+            + '        <b data-rd-visor-titulo>Bomba centrífuga</b>'
+            + '        <span data-rd-visor-desc></span>'
+            + "      </div>"
+            + '      <div class="rd-visor-nav">'
+            + '        <button type="button" class="rd-visor-pill" data-rd-enfoque="bomba">Bomba</button>'
+            + '        <button type="button" class="rd-visor-pill" data-rd-enfoque="motor">Motor</button>'
+            + '        <button type="button" class="rd-visor-pill" data-rd-enfoque="valvulas">Tren de válvulas</button>'
+            + '        <button type="button" class="rd-visor-pill" data-rd-enfoque="completa">Vista completa</button>'
+            + '        <button type="button" class="rd-visor-pill" data-rd-reensamblar>Reensamblar</button>'
+            + "      </div>"
+            + "    </div>"
+
+            /* --- Formulario --- */
+            + '    <div class="rd-form-col">'
+            + '      <form class="rd-form" data-rd-form novalidate>'
+            + (soloLectura
+                ? '<div class="rd-aviso-lectura"><i class="fas fa-lock" aria-hidden="true"></i>'
+                    + "<span>" + escapar(avisoLectura) + "</span></div>"
+                : "")
+            + (reg && !soloLectura ? '<div class="rd-aviso-existente"><i class="fas fa-pen-to-square" '
+                + 'aria-hidden="true"></i><span>Ya existe un registro para esta bomba en este turno'
+                + (reg.turno ? " (" + escapar(reg.turno) + ")" : " (registro de 24 h)")
+                + (reg.cedula ? " de " + escapar(reg.cedula) : "")
+                + ". Estás corrigiendo el registro existente.</span></div>" : "")
+
+            /* ============ BLOQUE 1: TIEMPOS ============ */
+            /* Orden del formulario (de arriba abajo, 3 columnas):
+                 1. barra de avance del turno (12 h)
+                 2. Horas operación | Horas standby | Horas Down
+                 3. Turno | Motivo de standby | Motivo Down
+                 4. Observaciones (2 columnas) | Total de horas
+               Los <select> y el textarea miden lo mismo de alto para que la
+               fila quede nivelada por el borde inferior. */
+
+            + '        <div class="rd-campo-ancho"><div class="rd-horas-barra">'
+            + '          <span class="rd-horas-txt" data-rd-total-num>0 / ' + HORAS_TURNO + " h</span>"
+            + '          <span class="rd-horas-track">'
+            + '            <span class="rd-h-op" data-rd-bar-op style="width:0%"></span>'
+            + '            <span class="rd-h-sb" data-rd-bar-sb style="width:0%"></span>'
+            + '            <span class="rd-h-dn" data-rd-bar-dn style="width:0%"></span>'
+            + "          </span>"
+            + "        </div></div>"
+
+            + '        <div><label class="rd-etq" for="rd-hop">Horas operación'
+            + ' <span class="rd-obligatorio">*</span></label>'
+            + '          <input id="rd-hop" name="horasOperacion" type="number" inputmode="decimal"'
+            + ' min="0" max="' + HORAS_TURNO + '" step="0.5" placeholder="0 a ' + HORAS_TURNO
+            + '" value="' + escapar(hOp) + '"' + roInput + '>'
+            + '          <span class="rd-msg-error" data-err="horasOperacion"></span></div>'
+
+            + '        <div><label class="rd-etq" for="rd-hsb">Horas standby'
+            + ' <span class="rd-obligatorio">*</span></label>'
+            + '          <input id="rd-hsb" name="horasStandby" type="number" inputmode="decimal"'
+            + ' min="0" max="' + HORAS_TURNO + '" step="0.5" placeholder="0 a ' + HORAS_TURNO
+            + '" value="' + escapar(hSb) + '"' + roInput + '>'
+            + '          <span class="rd-msg-error" data-err="horasStandby"></span></div>'
+
+            + '        <div><label class="rd-etq" for="rd-hdn">Horas Down'
+            + ' <span class="rd-obligatorio">*</span></label>'
+            + '          <input id="rd-hdn" name="horasDown" type="number" inputmode="decimal"'
+            + ' min="0" max="' + HORAS_TURNO + '" step="0.5" placeholder="0 a ' + HORAS_TURNO
+            + '" value="' + escapar(hDn) + '"' + roInput + '>'
+            + '          <span class="rd-msg-error" data-err="horasDown"></span></div>'
+
+            /* Fila 3 (diseño aprobado): Turno | Motivo standby | Motivo Down.
+               El Turno va PRIMERO: es el dato de contexto del registro y se
+               precarga solo con el cálculo UTC-5. Se muestra como lista
+               (deshabilitada) para que se lea igual que los demás campos,
+               pero no se pueda cambiar desde aquí. */
+            + '        <div><label class="rd-etq" for="rd-turno">Turno</label>'
+            + '          <select id="rd-turno" name="turno" class="rd-turno-input"'
+            + ' data-rd-turno-modal disabled aria-disabled="true">'
+            + TURNOS.map(function (t) {
+                return '<option value="' + escapar(t) + '"'
+                    + (normalizarTurno(estado.turno) === t ? " selected" : "")
+                    + ">" + escapar(t) + "</option>";
+            }).join("")
+            + "          </select>"
+            + '          <span class="rd-msg-error" data-err="turno"></span></div>'
+
+            + '        <div data-rd-motivo-cell="sb"><label class="rd-etq" for="rd-csb">Cod. Standby</label>'
+            + '          <select id="rd-csb" name="codigoStandby"' + roSelect + '>' + opciones(sugSb) + "</select>"
+            + '          <span class="rd-msg-error" data-err="codigoStandby"></span></div>'
+
+            + '        <div data-rd-motivo-cell="dn"><label class="rd-etq" for="rd-cdn">Cod. Down</label>'
+            + '          <select id="rd-cdn" name="codigoDown"' + roSelect + '>' + opciones(sugDn) + "</select>"
+            + '          <span class="rd-msg-error" data-err="codigoDown"></span></div>'
+
+            /* Fila 4: Observaciones ocupa DOS columnas y la caja de totales
+               cierra a la derecha. rows="1" + resize:none para que mida
+               exactamente lo mismo que los <select> y la fila quede nivelada.
+               El rótulo del total es un <label> vacío real (no un span) para
+               heredar el mismo margen inferior que los demás y no dejar el
+               desnivel que se veía antes. */
+            + '        <div class="rd-obs-campo"><label class="rd-etq" for="rd-obs">Observaciones</label>'
+            + '          <textarea id="rd-obs" name="observaciones" rows="1" maxlength="255"'
+            + ' class="rd-obs" placeholder="Opcional"' + roInput + '>' + escapar(obs) + "</textarea>"
+            + '          <span class="rd-msg-error" data-err="observaciones"></span></div>'
+
+            + '        <div class="rd-total-campo"><label class="rd-etq" aria-hidden="true">&nbsp;</label>'
+            + '          <div class="rd-total-horas" data-rd-total>'
+            + '            <span>Total</span>'
+            + '            <b data-rd-total-val>0</b>'
+            + '            <span class="rd-total-hint" data-rd-total-hint>Faltan ' + HORAS_TURNO
+            + " h</span>"
+            + "          </div></div>"
+
+            /* ============ BLOQUE 2: ESTADO FINAL ============ */
+
+            + '        <div class="rd-campo-ancho">'
+            + '          <div class="rd-estado-ctx" data-rd-estado-ctx>'
+            + '            <span class="rd-estado-ctx-prev">'
+            + '<i class="' + (previoTiene
+                ? "is-" + normalizarEstado(previoEstado).replace(/\s+/g, "")
+                : "is-sin") + '" aria-hidden="true"></i>'
+            + (previoTiene
+                ? "Último estado reportado: <b>" + escapar(previoEstado) + "</b>"
+                    + (textoOrigenPrevio
+                        ? ' <span class="rd-estado-ctx-origen">· '
+                            + escapar(textoOrigenPrevio) + "</span>" : "")
+                    + (motivoPrevio
+                        ? ' <span class="rd-estado-ctx-motivo">· '
+                            + escapar(motivoPrevio) + "</span>" : "")
+                : "Sin estado previo registrado")
+            + "            </span>"
+            + '            <span class="rd-estado-ctx-msg" data-rd-estado-msg>'
+            + "Selecciona el estado actual de la bomba</span>"
+            + "          </div>"
+            + "        </div>"
+
+            + '        <div class="rd-campo-ancho">'
+            + '          <label class="rd-etq">Estado final de la bomba <span class="rd-obligatorio">*</span></label>'
+            + '          <div class="rd-estados-grupo' + (haySeleccion ? " is-activo" : "")
+            + '" data-rd-estados>' + estadosHtml + "</div>"
+            + '          <span class="rd-msg-error" data-err="estado"></span>'
+            + "        </div>"
+
+            + "      </form>"
+            + '      <div class="rd-modal-pie">'
+            + (soloLectura
+                ? '<button type="button" class="rd-btn rd-btn-primario" data-rd-cancelar>Cerrar</button>'
+                : '<button type="button" class="rd-btn rd-btn-secundario" data-rd-cancelar>Cancelar</button>'
+                    + '<button type="button" class="rd-btn rd-btn-primario" data-rd-guardar>'
+                    + '<i class="fas fa-floppy-disk" aria-hidden="true"></i> Guardar registro</button>')
+            + "      </div>"
+            + "    </div>"
+            + "  </div>"
+            + "</div>";
+
+        modal.hidden = false;
+        document.body.style.overflow = "hidden";
+
+        /* Estado previo al registro actual: se conserva en el nodo para que
+           el aviso de transición no dependa de volver a leer el modelo. */
+        modal.__rdEstadoPrevio = previoTiene ? previoEstado : "";
+        /* Meta de horas del formulario: SIEMPRE 12 h. Un registro legado de
+           24 h se abre en solo lectura como consulta histórica, así que el
+           formulario nunca llega a pedir 24 h ni a mostrar «0 / 24 h». */
+        modal.__rdMetaHoras = HORAS_TURNO;
+
+        enlazarModal(modal);
+        recalcTotal(modal);
+
+        /* El visor se monta tras insertar el DOM: necesita medidas reales. */
+        var cont = $("[data-rd-visor]", modal);
+        window.setTimeout(function () {
+            if (!cont || !document.body.contains(cont)) return;
+            montarVisor3D(cont, b);
+            window.setTimeout(function () {
+                redimensionar3D(cont);
+                dispararEnsamblaje();
+            }, 30);
+        }, 20);
+
+        if (!window.__rdResize3D) {
+            window.__rdResize3D = function () {
+                redimensionar3D($("[data-rd-visor]"));
+            };
+            window.addEventListener("resize", window.__rdResize3D);
+        }
+
+        /* Foco de accesibilidad SIN abrir el teclado virtual.
+           Antes se hacía `.focus()` en el primer input, lo que en tablet
+           desplegaba el teclado y tapaba el visor 3D y los botones de estado.
+           Ahora se enfoca la caja del modal (tabindex="-1", sin outline) y se
+           descarta cualquier input que el navegador hubiera enfocado solo. */
+        var caja = $(".rd-modal-caja", modal);
+        if (caja) {
+            caja.setAttribute("tabindex", "-1");
+            caja.style.outline = "none";
+            try { caja.focus({ preventScroll: true }); } catch (e) { caja.focus(); }
+        }
+        var act = document.activeElement;
+        if (act && act !== caja && /^(INPUT|TEXTAREA|SELECT)$/.test(act.tagName || "")) {
+            act.blur();
+        }
+
+        actualizarCtxEstado(modal);
+
+        /* Instantánea del formulario tal como se abrió. Todo cambio posterior
+           se compara contra ella para el aviso de "cambios sin confirmar".
+           En solo lectura no hay borrador posible: no se toma instantánea. */
+        modal.__rdSoloLectura = soloLectura;
+        modal.__rdInstantanea = soloLectura ? null : instantaneaFormulario(modal);
+        estado.sucio = false;
+
+        /* Verificación EN VIVO de esa bomba: si otra tablet la registró o
+           cambió hace un momento, la tarjeta y el modal pueden estar
+           mostrando el dato viejo. Se pide a SharePoint el registro de HOY de
+           esa bomba (GET directo, sin caché, una sola fila) y, si difiere, se
+           actualizan el contexto de estado y la tarjeta de fondo —solo si el
+           técnico todavía no ha tocado nada. */
+        refrescarBombaDesdeSharePoint(codigo, modal);
+    }
+
+    function refrescarBombaDesdeSharePoint(codigo, modal) {
+        var api = window.SPApi;
+        if (!api || typeof api.getRegistroDiaBomba !== "function") return;
+        if (navigator.onLine === false) return;
+        if (estaEnCola(codigo)) return;   // manda el borrador local
+
+        var mi = estado.peticion;
+        api.getRegistroDiaBomba(codigo, estado.fecha, estado.tajo, estado.turno).then(function (fila) {
+            if (!fila || !fila.existe) return;
+            if (mi !== estado.peticion) return;              // cambió el tajo
+            if (!modal || modal.hidden) return;              // ya se cerró
+            if (hayCambiosSinGuardar(modal)) return;         // el técnico empezó
+
+            var estadoNuevo = normalizarEstado(fila.estado);
+            var estadoPrevio = normalizarEstado(modal.__rdEstadoPrevio);
+            var yaReportada = !!estado.registros[codigo];
+            var mismoDato = estadoNuevo === estadoPrevio && yaReportada
+                && !!estado.registros[codigo]
+                && Number(estado.registros[codigo].itemId || 0) === Number(fila.itemId || 0);
+            if (mismoDato) return;
+
+            /* La franja «último estado reportado» solo se sincroniza si la
+               fila del cierre es MÁS RECIENTE que el veredicto vigente. Si
+               gana la bitácora (un `Down` de las 16:13 frente al cierre de
+               las 08:00), pisarla aquí mostraría el estado equivocado y
+               además haría que el envío registrara un `previo` falso. */
+            var vigenteAhora = (estado.estadosPorBomba || {})[codigo];
+            var instanteVigente = vigenteAhora && vigenteAhora.cuando
+                ? new Date(vigenteAhora.cuando).getTime() : 0;
+            var instanteFila = fila.fecha ? new Date(fila.fecha).getTime() : 0;
+            var filaManda = !vigenteAhora || instanteFila >= instanteVigente;
+            if (estadoNuevo && filaManda) {
+                modal.__rdEstadoPrevio = estadoNuevo;
+                var etq = $("[data-rd-estado-previo-txt]", modal);
+                if (etq) etq.textContent = etiquetaEstado(estadoNuevo);
+            }
+            /* Horas y motivos solo se pintan si el técnico no escribió nada:
+               nunca se pisa lo que está digitando. */
+            pintarFilaEnModal(modal, fila);
+            actualizarCtxEstado(modal);
+            modal.__rdInstantanea = instantaneaFormulario(modal);
+
+            /* Y la tarjeta del diagrama, en silencio. */
+            aplicarFilaEnModelo(codigo, fila);
+            mostrarEstado("ok", "");
+            pintarDiagrama();
+            pintarAvance();
+            mostrarToast("Estado actualizado desde SharePoint.", "info");
+        }).catch(function () { /* la verificación en vivo nunca bloquea */ });
+    }
+
+    /* Refleja en el formulario la fila fresca de SharePoint. Solo se pinta
+       si el técnico NO ha escrito nada (la comprobación la hace quien llama).
+       El estado NO se marca aquí a propósito: marcarlo por él sería decidir
+       un registro que aún no ha confirmado. */
+    function pintarFilaEnModal(modal, fila) {
+        if (!modal || !fila || !fila.existe) return;
+        var set = function (nombre, valor) {
+            var el = modal.querySelector('[name="' + nombre + '"]');
+            if (!el) return;
+            el.value = valor == null ? "" : String(valor);
+        };
+        set("horasOperacion", fila.horasOperacion);
+        set("horasStandby", fila.horasStandby);
+        set("horasDown", fila.horasDown);
+        set("codigoStandby", fila.codigoStandby);
+        set("codigoDown", fila.codigoDown);
+        set("observaciones", fila.observaciones);
+        recalcTotal(modal);
+    }
+
+    /* Refleja en el modelo la fila fresca de UNA bomba. No toca la cola ni
+       las demás bombas. */
+    function aplicarFilaEnModelo(codigo, fila) {
+        if (!fila || !fila.existe) {
+            delete estado.registros[codigo];
+            return;
+        }
+        var previo = estado.registros[codigo] || {};
+        estado.registros[codigo] = Object.assign({}, previo, {
+            itemId: fila.itemId,
+            estado: fila.estado,
+            fecha: fila.fecha,
+            tajo: fila.tajo,
+            turno: fila.turno || "",
+            legado: !!fila.legado,
+            horasOperacion: fila.horasOperacion,
+            horasStandby: fila.horasStandby,
+            codigoStandby: fila.codigoStandby,
+            horasDown: fila.horasDown,
+            codigoDown: fila.codigoDown,
+            observaciones: fila.observaciones
+        });
+        /* El ESTADO del modelo NO se pisa aquí. `fila.estado` es el cierre de
+           horas del turno (p. ej. 08:00), pero puede existir un evento de
+           bitácora MÁS RECIENTE (16:13) que es el vigente real. Antes se
+           llamaba a `aplicarEstadoEnModelo()` sin comparar y, al abrir y
+           cerrar el modal de una bomba, la tarjeta pasaba de `Down` a
+           `Operativo` aunque nada se hubiera enviado: bastaba con que la
+           verificación en vivo leyera la fila del cierre.
+           Solo se acepta la fila del formulario cuando NO hay veredicto o
+           cuando el suyo es más antiguo. */
+        var vigenteAhora = (estado.estadosPorBomba || {})[codigo];
+        var instanteVigente = vigenteAhora && vigenteAhora.cuando
+            ? new Date(vigenteAhora.cuando).getTime() : 0;
+        var instanteFila = fila.fecha ? new Date(fila.fecha).getTime() : 0;
+        var e = normalizarEstado(fila.estado);
+        if (e && (!vigenteAhora || instanteFila >= instanteVigente)) {
+            aplicarEstadoEnModelo(codigo, e, fila.fecha,
+                vigenteAhora && vigenteAhora.origen === "bitacora" ? "bitacora" : "formulario");
+        }
+    }
+
+    /* Sincroniza la barra de contexto (último estado vs. seleccionado) y el
+       aviso de transición. Se llama al abrir y en cada clic de estado. */
+    function actualizarCtxEstado(modal) {
+        var ctx = $("[data-rd-estado-ctx]", modal);
+        if (!ctx) return;
+        var msg = $("[data-rd-estado-msg]", modal);
+        var grupo = $("[data-rd-estados]", modal);
+        if (!msg || !grupo) return;
+
+        var previo = modal.__rdEstadoPrevio || "";
+        var marcado = grupo.querySelector(".rd-estado-op.is-marcado");
+        var elegido = marcado ? marcado.getAttribute("data-rd-estado") : "";
+
+        grupo.classList.toggle("is-activo", !!elegido);
+
+        msg.classList.remove("is-cambio", "is-igual", "is-nuevo");
+        if (!elegido) {
+            msg.textContent = "Selecciona el estado actual de la bomba.";
+        } else if (!previo) {
+            msg.classList.add("is-nuevo");
+            msg.textContent = "Estado a registrar: " + elegido + ".";
+        } else if (normalizarEstado(previo) === normalizarEstado(elegido)) {
+            msg.classList.add("is-igual");
+            msg.textContent = "La bomba mantiene el mismo estado (" + elegido + ").";
+        } else {
+            msg.classList.add("is-cambio");
+            msg.textContent = "La bomba pasará de " + previo + " a " + elegido + ".";
+        }
+    }
+
+    /* Instantánea del formulario al abrir. Se compara contra ella para saber
+       si hay cambios reales sin guardar. */
+    function instantaneaFormulario(modal) {
+        var leer = function (sel) {
+            var el = modal.querySelector(sel);
+            return el ? String(el.value == null ? "" : el.value).trim() : "";
+        };
+        var marcado = modal.querySelector(".rd-estado-op.is-marcado");
+        return {
+            estado: marcado ? (marcado.getAttribute("data-rd-estado") || "") : "",
+            horasOperacion: leer('[name="horasOperacion"]'),
+            horasStandby: leer('[name="horasStandby"]'),
+            horasDown: leer('[name="horasDown"]'),
+            codigoStandby: leer('[name="codigoStandby"]'),
+            codigoDown: leer('[name="codigoDown"]'),
+            observaciones: leer('[name="observaciones"]')
+        };
+    }
+
+    function hayCambiosSinGuardar(modal) {
+        /* En solo lectura no hay nada que perder: no se intercepta el cierre. */
+        if (modal && modal.__rdSoloLectura) return false;
+        var base = modal.__rdInstantanea;
+        if (!base) return false;
+        var ahora = instantaneaFormulario(modal);
+        var claves = Object.keys(base);
+        for (var i = 0; i < claves.length; i++) {
+            var k = claves[i];
+            if (String(base[k] || "") !== String(ahora[k] || "")) return true;
+        }
+        return false;
+    }
+
+    /* Cierre con confirmación cuando hay borrador sin guardar.
+       `forzar = true` salta la pregunta (lo usa el guardado exitoso). */
+    function cerrarModal(forzar) {
+        var modal = $("[data-rd-modal]");
+        if (!modal) return;
+
+        if (!forzar && hayCambiosSinGuardar(modal)) {
+            pedirConfirmacionSalida(modal);
+            return;
+        }
+        descartarBorradorYcerrar();
+    }
+
+    function descartarBorradorYcerrar() {
+        var modal = $("[data-rd-modal]");
+        if (!modal) return;
+        destruir3D();
+        modal.hidden = true;
+        modal.innerHTML = "";
+        document.body.style.overflow = "";
+        modal.__rdInstantanea = null;
+        /* El borrador muere aquí: `estado.registros` y `estado.estadosPorBomba`
+           nunca se tocaron, así que la tarjeta del diagrama sigue intacta. */
+        estado.bombaAbierta = null;
+        estado.sucio = false;
+    }
+
+    /* Modal encima del modal: título, mensaje con el código de bomba y dos
+       salidas claras. Nada destructivo por defecto. */
+    function pedirConfirmacionSalida(modal) {
+        if (modal.querySelector(".rd-confirma")) return;   // ya está abierto
+
+        var codigo = (estado.bombaAbierta && estado.bombaAbierta.codigo) || "";
+        var capa = document.createElement("div");
+        capa.className = "rd-confirma";
+        capa.setAttribute("role", "dialog");
+        capa.setAttribute("aria-modal", "true");
+        capa.setAttribute("aria-labelledby", "rd-confirma-tit");
+        capa.innerHTML = ''
+            + '<div class="rd-confirma-caja">'
+            + '  <h3 class="rd-confirma-tit" id="rd-confirma-tit">'
+            + '    Tienes cambios sin confirmar</h3>'
+            + '  <p class="rd-confirma-txt">Vas a salir sin guardar el registro de la '
+            + 'bomba <b>' + escapar(codigo) + '</b>. Si sales ahora, los cambios no se '
+            + 'aplicarán y la bomba conservará su estado actual.</p>'
+            + '  <div class="rd-confirma-pie">'
+            + '    <button type="button" class="rd-btn rd-btn-secundario" data-rd-seguir>'
+            + '      Seguir editando</button>'
+            + '    <button type="button" class="rd-btn rd-btn-peligro" data-rd-salir>'
+            + '      Salir sin guardar</button>'
+            + '  </div>'
+            + '</div>';
+
+        modal.appendChild(capa);
+
+        var seguir = capa.querySelector("[data-rd-seguir]");
+        var salir = capa.querySelector("[data-rd-salir]");
+        if (seguir) {
+            seguir.addEventListener("click", function () {
+                capa.parentNode && capa.parentNode.removeChild(capa);
+                var caja = $(".rd-modal-caja", modal);
+                if (caja) { try { caja.focus({ preventScroll: true }); } catch (e) { } }
+            });
+            seguir.focus();
+        }
+        if (salir) {
+            salir.addEventListener("click", function () {
+                descartarBorradorYcerrar();
+            });
+        }
+        capa.addEventListener("keydown", function (ev) {
+            if (ev.key === "Escape") {
+                ev.preventDefault();
+                ev.stopPropagation();
+                if (seguir) seguir.click();
+            }
+        });
+    }
+
+    function enlazarModal(modal) {
+        var cerrar = $("[data-rd-cerrar]", modal);
+        var cancelar = $("[data-rd-cancelar]", modal);
+        var guardar = $("[data-rd-guardar]", modal);
+        var form = $("[data-rd-form]", modal);
+
+        if (cerrar) cerrar.addEventListener("click", function () { cerrarModal(false); });
+        if (cancelar) cancelar.addEventListener("click", function () { cerrarModal(false); });
+
+        modal.addEventListener("mousedown", function (ev) {
+            if (ev.target === modal) cerrarModal(false);
+        });
+
+        /* Navegación 3D entre componentes. */
+        $$("[data-rd-enfoque]", modal).forEach(function (btn) {
+            btn.addEventListener("click", function () {
+                aplicarEnfoque3D(btn.getAttribute("data-rd-enfoque"));
+            });
+        });
+        var reens = $("[data-rd-reensamblar]", modal);
+        if (reens) reens.addEventListener("click", dispararEnsamblaje);
+
+        /* Botones de estado: TOGGLE real. Pulsar el que ya está marcado lo
+           desmarca (queda sin selección y la validación vuelve a exigirlo). */
+        var grupo = $("[data-rd-estados]", modal);
+        if (grupo) {
+            grupo.addEventListener("click", function (ev) {
+                var btn = ev.target.closest("[data-rd-estado]");
+                if (!btn || !grupo.contains(btn)) return;
+                ev.preventDefault();
+                var yaMarcado = btn.classList.contains("is-marcado");
+
+                $$(".rd-estado-op", grupo).forEach(function (b) {
+                    b.classList.remove("is-marcado");
+                    b.setAttribute("aria-pressed", "false");
+                });
+                if (!yaMarcado) {
+                    btn.classList.add("is-marcado");
+                    btn.setAttribute("aria-pressed", "true");
+                }
+
+                estado.sucio = true;
+                actualizarCtxEstado(modal);
+                reflejarEstadoEnVisor(modal, yaMarcado ? "" : btn.getAttribute("data-rd-estado"));
+            });
+        }
+
+        if (form) {
+            form.addEventListener("input", function () {
+                estado.sucio = true;
+                recalcTotal(modal);
+            });
+            form.addEventListener("change", function () {
+                estado.sucio = true;
+                recalcTotal(modal);
+            });
+            form.addEventListener("submit", function (ev) { ev.preventDefault(); });
+        }
+
+        if (guardar) guardar.addEventListener("click", function () { guardarRegistro(modal, guardar); });
+
+        modal.addEventListener("keydown", function (ev) {
+            if (ev.key === "Escape") { ev.preventDefault(); cerrarModal(false); }
+        });
+    }
+
+    /* Etiqueta visible del estado: la del catálogo de la lista. */
+    function etiquetaVisible(v) {
+        var n = normalizarEstado(v);
+        if (n === "operativo") return "Operativo";
+        if (n === "standby") return "Standby";
+        if (n === "down") return "Down";
+        return String(v || "");
+    }
+
+    /* Refleja el estado elegido en la píldora del visor 3D. Con selección
+       vacía vuelve al estado de referencia, sin inventar nada. */
+    function reflejarEstadoEnVisor(modal, valor) {
+        var p = $(".rd-visor-estado", modal);
+        if (!p) return;
+        var previo = modal.__rdEstadoPrevio || "";
+        var texto = valor || previo;
+        if (!texto) {
+            p.className = "rd-visor-estado";
+            p.innerHTML = "<i></i>Sin estado seleccionado";
+            return;
+        }
+        p.className = "rd-visor-estado is-"
+            + normalizarEstado(texto).replace(/\s+/g, "");
+        p.innerHTML = "<i></i>" + escapar(etiquetaVisible(texto))
+            + (valor ? " · registro del día" : " · referencia vigente");
+    }
+
+    /* Total de horas en vivo: barra segmentada + caja de total.
+       El objetivo es el TURNO (12 h). Un registro legado abierto para
+       corrección conserva la meta de 24 h: se detecta por `esLegado`.
+
+       Además de los totales, actualiza el PLACEHOLDER de cada campo de horas
+       con lo que falta para completar el turno: si Operación ya tiene 5, los
+       otros dos invitan a «0 a 7»; si Standby suma 5 más, el último invita a
+       «0 a 2». Es una ayuda visual: nunca escribe nada en el campo. */
+    function recalcTotal(modal) {
+        var caja = $("[data-rd-total]", modal);
+        if (!caja) return;
+        var meta = (modal && modal.__rdMetaHoras) || HORAS_TURNO;
+        var vOp = num(($('#rd-hop', modal) || {}).value);
+        var vSb = num(($('#rd-hsb', modal) || {}).value);
+        var vDn = num(($('#rd-hdn', modal) || {}).value);
+        var t = vOp + vSb + vDn;
+
+        /* Placeholder dinámico: para cada campo, las horas que quedan si se
+           suman SOLO las otras dos. El valor ya digitado no cuenta contra sí
+           mismo, así el campo que se está editando no cambia su propio aviso
+           mientras se escribe. */
+        var invitar = function (nombre, otros) {
+            var el = modal.querySelector('[name="' + nombre + '"]');
+            if (!el || el.readOnly || el.disabled) return;
+            var usado = otros.reduce(function (a, n) {
+                var x = modal.querySelector('[name="' + n + '"]');
+                return a + num(x ? x.value : "");
+            }, 0);
+            var queda = Math.round((meta - usado) * 10) / 10;
+            if (queda < 0) queda = 0;
+            var txt = String(queda).replace(".", ",");
+            el.placeholder = queda > 0 ? "0 a " + txt : "0";
+        };
+        invitar("horasOperacion", ["horasStandby", "horasDown"]);
+        invitar("horasStandby", ["horasOperacion", "horasDown"]);
+        invitar("horasDown", ["horasOperacion", "horasStandby"]);
+
+        var barra = $("[data-rd-total-num]", modal);
+        if (barra) {
+            barra.textContent = (Math.round(t * 10) / 10).toString().replace(".", ",")
+                + " / " + meta + " h";
+        }
+        var pct = function (v) { return Math.min(100, (v / meta) * 100); };
+        var bOp = $("[data-rd-bar-op]", modal);
+        var bSb = $("[data-rd-bar-sb]", modal);
+        var bDn = $("[data-rd-bar-dn]", modal);
+        if (bOp) bOp.style.width = pct(vOp) + "%";
+        if (bSb) bSb.style.width = pct(vSb) + "%";
+        if (bDn) bDn.style.width = pct(vDn) + "%";
+
+        var val = $("[data-rd-total-val]", modal);
+        if (val) val.textContent = (Math.round(t * 10) / 10).toString().replace(".", ",");
+        var hint = $("[data-rd-total-hint]", modal);
+        caja.classList.remove("is-ok", "is-error");
+        if (Math.abs(t - meta) < 0.001) {
+            caja.classList.add("is-ok");
+            if (hint) hint.textContent = "✓ Turno completo";
+        } else if (t > meta) {
+            caja.classList.add("is-error");
+            if (hint) {
+                hint.textContent = "Excede " + (Math.round((t - meta) * 10) / 10)
+                    .toString().replace(".", ",") + " h";
+            }
+        } else if (hint) {
+            /* Texto corto: la caja comparte fila con otros dos campos y no
+               puede crecer sin empujar la rejilla. */
+            hint.textContent = "Faltan " + (Math.round((meta - t) * 10) / 10)
+                .toString().replace(".", ",") + " h";
+        }
+
+        /* MOTIVOS QUE YA NO APLICAN
+           ------------------------------------------------------------
+           Si el turno ya quedó completo con UN solo estado, el motivo del
+           otro estado no se puede usar: pedirlo obligaría a inventar una
+           causa de un estado que no ocurrió. Ejemplos reales:
+             · Op 12 h          → Standby y Down sobran.
+             · Sb 12 h          → Down sobra (y Operativo no aplica).
+             · Op 8 + Sb 4      → Down sobra; ambos motivos siguen válidos.
+           Se deshabilitan y se vacían (un `select` deshabilitado no se envía,
+           así que tampoco viaja un código huérfano al POST). */
+        var lleno = function (v) { return Math.abs(v - meta) < 0.001; };
+        var turnoCompleto = lleno(t);
+        var sobraSb = turnoCompleto && vSb === 0;
+        var sobraDn = turnoCompleto && vDn === 0;
+        var apagar = function (nombre, celda, sobra, horasPropias) {
+            var el = modal.querySelector('[name="' + nombre + '"]');
+            var cajaCelda = celda ? modal.querySelector('[data-rd-motivo-cell="' + celda + '"]') : null;
+            if (!el) return;
+            /* Un registro en solo lectura nunca se altera: solo se atenúa. */
+            if (soloLecturaModal(modal)) {
+                if (cajaCelda) cajaCelda.classList.toggle("is-inhabilitado",
+                    !!sobra && !horasPropias);
+                return;
+            }
+            el.disabled = !!sobra;
+            if (sobra) el.value = "";
+            if (cajaCelda) {
+                cajaCelda.classList.toggle("is-inhabilitado", !!sobra);
+                var etq = cajaCelda.querySelector(".rd-etq");
+                if (etq) {
+                    var base = celda === "sb" ? "Cod. Standby" : "Cod. Down";
+                    etq.textContent = sobra
+                        ? base + " · no aplica" : base;
+                }
+            }
+        };
+        apagar("codigoStandby", "sb", sobraSb, vSb > 0);
+        apagar("codigoDown", "dn", sobraDn, vDn > 0);
+    }
+
+    /* El modal está en modo consulta (perfil sin escritura, registro ya
+       reportado o registro legado). Se lee de la clase que se pinta en el
+       propio HTML (`.rd-modal-caja.is-solo-lectura`), disponible desde el
+       primer frame; `modal.__rdSoloLectura` se asigna después y aquí no
+       sirve. Evita re-habilitar campos que deben seguir deshabilitados. */
+    function soloLecturaModal(modal) {
+        return !!(modal && modal.querySelector(".rd-modal-caja.is-solo-lectura"));
+    }
+
+    /* ---------- Validación ---------- */
+
+    /* Devuelve { ok, datos, errores }. NO borra lo digitado: los errores se
+       muestran junto a cada campo y el formulario queda tal cual.
+
+       Un campo vacío y un 0 confirmado son distintos... salvo cuando la suma
+       ya completó las horas del turno (12 h): en ese caso los vacíos se
+       asumen como 0 y no se molesta al técnico pidiéndole ceros redundantes.
+       El estado operativo NO se deduce de las horas: es una pregunta
+       independiente. */
+    function validar(modal) {
+        var errores = {};
+        var meta = (modal && modal.__rdMetaHoras) || HORAS_TURNO;
+        var datos = {
+            estado: "",
+            turno: normalizarTurno(estado.turno),
+            horasOperacion: 0, horasStandby: 0, horasDown: 0,
+            codigoStandby: "", codigoDown: "", observaciones: ""
+        };
+
+        var marcado = modal.querySelector(".rd-estado-op.is-marcado");
+        if (marcado) datos.estado = marcado.getAttribute("data-rd-estado") || "";
+        if (!datos.estado) errores.estado = "Selecciona el estado de la bomba.";
+
+        /* Primera pasada: leer qué escribió el técnico sin decidir todavía
+           si un vacío es error. */
+        var crudos = {};
+        ["horasOperacion", "horasStandby", "horasDown"].forEach(function (n) {
+            var el = modal.querySelector('[name="' + n + '"]');
+            crudos[n] = el ? String(el.value).trim() : "";
+        });
+
+        /* Suma de lo efectivamente digitado, para saber si ya llegó a la
+           meta del turno. */
+        var sumaDigitada = 0;
+        Object.keys(crudos).forEach(function (n) {
+            if (crudos[n] === "") return;
+            if (!/^\d+(?:[.,]\d+)?$/.test(crudos[n])) return;
+            sumaDigitada += num(crudos[n]);
+        });
+        var completa = Math.abs(sumaDigitada - meta) < 0.001;
+
+        var leerHoras = function (nombre, errKey) {
+            var crudo = crudos[nombre];
+            if (crudo === "") {
+                if (completa) return 0;          // vacío + suma exacta => 0 asumido
+                errores[errKey] = "Ingresa las horas (usa 0 si no aplica).";
+                return 0;
+            }
+            if (!/^\d+(?:[.,]\d+)?$/.test(crudo)) {
+                errores[errKey] = "Escribe un número, puede tener decimales.";
+                return 0;
+            }
+            var v = num(crudo);
+            if (v < 0) errores[errKey] = "Las horas no pueden ser negativas.";
+            else if (v > meta) errores[errKey] = "No puede superar " + meta + " horas.";
+            return v;
+        };
+
+        datos.horasOperacion = leerHoras("horasOperacion", "horasOperacion");
+        datos.horasStandby = leerHoras("horasStandby", "horasStandby");
+        datos.horasDown = leerHoras("horasDown", "horasDown");
+
+        var total = datos.horasOperacion + datos.horasStandby + datos.horasDown;
+        if (Math.abs(total - meta) > 0.001) {
+            errores.total = "Las horas deben sumar " + meta + " (van "
+                + (Math.round(total * 10) / 10).toString().replace(".", ",") + ").";
+        }
+
+        var selSb = modal.querySelector('[name="codigoStandby"]');
+        var selDn = modal.querySelector('[name="codigoDown"]');
+        datos.codigoStandby = selSb ? String(selSb.value || "").trim() : "";
+        datos.codigoDown = selDn ? String(selDn.value || "").trim() : "";
+        datos.observaciones = String(((modal.querySelector('[name="observaciones"]') || {}).value) || "").trim();
+
+        if (datos.horasStandby > 0 && !datos.codigoStandby) {
+            errores.codigoStandby = "Indica el motivo del standby.";
+        }
+        if (datos.horasDown > 0 && !datos.codigoDown) {
+            errores.codigoDown = "Indica el motivo del Down.";
+        }
+
+        /* Si la categoría queda en cero el código NO se envía: evita arrastrar
+           un motivo oculto de una corrección anterior. */
+        if (datos.horasStandby <= 0) datos.codigoStandby = "";
+        if (datos.horasDown <= 0) datos.codigoDown = "";
+
+        return { ok: !Object.keys(errores).length, datos: datos, errores: errores, total: total };
+    }
+
+    function pintarErrores(modal, errores) {
+        $$(".rd-msg-error", modal).forEach(function (s) { s.textContent = ""; });
+        $$(".is-error", modal).forEach(function (s) { s.classList.remove("is-error"); });
+        $$("[data-rd-estados]", modal).forEach(function (g) { g.classList.remove("is-error"); });
+
+        Object.keys(errores).forEach(function (k) {
+            var slot = modal.querySelector('[data-err="' + k + '"]');
+            if (slot) slot.textContent = errores[k];
+            if (k === "total") return;
+            /* El estado ya no es un input con `name`: se resalta el grupo. */
+            if (k === "estado") {
+                var grupo = modal.querySelector("[data-rd-estados]");
+                if (grupo) grupo.classList.add("is-error");
+                return;
+            }
+            var campo = modal.querySelector('[name="' + k + '"]');
+            if (campo) campo.classList.add("is-error");
+        });
+
+        if (errores.total) {
+            var caja = modal.querySelector("[data-rd-total]");
+            if (caja) {
+                caja.classList.remove("is-ok");
+                caja.classList.add("is-error");
+                var hint = caja.querySelector("[data-rd-total-hint]");
+                if (hint) hint.textContent = errores.total;
+            }
+        }
+    }
+
+    /* ---------- Guardado ---------- */
+
+    /* Identificador de envío de esta vista. Determinista por día, tajo y
+       TURNO para que dos sesiones simultáneas del mismo turno compartan
+       lote, y único por corrección. NO reutiliza los lotes históricos MIG-*. */
+    function idEnvio(fecha, tajo, turno) {
+        var f = String(fecha || "").replace(/-/g, "");
+        var t = String(tajo || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 8);
+        var tn = normalizarTurno(turno || estado.turno);
+        var sufijo = tn === "Nocturno" ? "NOCT" : (tn === "Diurno" ? "DIUR" : "");
+        return PREFIJO_ENVIO + "-" + f + "-" + t + (sufijo ? "-" + sufijo : "");
+    }
+
+    /* ==========================================================================
+       COLA OFFLINE Y SINCRONIZACIÓN SEGURA CON SHAREPOINT
+       ==========================================================================
+       El técnico en campo pierde Wi-Fi en medio de un tajo. Lo que registre
+       en ese momento NO puede perderse ni marcar como «Reportada» algo que
+       SharePoint no ha confirmado.
+
+       Reglas:
+       - La cola vive en localStorage bajo `rd_cola_offline_v1`, indexada por
+         `tajo|fecha|bomba`. Si el técnico corrige la misma bomba sin conexión,
+         se SOBRESCRIBE la misma entrada: nunca se duplica.
+       - Solo se retira un ítem tras 200/201 del servidor.
+       - Ante 401/403 o redirección al login, NUNCA se borra nada: se pausa la
+         sincronización y se avisa.
+       - Antes de subir se pide SIEMPRE un digest nuevo: los tokens caducan y
+         reutilizarlos produce 403 en cadena.
+       ========================================================================== */
+
+    var CLAVE_COLA = "rd_cola_offline_v1";
+    var CLAVE_CACHE_CONTEXTO = "rd_cache_contexto_v1";
+
+    var cola = {
+        items: [],          // [{ clave, tajo, fecha, bomba, estado, horas..., guardadoEn, sync }]
+        sincronizando: false,
+        sesionExpirada: false,
+        ultimoError: ""
+    };
+
+    /* Clave de negocio única: TAJO + FECHA + TURNO + BOMBA.
+       El turno forma parte de la identidad: un `Nocturno` nunca sobrescribe
+       ni colisiona con el `Diurno` del mismo día, ni en SharePoint ni en la
+       cola offline. Un registro legado (sin turno) usa "" y por tanto no
+       colisiona con ninguna fila de turno real. */
+    function claveCola(tajo, fecha, bomba, turno) {
+        var tn = normalizarTurno(turno);
+        return [normalizarClaveTajo(tajo), String(fecha || ""), tn, String(bomba || "")]
+            .join("|");
+    }
+
+    function leerCola() {
+        try {
+            var bruto = window.localStorage.getItem(CLAVE_COLA);
+            var arr = bruto ? JSON.parse(bruto) : [];
+            if (!Array.isArray(arr)) return [];
+            return arr.filter(function (it) {
+                return it && it.bomba && it.tajo && it.fecha;
+            });
+        } catch (e) {
+            // localStorage bloqueado o JSON corrupto: se arranca vacío, sin romper.
+            return [];
+        }
+    }
+
+    function escribirCola(items) {
+        try {
+            window.localStorage.setItem(CLAVE_COLA, JSON.stringify(items || []));
+            return true;
+        } catch (e) {
+            mostrarToast("No se pudo guardar en el dispositivo (almacenamiento "
+                + "lleno o bloqueado).", "error");
+            return false;
+        }
+    }
+
+    /* Caché ligera del contexto de trabajo: catálogo de motivos y últimos
+       estados conocidos. Permite abrir formularios completos si se cae la red. */
+    function guardarCacheContexto() {
+        try {
+            var datos = {
+                guardadoEn: new Date().toISOString(),
+                tajo: estado.tajo,
+                fecha: estado.fecha,
+                turno: estado.turno,
+                tecnico: estado.tecnico || "",
+                /* Identidad persistida: es lo que permite revalidar `rd_rol_v1`
+                   en un arranque en frío sin red, donde `getCurrentUser()`
+                   devuelve LoginName vacío porque esta vista no tiene
+                   `_spPageContextInfo`. */
+                loginName: estado.loginName || "",
+                /* Tajos disponibles: sin esto, abrir la app en frío sin red
+                   dejaría el selector vacío y no se podría elegir tajo. */
+                tajos: tajosDisponibles(),
+                estadosPorBomba: estado.estadosPorBomba || {},
+                registros: {}
+            };
+            // Solo lo imprescindible: evita llenar el localStorage con detalle.
+            Object.keys(estado.registros || {}).forEach(function (k) {
+                var f = estado.registros[k] || {};
+                datos.registros[k] = {
+                    itemId: f.itemId || 0,
+                    estadoActual: f.estadoActual || "",
+                    fecha: f.fecha || "",
+                    turno: f.turno || "",
+                    idEnvio: f.idEnvio || "",
+                    cedula: f.cedula || "",
+                    tajo: f.tajo || "",
+                    horasOperacion: f.horasOperacion,
+                    horasStandby: f.horasStandby,
+                    horasDown: f.horasDown,
+                    codigoStandby: f.codigoStandby || "",
+                    codigoDown: f.codigoDown || "",
+                    observaciones: f.observaciones || ""
+                };
+            });
+            window.localStorage.setItem(CLAVE_CACHE_CONTEXTO, JSON.stringify(datos));
+            return true;
+        } catch (e) { return false; /* sin caché la vista sigue funcionando */ }
+    }
+
+    function leerCacheContexto() {
+        try {
+            var bruto = window.localStorage.getItem(CLAVE_CACHE_CONTEXTO);
+            return bruto ? JSON.parse(bruto) : null;
+        } catch (e) { return null; }
+    }
+
+    /* ¿Esta bomba está en la cola para el tajo, fecha y TURNO activos? */
+    function estaEnCola(codigo) {
+        var k = claveCola(estado.tajo, estado.fecha, codigo, estado.turno);
+        return (cola.items || []).some(function (it) { return it.clave === k; });
+    }
+
+    function itemEnCola(codigo) {
+        var k = claveCola(estado.tajo, estado.fecha, codigo, estado.turno);
+        for (var i = 0; i < cola.items.length; i++) {
+            if (cola.items[i].clave === k) return cola.items[i];
+        }
+        return null;
+    }
+
+    /* Encola (o reemplaza) un registro y repinta. No toca SharePoint. */
+    function encolarRegistro(codigo, datos, bomba) {
+        /* El permiso se valida AQUÍ también, no solo en la interfaz: la cola
+           es el último punto antes de que un dato quede en el dispositivo, y
+           un perfil degradado (o con el tajo fuera de su alcance) no debe
+           poder escribir ni siquiera localmente. */
+        if (!puedeEscribirAhora()) {
+            console.warn("[Registro diario] Encolado rechazado: el perfil no tiene "
+                + "permiso de escritura (" + (permisos.detalle || permisos.motivo) + ").");
+            mostrarToast("Tu perfil es de solo lectura: no se guardó el registro.", "aviso");
+            return null;
+        }
+        var clave = claveCola(estado.tajo, estado.fecha, codigo, estado.turno);
+        var previo = null;
+        cola.items.forEach(function (it) { if (it.clave === clave) previo = it; });
+
+        var item = {
+            clave: clave,
+            tajo: estado.tajo,
+            tajoLista: tajoParaLista(estado.tajo),
+            fecha: estado.fecha,
+            turno: normalizarTurno(estado.turno),
+            bomba: String(codigo),
+            estado: datos.estado,
+            horasOperacion: datos.horasOperacion,
+            horasStandby: datos.horasStandby,
+            horasDown: datos.horasDown,
+            codigoStandby: datos.codigoStandby || "",
+            codigoDown: datos.codigoDown || "",
+            observaciones: datos.observaciones || "",
+            tecnico: estado.tecnico || "",
+            // Se conserva la hora del primer encolado: es cuando el técnico
+            // realmente capturó el dato, no cuando se sincronizó.
+            guardadoEn: (previo && previo.guardadoEn) || new Date().toISOString(),
+            actualizadoEn: new Date().toISOString(),
+            sync: "esperando",
+            error: ""
+        };
+
+        var lista = cola.items.filter(function (it) { return it.clave !== clave; });
+        lista.push(item);
+        cola.items = lista;
+        escribirCola(cola.items);
+        pintarCola();
+
+        // `estado.registros` NO se toca: sigue vacío para que la tarjeta
+        // muestre "En cola" y no "Reportada".
+        aplicarEstadoEnModelo(codigo, datos.estado);
+        pintarDiagrama();
+        return item;
+    }
+
+    function quitarDeCola(clave) {
+        cola.items = cola.items.filter(function (it) { return it.clave !== clave; });
+        escribirCola(cola.items);
+        pintarCola();
+    }
+
+    /* ---------- Interfaz de la cola ---------- */
+
+    function pintarCola() {
+        var n = cola.items.length;
+        var badge = $("[data-rd-cola-badge]");
+        var punto = $("#rd-menu-punto");
+        var btnSync = $("[data-rd-sincronizar]");
+        var lista = $("[data-rd-cola-lista]");
+        var nota = $("[data-rd-cola-nota]");
+        var ok = $("[data-rd-sync-ok]");
+        var pend = $("[data-rd-sync-pend]");
+        var okSub = $("[data-rd-sync-ok-sub]");
+
+        /* Hay trabajo pendiente si queda algo en la cola de horas O en la de
+           estados (`rd_cola_estados_v1`). Las dos se pintan en este panel. */
+        var estadosPend = leerColaEstados();
+        var totalPend = n + estadosPend.length;
+
+        /* ---- Dos estados visuales, nunca los dos a la vez ----
+           0 pendientes  -> UNA tarjeta compacta «Todo sincronizado».
+           ≥1 pendiente  -> badge + nota + lista + botón «Sincronizar ahora».
+           Antes se mostraba siempre la caja punteada vacía más el botón grande
+           deshabilitado, y el mismo texto aparecía dos veces. */
+        if (ok) ok.hidden = totalPend > 0;
+        if (pend) pend.hidden = totalPend === 0;
+        if (badge) {
+            badge.hidden = totalPend === 0;
+            badge.textContent = String(totalPend);
+            badge.classList.toggle("is-pendiente", totalPend > 0);
+        }
+        if (okSub && totalPend === 0) okSub.textContent = "Sin envíos pendientes";
+        if (punto) punto.hidden = totalPend === 0;
+
+        /* Mientras hay un envío en vuelo se bloquea el pull-to-refresh nativo
+           (`overscroll-behavior-y: contain`). Si el gesto recargara la página
+           a media subida, se perdería el hilo del envío y la tarjeta no
+           alcanzaría a repintarse. Fuera de ese momento el gesto nativo queda
+           intacto, como hasta ahora. */
+        try {
+            if (document.body) {
+                document.body.classList.toggle("is-sincronizando", !!cola.sincronizando);
+            }
+        } catch (e) { /* no crítico */ }
+
+        if (btnSync) {
+            btnSync.disabled = !totalPend || !navigator.onLine || cola.sincronizando;
+            var txt = btnSync.querySelector("span:not(.rd-btn-ico)");
+            if (txt) {
+                txt.textContent = cola.sincronizando
+                    ? "Sincronizando…"
+                    : "Sincronizar ahora";
+            }
+        }
+
+        if (nota) {
+            if (cola.sesionExpirada) {
+                nota.textContent = "Sesión de SharePoint expirada. Recarga o inicia "
+                    + "sesión para enviar los " + totalPend + " registros en cola.";
+                nota.classList.add("is-alerta");
+            } else if (totalPend === 0) {
+                nota.textContent = "";
+                nota.classList.remove("is-alerta");
+            } else if (totalPend === 1) {
+                nota.textContent = "1 registro guardado en el dispositivo. "
+                    + "Se envía solo al recuperar Wi-Fi.";
+                nota.classList.remove("is-alerta");
+            } else {
+                nota.textContent = totalPend + " registros guardados en el dispositivo. "
+                    + "Se envían solos al recuperar Wi-Fi.";
+                nota.classList.remove("is-alerta");
+            }
+        }
+
+        if (!lista) return;
+
+        /* Los eventos de estado viven en su propia cola (`rd_cola_estados_v1`)
+           porque su llave no es tajo|fecha|turno|bomba. Se muestran en este
+           mismo panel con la etiqueta «Estado» para que el técnico vea todo
+           lo pendiente en un solo lugar. */
+        var estados = estadosPend;
+        var htmlEstados = estados.map(function (it) {
+            return '<div class="rd-cola-item is-estado">'
+                + '<div class="rd-cola-item-top">'
+                + '<span class="rd-cola-bomba">' + escapar(it.bomba) + "</span>"
+                + '<span class="rd-cola-estado-op">' + escapar(etiquetaEstado(it.estado))
+                + "</span></div>"
+                + '<div class="rd-cola-meta">' + escapar(nombreTajo(it.tajo))
+                + " · <b>Estado</b> · " + escapar(horaLocal(it.guardadoEn)) + "</div>"
+                + '<div class="rd-cola-pie">'
+                + '<span class="rd-cola-sync">Esperando Wi-Fi</span>'
+                + '<button type="button" class="rd-cola-descartar" '
+                + 'data-rd-descartar-estado="' + escapar(it.clave) + '">Descartar</button>'
+                + "</div></div>";
+        }).join("");
+
+        /* Con la cola vacía no se pinta NADA dentro de la lista: la tarjeta
+           compacta de «Todo sincronizado» ya comunica el estado. Antes se
+           dibujaba una caja punteada que repetía el mismo mensaje. */
+        if (!n && !estados.length) {
+            lista.innerHTML = "";
+            return;
+        }
+        if (!n) {
+            lista.innerHTML = htmlEstados;
+            return;
+        }
+
+        /* Orden: cuarentena primero (requiere decisión humana), luego lo que
+           falló, lo pendiente y por último lo que ya se está enviando. */
+        var orden = { cuarentena: 0, error: 1, esperando: 2, enviando: 3 };
+        var items = cola.items.slice().sort(function (a, b) {
+            var d = (orden[a.sync] == null ? 2 : orden[a.sync])
+                - (orden[b.sync] == null ? 2 : orden[b.sync]);
+            if (d !== 0) return d;
+            return String(a.guardadoEn).localeCompare(String(b.guardadoEn));
+        });
+
+        lista.innerHTML = items.map(function (it) {
+            var esCuarentena = it.sync === "cuarentena";
+            var clase = esCuarentena ? " is-cuarentena"
+                : it.sync === "error" ? " is-error"
+                    : (it.sync === "enviando" ? " is-enviando" : "");
+            var etiquetaSync = esCuarentena ? "En cuarentena"
+                : it.sync === "error" ? "Error / Sesión requerida"
+                    : (it.sync === "enviando" ? "Enviando…" : "Esperando Wi-Fi");
+            var hora = horaLocal(it.guardadoEn);
+            return '<div class="rd-cola-item' + clase + '">'
+                + '<div class="rd-cola-item-top">'
+                + '<span class="rd-cola-bomba">' + escapar(it.bomba) + "</span>"
+                + '<span class="rd-cola-estado-op">' + escapar(etiquetaEstado(it.estado))
+                + "</span></div>"
+                + '<div class="rd-cola-meta">' + escapar(nombreTajo(it.tajo)) + " · "
+                + escapar(fechaLarga(it.fecha))
+                + (normalizarTurno(it.turno)
+                    ? " · <b>" + escapar(normalizarTurno(it.turno)) + "</b>"
+                    : " · Día completo")
+                + "</div>"
+                + '<div class="rd-cola-horas">Op <b>' + num(it.horasOperacion)
+                + "</b> · Stby <b>" + num(it.horasStandby)
+                + "</b> · Down <b>" + num(it.horasDown) + "</b> h</div>"
+                + '<div class="rd-cola-pie">'
+                + '<span class="rd-cola-sync">' + escapar(etiquetaSync) + "</span>"
+                + '<span class="rd-cola-meta">' + escapar(hora) + "</span>"
+                + (esCuarentena || it.sync === "error"
+                    ? '<button type="button" class="rd-cola-reintentar" data-rd-reintentar="'
+                        + escapar(it.clave) + '">Reintentar</button>'
+                    : "")
+                + '<button type="button" class="rd-cola-descartar" data-rd-descartar="'
+                + escapar(it.clave) + '">' + (esCuarentena ? "Descartar" : "Descartar")
+                + "</button>"
+                + "</div>"
+                + (it.error ? '<div class="rd-cola-meta">' + escapar(it.error) + "</div>" : "")
+                + (esCuarentena
+                    ? '<div class="rd-cola-meta">'
+                        + escapar(it.motivoCuarentena === "conflicto"
+                            ? "Ya existe un registro en SharePoint y tu rol no permite editarlo. "
+                            : "En cuarentena: tus permisos actuales no permiten enviarlo. ")
+                        + "Se conserva tu trabajo; puedes reintentar o descartarlo tú mismo.</div>"
+                    : "")
+                + "</div>";
+        }).join("") + htmlEstados;
+    }
+
+    function horaLocal(iso) {
+        if (!iso) return "";
+        try {
+            var d = new Date(iso);
+            if (isNaN(d.getTime())) return "";
+            var hh = ("0" + d.getHours()).slice(-2);
+            var mm = ("0" + d.getMinutes()).slice(-2);
+            return hh + ":" + mm;
+        } catch (e) { return ""; }
+    }
+
+    /* ---------- Indicador de conexión ---------- */
+
+    function pintarConexion() {
+        var enLinea = navigator.onLine !== false;
+        var pill = $("#rd-conexion");
+        var txt = $("[data-rd-conexion-txt]");
+        var detalle = $("[data-rd-conexion-detalle]");
+        var aviso = $("#rd-offline-aviso");
+
+        if (txt) txt.textContent = enLinea ? "En línea" : "Sin conexión";
+        if (pill) {
+            pill.classList.toggle("is-offline", !enLinea);
+            pill.setAttribute("title", enLinea
+                ? "Conectado a la red corporativa"
+                : "Sin red: los registros se guardan en cola");
+        }
+        if (detalle) {
+            detalle.classList.toggle("is-offline", !enLinea);
+            detalle.classList.toggle("is-online", enLinea);
+            var txtChip = detalle.querySelector("[data-rd-conexion-chip-txt]");
+            if (txtChip) txtChip.textContent = enLinea ? "En línea" : "Sin conexión";
+            detalle.setAttribute("title", enLinea
+                ? "Conectado a la red corporativa"
+                : "Sin red: los registros se guardan en cola");
+        }
+        /* El banner amarillo de «sin conexión» SOLO depende de la red. Antes
+           se quedaba pegado al reconectar porque nadie volvía a llamar a esta
+           función: `online` sí lo hacía, pero `revalidarTrasReconectar()` no
+           cuando la revalidación fallaba. Ahora se pinta desde todos los
+           caminos (online, offline, sesión, tick de la compuerta). */
+        if (aviso) aviso.hidden = enLinea;
+
+        pintarCola();
+    }
+
+    function pintarSesion() {
+        var aviso = $("#rd-sesion-aviso");
+        var txt = $("[data-rd-sesion-txt]");
+        if (!aviso) return;
+        if (!cola.sesionExpirada) { aviso.hidden = true; return; }
+        aviso.hidden = false;
+        if (txt) {
+            txt.textContent = "Sesión expirada: recarga o inicia sesión para enviar "
+                + cola.items.length + " registro"
+                + (cola.items.length === 1 ? "" : "s") + " en cola.";
+        }
+    }
+
+    /* ---------- Sincronización ---------- */
+
+    /* Un 401/403 no es un fallo del registro: es una sesión caducada. Se
+       distingue del error de red para no borrar nunca datos del técnico. */
+    function esErrorDeSesion(error) {
+        var m = String((error && error.message) || error);
+        return m.indexOf("401") !== -1 || m.indexOf("403") !== -1
+            || m.indexOf("login") !== -1 || m.indexOf("signin") !== -1;
+    }
+
+    /* Marca un ítem en cuarentena. NO se borra jamás: el trabajo del técnico
+       se conserva y solo él puede descartarlo con el botón manual. */
+    /* Cuarentena: el ítem se CONSERVA en `localStorage` con el motivo exacto.
+       `tipo` distingue «conflicto» (ya existe en SharePoint y el rol no puede
+       editarlo) de una revocación de permisos. Nunca se borra solo. */
+    function ponerEnCuarentena(item, motivo, tipo) {
+        if (!item) return;
+        item.sync = "cuarentena";
+        item.error = motivo || "Permiso revocado o insuficiente para enviar";
+        item.motivoCuarentena = String(tipo || "permiso");
+        item.cuarentenaEn = new Date().toISOString();
+        escribirCola(cola.items);
+        pintarCola();
+        mostrarToast("1 registro en cuarentena: " + item.error, "aviso");
+    }
+
+    function sincronizarCola() {
+        if (cola.sincronizando) return Promise.resolve();
+        if (!navigator.onLine) return Promise.resolve();
+        if (!cola.items.length) return Promise.resolve();
+
+        var api = window.SPApi;
+        if (!api || !api.puedeConsultar || !api.puedeConsultar()) return Promise.resolve();
+
+        cola.sincronizando = true;
+        cola.sesionExpirada = false;
+        pintarCola();
+        pintarSesion();
+
+        /* Digest FRESCO antes de procesar la cola. Reutilizar el cacheado
+           puede dar 403 si la pestaña lleva horas abierta en campo. */
+        digestCache = { valor: "", expira: 0 };
+
+        var pendientes = cola.items.slice();
+
+        /* Permiso revocado ANTES de intentar subir: si el perfil ya no puede
+           escribir (o este tajo quedó fuera), los ítems pasan a cuarentena
+           sin intentar el envío y SIN borrarse. Nunca se destruye trabajo. */
+        var motivoRevocacion = "";
+        if (!puedeEscribirAhora()) {
+            motivoRevocacion = permisos.detalle
+                || "Permiso revocado o insuficiente para enviar";
+        }
+
+        var cadena = Promise.resolve();
+        pendientes.forEach(function (item) {
+            cadena = cadena.then(function () {
+                if (cola.sesionExpirada) return null;
+                var actual = null;
+                cola.items.forEach(function (x) { if (x.clave === item.clave) actual = x; });
+                if (!actual) return null;   // el técnico lo descartó mientras esperaba
+
+                if (motivoRevocacion) {
+                    ponerEnCuarentena(actual, motivoRevocacion);
+                    return null;
+                }
+
+                /* El tajo de ESTE ítem pudo quedar fuera del alcance aunque el
+                   tajo activo no: se comprueba también. */
+                if (!tajoPermitido(actual.tajo)) {
+                    ponerEnCuarentena(actual,
+                        "Tu perfil no incluye el tajo " + nombreTajo(actual.tajo));
+                    return null;
+                }
+
+                actual.sync = "enviando";
+                actual.error = "";
+                pintarCola();
+
+                return sincronizarItem(actual).then(function (itemId) {
+                    /* Éxito confirmado (200/201/204): recién ahora se retira
+                       de la cola. Nunca antes. */
+                    quitarDeCola(actual.clave);
+
+                    /* REFRESCO ATÓMICO (v14.69)
+                       Se actualiza la memoria con el dato recién confirmado
+                       ANTES de consultar SharePoint. Así la tarjeta cambia de
+                       color y pasa a «✓ Reportada» en el mismo instante, sin
+                       depender de que el índice de lectura del servidor ya
+                       refleje la escritura (que tarda milisegundos). Antes se
+                       pintaba con la lectura y por eso hacía falta un segundo
+                       refresco manual.
+
+                       Solo se refleja si el ítem pertenece al contexto que se
+                       está viendo: `reflejarRegistroGuardado` escribe en
+                       `estado.registros` usando `estado.tajo`/`estado.fecha`,
+                       y aplicarlo con otro tajo/día/turno contaminaría la
+                       vista activa. */
+                    var coincide = normalizarClaveTajo(actual.tajo) === normalizarClaveTajo(estado.tajo)
+                        && actual.fecha === estado.fecha
+                        && normalizarTurno(actual.turno) === normalizarTurno(estado.turno);
+
+                    if (coincide) {
+                        reflejarRegistroGuardado(actual.bomba, {
+                            estado: actual.estado,
+                            turno: actual.turno,
+                            horasOperacion: actual.horasOperacion,
+                            horasStandby: actual.horasStandby,
+                            horasDown: actual.horasDown,
+                            codigoStandby: actual.codigoStandby,
+                            codigoDown: actual.codigoDown,
+                            observaciones: actual.observaciones
+                        }, { itemId: itemId });
+                        repintarVistaActiva();
+                        pintarAvance();
+                    } else {
+                        /* Otro contexto: basta con invalidar la capa REST para
+                           que el próximo repintado lea el dato nuevo. */
+                        try {
+                            if (api && typeof api.invalidarEstados === "function") {
+                                api.invalidarEstados();
+                            }
+                        } catch (e) { /* no crítico */ }
+                    }
+                    return itemId;
+                }).catch(function (error) {
+                    /* Conflicto de rol: el ítem ya se descartó de la cola y se
+                       avisó al usuario. No es un fallo de envío que deba
+                       reintentarse: se ignora y se sigue con el resto. */
+                    if (error && error.conflicto) return null;
+                    var msg = String((error && error.message) || error);
+                    /* 403: el permiso cambió en el servidor mientras la cola
+                       estaba pendiente. A cuarentena, no a la basura. */
+                    if (msg.indexOf("403") !== -1) {
+                        ponerEnCuarentena(actual,
+                            "Permiso revocado o insuficiente para enviar (403)");
+                        return null;
+                    }
+                    actual.sync = "error";
+                    actual.error = msg;
+                    if (esErrorDeSesion(error)) {
+                        cola.sesionExpirada = true;
+                        actual.error = "Sesión de SharePoint expirada (401/403)";
+                        pintarCola();
+                        pintarSesion();
+                        // Se detiene la cadena: no tiene sentido intentar el resto.
+                        throw new Error("SESION");
+                    }
+                    pintarCola();
+                });
+            });
+        });
+
+        return cadena.catch(function () {
+            /* La sesión caducó o se cortó la red: la cola queda intacta. */
+        }).then(function () {
+            cola.sincronizando = false;
+            escribirCola(cola.items);
+            pintarCola();
+            pintarSesion();
+
+            /* PASO FINAL DEL REFRESCO ATÓMICO
+               Con todo lo confirmado ya en memoria, se repinta el diagrama y
+               el avance. El toast de «Sincronizado» se emite DESPUÉS de este
+               repintado, así que la tarjeta ya muestra el estado nuevo cuando
+               el mensaje aparece: no hace falta un segundo refresco. */
+            var confirmados = pendientes.length - cola.items.length;
+            if (confirmados > 0) {
+                repintarVistaActiva();
+                pintarAvance();
+            }
+            sincronizarSello();
+
+            if (!cola.sesionExpirada && !cola.items.length) {
+                mostrarToast(confirmados > 0
+                    ? "Sincronizado: " + confirmados
+                        + (confirmados === 1 ? " registro subido" : " registros subidos")
+                        + " y vista actualizada."
+                    : "Todos los registros en cola se sincronizaron con SharePoint.",
+                    "ok");
+            }
+            return confirmados;
+        });
+    }
+
+    /* Sube UN ítem. Verifica existencia para no duplicar:
+       - Si ya hay fila para tajo+fecha+bomba → MERGE sobre su ID.
+       - Si no → POST.
+       Devuelve el itemId confirmado por el servidor. */
+    function sincronizarItem(item) {
+        var datos = {
+            estado: item.estado,
+            horasOperacion: item.horasOperacion,
+            horasStandby: item.horasStandby,
+            horasDown: item.horasDown,
+            codigoStandby: item.codigoStandby,
+            codigoDown: item.codigoDown,
+            observaciones: item.observaciones
+        };
+        var bomba = { codigo: item.bomba };
+
+        /* `construirCuerpo` lee el contexto global. Se cambia temporalmente
+           para que un ítem de otro tajo/fecha/turno se construya con SUS
+           datos y no con los de la pantalla actual. */
+        var tajoPrev = estado.tajo;
+        var fechaPrev = estado.fecha;
+        var turnoPrev = estado.turno;
+        estado.tajo = item.tajo;
+        estado.fecha = item.fecha;
+        estado.turno = normalizarTurno(item.turno) || turnoPrev;
+        if (!estado.tecnico && item.tecnico) estado.tecnico = item.tecnico;
+
+        var cuerpo;
+        try {
+            cuerpo = construirCuerpo(bomba, datos);
+        } finally {
+            estado.tajo = tajoPrev;
+            estado.fecha = fechaPrev;
+            estado.turno = turnoPrev;
+        }
+
+        /* ---------------- CONFLICTO AL RECONECTAR (v14.67) ----------------
+           Antes de escribir se comprueba con un GET fresco si SharePoint ya
+           tiene un registro para esa bomba/día/turno. El caso importa:
+
+             · No existe  → POST normal.
+             · Existe + el rol puede editar existentes → MERGE (el técnico o
+               supervisor venía corrigiendo sin red y su ajuste es el bueno).
+             · Existe + el rol NO puede editar existentes → NO se sobrescribe
+               SharePoint. El ítem se DESCARTA de la cola y se avisa con el
+               código de bomba afectado. Sin esta guarda, apagar el Wi-Fi era
+               una forma de saltarse la restricción del rol `Tecnico`.
+           ------------------------------------------------------------------ */
+        return existeFila(item.bomba, item.tajo, item.fecha, item.turno).then(function (idExistente) {
+            if (!idExistente) {
+                return insertarFila(cuerpo).then(function (res) {
+                    return (res && res.ID) || 0;
+                });
+            }
+            if (permisos.editarExistentes) {
+                return actualizarFila(idExistente, cuerpo).then(function () {
+                    return Number(idExistente);
+                });
+            }
+            /* CONFLICTO: existe en el servidor y el rol no puede editar.
+               CERO PÉRDIDA DE DATOS (v14.69): el ítem NO se borra. Se marca
+               en cuarentena en `localStorage`, con el motivo exacto, y queda
+               visible en «Envíos en cola» hasta que la persona pulse
+               «Descartar». Antes se eliminaba automáticamente y el técnico
+               perdía su trabajo sin poder recuperarlo. */
+            var motivo = "Envío descartado para bomba " + item.bomba
+                + ": ya existe un registro previo en SharePoint y tu rol no "
+                + "permite editar reportes existentes.";
+            ponerEnCuarentena(item, motivo, "conflicto");
+            mostrarToast("Bomba " + item.bomba
+                + ": ya existe un registro en SharePoint y tu rol no permite "
+                + "editarlo. Se guardó en cuarentena; revísalo en «Envíos en cola».",
+                "error");
+            try { console.warn("[Registro diario] " + motivo); } catch (e) { }
+            /* La vista se refresca con el dato OFICIAL de SharePoint. */
+            setTimeout(function () { cargarContexto(true).catch(function () { }); }, 300);
+            var conflicto = new Error("CONFLICTO:" + item.bomba);
+            conflicto.conflicto = true;
+            throw conflicto;
+        });
+    }
+
+    /* Chequeo al abrir y al recuperar la conexión. La bandera
+       `cola.sincronizando` evita envíos simultáneos duplicados. */
+    function intentarSincronizacion() {
+        if (!cola.items.length) return;
+        if (!navigator.onLine) return;
+        sincronizarCola();
+    }
+
+    /* ---------- Drawer ---------- */
+
+    function abrirDrawer() {
+        var d = $("#rd-drawer");
+        var v = $("#rd-drawer-velo");
+        var b = $("#rd-btn-menu");
+        if (!d) return;
+        pintarCola();
+        d.classList.add("is-abierto");
+        d.setAttribute("aria-hidden", "false");
+        if (v) { v.hidden = false; requestAnimationFrame(function () { v.classList.add("is-visible"); }); }
+        if (b) b.setAttribute("aria-expanded", "true");
+        var cerrar = $("#rd-drawer-cerrar");
+        if (cerrar) cerrar.focus();
+    }
+
+    function cerrarDrawer() {
+        var d = $("#rd-drawer");
+        var v = $("#rd-drawer-velo");
+        var b = $("#rd-btn-menu");
+        if (!d) return;
+        d.classList.remove("is-abierto");
+        d.setAttribute("aria-hidden", "true");
+        if (v) {
+            v.classList.remove("is-visible");
+            setTimeout(function () { v.hidden = true; }, 200);
+        }
+        if (b) { b.setAttribute("aria-expanded", "false"); b.focus(); }
+    }
+
+    function enlazarDrawer() {
+        var btn = $("#rd-btn-menu");
+        var cerrar = $("#rd-drawer-cerrar");
+        var velo = $("#rd-drawer-velo");
+        if (btn) btn.addEventListener("click", abrirDrawer);
+        if (cerrar) cerrar.addEventListener("click", cerrarDrawer);
+        if (velo) velo.addEventListener("click", cerrarDrawer);
+        document.addEventListener("keydown", function (ev) {
+            if (ev.key === "Escape") cerrarDrawer();
+        });
+
+        var sync = $("[data-rd-sincronizar]");
+        if (sync) {
+            sync.addEventListener("click", function () {
+                if (!navigator.onLine) {
+                    mostrarToast("Sin conexión: los registros se enviarán al "
+                        + "recuperar Wi-Fi.", "aviso");
+                    return;
+                }
+                sincronizarCola();
+            });
+        }
+
+        var lista = $("[data-rd-cola-lista]");
+        if (lista) {
+            lista.addEventListener("click", function (ev) {
+                var de = ev.target.closest("[data-rd-descartar-estado]");
+                if (de) {
+                    var claveE = de.getAttribute("data-rd-descartar-estado");
+                    escribirColaEstados(leerColaEstados().filter(function (x) {
+                        return x.clave !== claveE;
+                    }));
+                    mostrarToast("Reporte de estado descartado.", "aviso");
+                    return;
+                }
+                var re = ev.target.closest("[data-rd-reintentar]");
+                if (re) {
+                    reintentarDeCola(re.getAttribute("data-rd-reintentar"));
+                    return;
+                }
+                var b = ev.target.closest("[data-rd-descartar]");
+                if (!b) return;
+                descartarDeCola(b.getAttribute("data-rd-descartar"));
+            });
+        }
+    }
+
+    /* Reintento manual de un ítem en cuarentena o con error. Solo limpia el
+       estado de cuarentena y devuelve el ítem a la cola; el envío real lo
+       decide `sincronizarItem` (que vuelve a verificar permisos y conflicto).
+       Nunca se pierde ni se modifica el registro guardado. */
+    function reintentarDeCola(clave) {
+        var item = null;
+        cola.items.forEach(function (it) { if (it.clave === clave) item = it; });
+        if (!item) return;
+
+        if (!navigator.onLine) {
+            mostrarToast("Sin conexión: el envío se reintentará al recuperar Wi-Fi.",
+                "aviso");
+            return;
+        }
+
+        item.sync = "esperando";
+        item.error = "";
+        item.motivoCuarentena = "";
+        escribirCola(cola.items);
+        pintarCola();
+        mostrarToast("Reintentando el envío de la bomba " + item.bomba + "…", "aviso");
+        sincronizarCola();
+    }
+
+    function descartarDeCola(clave) {
+        var item = null;
+        cola.items.forEach(function (it) { if (it.clave === clave) item = it; });
+        if (!item) return;
+        var msg = "¿Descartar el registro de la bomba " + item.bomba + " del "
+            + fechaLarga(item.fecha) + "? Se perderá y no se enviará a SharePoint.";
+        var confirmado = false;
+        if (window.Swal) {
+            window.Swal.fire({
+                title: "Descartar registro en cola",
+                text: msg,
+                icon: "warning",
+                showCancelButton: true,
+                confirmButtonText: "Descartar",
+                cancelButtonText: "Conservar",
+                confirmButtonColor: "#BC3D17"
+            }).then(function (r) { if (r && r.isConfirmed) hacerDescarte(); });
+            return;
+        }
+        confirmado = window.confirm(msg);
+        if (confirmado) hacerDescarte();
+
+        function hacerDescarte() {
+            quitarDeCola(clave);
+            /* La tarjeta vuelve a "Pendiente" si era de la vista activa. */
+            if (normalizarClaveTajo(item.tajo) === normalizarClaveTajo(estado.tajo)
+                && item.fecha === estado.fecha
+                && normalizarTurno(item.turno) === normalizarTurno(estado.turno)) {
+                pintarDiagrama();
+            }
+            mostrarToast("Registro descartado de la cola.", "ok");
+        }
+    }
+
+    /* ==========================================================================
+       GUARDAR REGISTRO
+       ==========================================================================
+       Orden estricto:
+       1. Validación LOCAL (24 h, estado, motivos condicionales). Siempre.
+       2. Si no hay red, o el fetch falla por red/timeout (no por validación),
+          se ENCOLA localmente, se repinta el diagrama como «En cola» y se
+          avisa con un toast. Nunca se marca «Reportada» sin confirmación.
+       3. Si hay red, se intenta SharePoint directo como siempre.
+       ========================================================================== */
+
+    function guardarRegistro(modal, boton) {
+        var v = validar(modal);
+        pintarErrores(modal, v.errores);
+        if (!v.ok) {
+            var primer = modal.querySelector(".is-error");
+            if (primer) primer.focus();
+            return;
+        }
+
+        var b = estado.bombaAbierta;
+        if (!b) return;
+
+        /* CONFIRMACIÓN PREVIA (v14.71). Se pregunta SIEMPRE —con red y sin
+           ella— antes de escribir o encolar, usando `confirmar.js`. Si la
+           persona cancela, el modal queda abierto con todo lo digitado
+           intacto: no se pierde nada. */
+        pedirConfirmacionHoras(b, v.datos).then(function (ok) {
+            if (!ok) return null;
+            /* Se pasa el objeto COMPLETO `v`: `ejecutarGuardadoHoras` lee
+               `v.datos`. Pasar `v.datos` dejaba `d` como undefined y
+               `construirCuerpo` reventaba al leer `d.turno`. */
+            return ejecutarGuardadoHoras(modal, boton, b, v);
+        });
+    }
+
+    /* Resumen compacto para el diálogo: bomba, fecha, desglose y estado. */
+    function pedirConfirmacionHoras(b, datos) {
+        var detalle = "Bomba " + b.codigo + " · " + nombreTajo(estado.tajo)
+            + "\n" + fechaLarga(estado.fecha)
+            + (normalizarTurno(estado.turno) ? " · " + normalizarTurno(estado.turno) : "")
+            + "\nHoras: Op " + num(datos.horasOperacion)
+            + " · Standby " + num(datos.horasStandby)
+            + " · Down " + num(datos.horasDown)
+            + "\nEstado final: " + etiquetaEstado(datos.estado);
+
+        var previo = estado.registros[b.codigo] || null;
+        var titulo = previo && previo.itemId
+            ? "¿Confirmas corregir este reporte?"
+            : "¿Confirmas enviar este reporte de horas?";
+
+        if (window.Confirmar && typeof window.Confirmar.pedir === "function") {
+            return Promise.resolve(window.Confirmar.pedir({
+                titulo: titulo,
+                texto: detalle.replace(/\n/g, "<br>"),
+                aceptar: "Sí, guardar",
+                cancelar: "Cancelar"
+            })).then(function (r) { return !!r; });
+        }
+        if (window.Swal) {
+            return window.Swal.fire({
+                title: titulo,
+                text: detalle,
+                icon: "question",
+                showCancelButton: true,
+                confirmButtonText: "Sí, guardar",
+                cancelButtonText: "Cancelar",
+                confirmButtonColor: "#00AFAA"
+            }).then(function (r) { return !!(r && r.isConfirmed); });
+        }
+        return Promise.resolve(window.confirm(titulo + "\n\n" + detalle));
+    }
+
+    /* ============================================================
+       PUENTE «HORAS OPERATIVAS» → BITÁCORA + ESTACIONES
+       ------------------------------------------------------------
+       Al cerrar un turno en `?modo=horas` el técnico declara el estado final
+       del equipo. Ese dato tiene que llegar a `BomBitacoraEstados` (libro de
+       eventos) y a `BomEstaciones` (estado vivo del mapa), pero SOLO cuando
+       aporta algo nuevo.
+
+       POR QUÉ NO SIEMPRE. Corregir un horómetro o un comentario del mismo
+       turno no es un cambio de estado: si cada MERGE insertara un evento, el
+       Historial de estados se llenaría de filas «Operativo → Operativo» sin
+       significado y el mapa dispararía avisos por nada.
+
+       TRES CASOS (ver `decidirPuenteEstadoHoras`):
+         A) Sin cambio real            → solo `BomRegistrosForm`.
+         B) Cambio real, día en curso  → registro + 1 evento append-only.
+         C) Sin red                    → cola local consolidada por clave.
+
+       COMPUERTA DE FECHA. Editar un turno pasado NO toca el estado vivo: el
+       estado de `BomEstaciones` describe la operación de HOY, y reescribirlo
+       con un dato de ayer dejaría el mapa mintiendo. En fechas históricas se
+       guarda únicamente en `BomRegistrosForm`.
+       ============================================================ */
+
+    /* Estado vigente de una bomba para comparar: memoria viva + cola local.
+       La cola manda porque es el último dato que el técnico declaró y aún no
+       ha viajado a SharePoint. */
+    function estadoVigenteParaDelta(codigo) {
+        var cod = String(codigo || "").trim();
+
+        /* 1) Cola offline de estados: si hay algo pendiente, es lo último. */
+        var pendientes = leerColaEstados();
+        var masNuevo = null;
+        pendientes.forEach(function (it) {
+            if (String(it.bomba) !== cod) return;
+            var ms = new Date(it.fechaHora || it.guardadoEn || 0).getTime();
+            if (isNaN(ms)) ms = 0;
+            if (!masNuevo || ms >= masNuevo.ms) {
+                masNuevo = { ms: ms, estado: it.estado,
+                    motivo: it.motivoDown || it.motivoStandby || "" };
+            }
+        });
+        if (masNuevo) return masNuevo;
+
+        /* 2) Cola de horas: un cierre sin enviar también declaró un estado. */
+        var masNuevoHoras = null;
+        (cola.items || []).forEach(function (it) {
+            if (String(it.bomba) !== cod) return;
+            var ms = new Date(it.actualizadoEn || it.guardadoEn || 0).getTime();
+            if (isNaN(ms)) ms = 0;
+            if (!masNuevoHoras || ms >= masNuevoHoras.ms) {
+                masNuevoHoras = { ms: ms, estado: it.estado,
+                    motivo: it.codigoDown || it.codigoStandby || "" };
+            }
+        });
+        if (masNuevoHoras) return masNuevoHoras;
+
+        /* 3) Veredicto vigente en memoria (`BomEstaciones` + bitácora +
+              formulario, ya fusionados por `getEstadoVigentePorBomba`). */
+        var v = (estado.estadosPorBomba || {})[cod];
+        if (v && v.estado) {
+            return {
+                ms: new Date(v.cuando || 0).getTime() || 0,
+                estado: v.estado,
+                motivo: v.motivoDown || v.motivoStandby || ""
+            };
+        }
+
+        /* 4) Respaldo: el equipo del modelo del tajo activo. */
+        var equipo = null;
+        (estado.bombas || []).forEach(function (x) {
+            if (x.codigo === cod) equipo = x;
+        });
+        if (equipo && normalizarEstado(equipo.estado) !== "sin estado") {
+            return { ms: 0, estado: equipo.estado, motivo: equipo.estadoMotivo || "" };
+        }
+
+        return { ms: 0, estado: "", motivo: "" };
+    }
+
+    /* Motivo normalizado: en Operativo no hay causa que comparar. */
+    function motivoNormalizado(estadoTxt, motivo) {
+        var n = normalizarEstado(estadoTxt);
+        if (n !== "down" && n !== "standby") return "";
+        return String(motivo == null ? "" : motivo).trim();
+    }
+
+    /* Decide si hay algo que puentear. Devuelve el motivo de la decisión para
+       poder registrar por consola sin adivinar. */
+    function decidirPuenteEstadoHoras(codigo, datos, fechaOperativa) {
+        var historica = esFechaHistorica(fechaOperativa);
+        var nuevoEstado = String(datos.estado || "").trim();
+        var nuevoMotivo = motivoNormalizado(nuevoEstado,
+            datos.codigoDown || datos.codigoStandby || "");
+
+        var vig = estadoVigenteParaDelta(codigo);
+        var vigEstado = String(vig.estado || "").trim();
+        var vigMotivo = motivoNormalizado(vigEstado, vig.motivo);
+
+        var nNuevo = normalizarEstado(nuevoEstado);
+        var nVig = normalizarEstado(vigEstado);
+
+        /* Regla pedida: cambia si el estado es distinto, o si —siendo
+           Standby/Down— la causa también cambió. Un `Operativo` nunca cambia
+           por motivo: no tiene causa que explicar. */
+        var huboCambio = (nNuevo !== nVig)
+            || (nNuevo !== "operativo" && nuevoMotivo !== vigMotivo);
+
+        return {
+            huboCambio: huboCambio,
+            historica: historica,
+            /* El puente solo aplica al día operativo EN CURSO. */
+            puente: huboCambio && !historica,
+            estadoVigente: vigEstado,
+            motivoVigente: vigMotivo,
+            estadoNuevo: nuevoEstado,
+            motivoNuevo: nuevoMotivo,
+            nVigente: nVig,
+            nNuevo: nNuevo
+        };
+    }
+
+    /* Clave de deduplicación del evento de bitácora del puente: una sola por
+       bomba, día operativo y turno. Dos ediciones offline del mismo turno se
+       consolidan en un único evento. */
+    function claveEventoPuente(codigo, fechaOperativa, turno) {
+        return "BT-H|" + String(codigo) + "|" + String(fechaOperativa || "")
+            + "|" + normalizarTurno(turno);
+    }
+
+    /* Texto de observaciones del evento de bitácora. Si el técnico no escribió
+       nada y venimos de un MERGE, se deja una nota discreta que explique por
+       qué existe ese evento. */
+    function observacionesEventoPuente(datos, esEdicion) {
+        var obs = String(datos.observaciones || "").trim();
+        if (obs) return obs;
+        return esEdicion ? "Actualizado desde Horas operativas" : "";
+    }
+
+    /* Escribe el evento en `BomBitacoraEstados`. Reutiliza el mismo camino que
+       «Reportar estado» (`guardarEventoEstado`) para no duplicar lógica de
+       cola, avisos, transición y notificación entre pestañas. */
+    function puentearEstadoDesdeHoras(codigo, datos, decision, esEdicion, bomba) {
+        var cod = String(codigo);
+        var ahora = new Date().toISOString();
+        var turno = normalizarTurno(datos.turno || estado.turno);
+        var tajoNombre = estado.tajo;
+
+        var evento = {
+            bomba: cod,
+            tajo: tajoNombre,
+            estacion: cod,
+            estado: decision.estadoNuevo,
+            /* Transición real para el Historial: el estado que tenía ANTES
+               de este cierre de turno. */
+            previo: decision.estadoVigente || "",
+            motivoStandby: decision.nNuevo === "standby" ? decision.motivoNuevo : "",
+            motivoDown: decision.nNuevo === "down" ? decision.motivoNuevo : "",
+            observaciones: observacionesEventoPuente(datos, esEdicion),
+            tecnico: estado.tecnico || "",
+            turnoRef: turno,
+            fechaHora: ahora,
+            /* Marca de origen: el evento nació de un cierre de horas, no de un
+               botón de «Reportar estado». El historial lo muestra igual. */
+            origenEvento: "horas",
+            claveEvento: claveEventoPuente(cod, fechaOperativaDeCaptura(), turno)
+        };
+
+        /* `guardarEventoEstado` ya resuelve: reflejo optimista, cola si no hay
+           red, `rd_bit_previos_v1` y aviso a otras pestañas. */
+        return guardarEventoEstado(evento).then(function (res) {
+            /* Se espera TAMBIÉN al `MERGE` de `BomEstaciones` antes de dejar
+               correr el flujo: si el aviso a las otras pestañas sale antes de
+               que el estado vivo esté escrito, la relectura trae la fila con
+               el estado anterior y el Reporte Base Monitoreo se queda pintando el
+               color viejo. */
+            return sincronizarEstadoEstacionPromise(cod, decision.estadoNuevo,
+                decision.motivoNuevo).then(function () { return res; });
+        });
+    }
+
+    /* Fecha operativa de la captura en curso (la que el técnico tiene en el
+       selector), no la de hoy: es la que da la clave de deduplicación. */
+    function fechaOperativaDeCaptura() {
+        return fechaOperativaISO(estado.fecha);
+    }
+
+    /* Actualiza `BomEstaciones.Estado` de la bomba. Se busca el Id real de la
+       fila cruzando el código contra `Title` con el mismo extractor que usa
+       la app, para no depender de una caché de geometría.
+       Devuelve SIEMPRE una promesa que resuelve (nunca rechaza): el estado
+       vivo es contexto, no debe tumbar el cierre de horas. */
+    function sincronizarEstadoEstacionPromise(codigo, estadoNuevo, motivo) {
+        var api = window.SPApi;
+        var cod = String(codigo || "").trim();
+        if (!api || !cod || typeof api.getEstacionesBombeo !== "function"
+            || typeof api.actualizarEstadoEstacion !== "function") {
+            return Promise.resolve(false);
+        }
+        if (navigator.onLine === false) return Promise.resolve(false);
+
+        var nEstado = normalizarEstado(estadoNuevo);
+        /* `BomEstaciones` usa minúsculas: operativo | standby | down. */
+        if (!nEstado || nEstado === "sin estado") return Promise.resolve(false);
+
+        return api.getEstacionesBombeo().then(function (lista) {
+            var fila = (lista || []).filter(function (it) {
+                var extraido = typeof api.codigoBombaDeTitulo === "function"
+                    ? api.codigoBombaDeTitulo(it.Title)
+                    : String(it.Title || "").replace(/\D/g, "").slice(-7);
+                return String(extraido) === cod;
+            })[0];
+            if (!fila || fila.Id == null) return false;
+            return api.actualizarEstadoEstacion(fila.Id, nEstado)
+                .then(function () { return true; });
+        }).catch(function (error) {
+            /* El estado vivo es contexto: un fallo aquí no invalida el cierre
+               de horas, que ya está guardado en su lista. */
+            console.warn("[Registro diario] No se pudo sincronizar BomEstaciones: "
+                + ((error && error.message) || error));
+            return false;
+        });
+    }
+
+    function ejecutarGuardadoHoras(modal, boton, b, v) {
+        /* Sin conexión: no se intenta red. Se encola directamente.
+           ARRANQUE EN FRÍO OFFLINE (v14.68): esta rama es la que debe
+           alcanzarse tras cerrar y reabrir la app sin Wi-Fi. Antes no se
+           llegaba aquí porque `permisos.soloVista` quedaba en true al
+           descartarse `rd_rol_v1`; con la hidratación corregida el flujo
+           llega a `encolarRegistro()` sin ninguna guarda de red pendiente. */
+        if (navigator.onLine === false) {
+            cerrarTrasEncolar(modal, b, v.datos);
+            return;
+        }
+
+        var api = window.SPApi;
+        if (!api || !api.puedeConsultar()) {
+            /* Sin capa de SharePoint disponible también se encola: el trabajo
+               del técnico no se pierde por un fallo de contexto. */
+            cerrarTrasEncolar(modal, b, v.datos);
+            return;
+        }
+
+        /* Si la sesión está caída (401 / HTML de login) o la última lectura
+           falló por red, NO se intenta escribir: se encola. Así el técnico no
+           pierde el registro ni ve un error técnico en medio de la captura. */
+        if (permisos.sinRed || cola.sesionExpirada) {
+            cerrarTrasEncolar(modal, b, v.datos);
+            return;
+        }
+
+        /* Anti doble clic / reintento: el botón se deshabilita mientras
+           hay una escritura en curso. */
+        if (boton) { boton.disabled = true; boton.dataset.original = boton.innerHTML; boton.innerHTML = "Guardando…"; }
+
+        var previo = estado.registros[b.codigo] || null;
+        var cuerpo = construirCuerpo(b, v.datos);
+
+        /* DECISIÓN DEL PUENTE hacia bitácora y estado vivo.
+           Se calcula ANTES de escribir: compara el estado declarado ahora con
+           el vigente en memoria + cola. Solo se puentea el día operativo en
+           curso y solo si hay cambio real de estado o de causa. */
+        var fechaOp = fechaOperativaDeCaptura();
+        var decision = decidirPuenteEstadoHoras(b.codigo, v.datos, fechaOp);
+        var esEdicion = !!(previo && previo.itemId);
+
+        /* Velo de progreso mientras SharePoint confirma: bloquea el doble
+           toque y deja claro que el envío está en curso. Se retira SIEMPRE al
+           final de la cadena, también en el error. */
+        mostrarGuardando("Guardando horas · bomba " + b.codigo + "…");
+
+        var operacion;
+        if (previo && previo.itemId) {
+            /* CORRECCIÓN: se actualiza la fila existente. Se conserva su
+               ID_ENVIO e ID_REGISTRO para no romper la trazabilidad del lote
+               al que pertenece. */
+            operacion = actualizarFila(previo.itemId, cuerpo).then(function () {
+                return { ID: previo.itemId };
+            });
+        } else {
+            /* ALTA: se comprueba una vez más que no exista (otra pestaña pudo
+               crearla) antes de insertar. La comprobación es por TURNO: un
+               Diurno confirmado no impide crear el Nocturno. */
+            operacion = existeFila(b.codigo, estado.tajo, estado.fecha, estado.turno).then(function (existe) {
+                if (existe) {
+                    throw new Error("DUPLICADO:" + existe);
+                }
+                return insertarFila(cuerpo);
+            });
+        }
+
+        operacion.then(function (res) {
+            /* Éxito SOLO tras la respuesta del servidor. Se actualiza la memoria
+               y se redibuja sin recargar la lista ni la página, conservando el
+               zoom y el pan actuales. */
+            reflejarRegistroGuardado(b.codigo, v.datos, { itemId: res && res.ID });
+
+            /* Ya se guardó: se cierra sin preguntar nada. */
+            destruir3D();
+            if (modal) {
+                modal.hidden = true;
+                modal.innerHTML = "";
+                modal.__rdInstantanea = null;
+                document.body.style.overflow = "";
+            }
+            estado.bombaAbierta = null;
+            estado.sucio = false;
+
+            /* `pintarDiagrama` no toca `vista.zoom` ni `vista.x/y`: el encuadre
+               elegido por el usuario se mantiene. `repintarVistaActiva` respeta
+               el modo matriz. */
+            repintarVistaActiva();
+            pintarAvance();
+            sincronizarSello();
+
+            /* PUENTE: solo con cambio real y día operativo en curso. Va en
+               segundo plano —el cierre de horas ya está confirmado— para no
+               retrasar el cierre del modal ni el toast. */
+            var puente = Promise.resolve(null);
+            if (decision.puente) {
+                puente = puentearEstadoDesdeHoras(b.codigo, v.datos, decision, esEdicion, b)
+                    .catch(function (error) {
+                        console.warn("[Registro diario] No se pudo puentear el estado: "
+                            + ((error && error.message) || error));
+                        return null;
+                    });
+            }
+
+            /* El aviso a las demás pestañas sale DESPUÉS del puente: así la
+               otra tablet relee cuando el evento de bitácora y el estado vivo
+               de `BomEstaciones` ya están escritos, y no con la escritura a
+               medio indexar (que la dejaba pintando el color anterior). */
+            puente.then(function () { avisarOtrasPestanas(); });
+
+            /* El velo se retira ANTES del toast: así la confirmación aparece
+               cuando la pantalla ya está limpia y el color de la bomba ya
+               cambió. Un solo paso, sin segundo refresco. */
+            ocultarGuardando();
+            mostrarToast("Registro guardado · bomba " + b.codigo
+                + " · " + etiquetaEstado(v.datos.estado), "ok");
+
+            /* Y en segundo plano se trae cualquier cambio reciente de OTRAS
+               tablets en el mismo tajo. Sin bloquear: si tarda o falla, el
+               registro ya está guardado y el modal ya se cerró. */
+            window.setTimeout(function () {
+                cargarContexto(true).catch(function () { });
+            }, 600);
+            return res;
+        }).catch(function (error) {
+            ocultarGuardando();
+            var msg = String((error && error.message) || error);
+            /* Se conserva TODO lo digitado: no se cierra el modal. */
+            if (boton) { boton.disabled = false; boton.innerHTML = boton.dataset.original || "Guardar registro"; }
+            if (msg.indexOf("DUPLICADO:") === 0) {
+                var id = msg.split(":")[1];
+                mostrarToast("Ya existe un registro para esta bomba y fecha (ID " + id
+                    + "). Se recargó para que lo corrijas.", "error");
+                recargarRegistros().then(function () {
+                    if (estado.bombaAbierta) abrirModal(estado.bombaAbierta.codigo);
+                });
+                return;
+            }
+            if (msg.indexOf("403") !== -1) {
+                mostrarToast("No tienes permiso para guardar en esta lista (403).", "error");
+            } else if (msg.indexOf("401") !== -1) {
+                mostrarToast("La sesión de SharePoint expiró (401). Vuelve a iniciar sesión.", "error");
+            } else if (msg.indexOf("409") !== -1 || msg.indexOf("412") !== -1) {
+                mostrarToast("El registro fue modificado por otra persona. Recarga y vuelve a intentar.", "error");
+            } else if (esFalloDeRed(error, msg)) {
+                /* Fallo de RED, no de validación ni de negocio: el trabajo del
+                   técnico se conserva en la cola local. */
+                if (boton) { boton.disabled = false; boton.innerHTML = boton.dataset.original || "Guardar registro"; }
+                cerrarTrasEncolar(modal, b, v.datos);
+            } else {
+                mostrarToast("No se pudo guardar: " + msg, "error");
+            }
+        });
+    }
+
+    /* Distingue un problema de red de un error del servidor. Solo los fallos
+       de red deben terminar en la cola local: un 400/409 es un problema de
+       datos que el técnico debe corregir. */
+    function esFalloDeRed(error, msg) {
+        if (navigator.onLine === false) return true;
+        var m = String(msg || "");
+        if (/^(401|403|409|412|400|500)\b/.test(m)) return false;
+        if (m.indexOf("HTTP 4") !== -1 || m.indexOf("HTTP 5") !== -1) return false;
+        return /Failed to fetch|NetworkError|network|timeout|TIMEOUT|ERR_INTERNET|ERR_NETWORK|no se pudo completar|Load failed|aborted/i.test(m)
+            || (error && error.name === "TypeError");
+    }
+
+    /* Cierra el modal del registro y lo deja EN COLA, con el diagrama
+       actualizado a «⏳ En cola». Se reutiliza en el arranque offline y en el
+       fallback por error de red. */
+    function cerrarTrasEncolar(modal, bomba, datos) {
+        var item = encolarRegistro(bomba.codigo, datos, bomba);
+
+        /* CASO C — sin red: el cierre de horas va a la cola. Si además hubo un
+           cambio real de estado en el día operativo en curso, el evento de
+           bitácora se encola TAMBIÉN para que `Reporte Base Monitoreo` e `Historial
+           de estados` reflejen el cambio ya, con su badge «⏳ En cola».
+
+           `guardarEventoEstado` detecta la falta de red y encola por su cuenta
+           con clave por bomba+día+turno: dos ediciones offline del mismo turno
+           consolidan un único evento en lugar de duplicarlo al sincronizar. */
+        try {
+            var fechaOp = fechaOperativaDeCaptura();
+            var decision = decidirPuenteEstadoHoras(bomba.codigo, datos, fechaOp);
+            if (decision.puente) {
+                var esEdicion = !!(estado.registros[bomba.codigo]
+                    && estado.registros[bomba.codigo].itemId);
+                puentearEstadoDesdeHoras(bomba.codigo, datos, decision, esEdicion, bomba);
+            }
+        } catch (e) {
+            console.warn("[Registro diario] Puente offline no aplicado: " + e.message);
+        }
+
+        /* El velo de guardado se retira SIEMPRE: si el envío cayó a la cola,
+           el modal se cierra igual y la confirmación aparece limpia. */
+        ocultarGuardando();
+
+        if (modal) {
+            modal.hidden = true;
+            modal.innerHTML = "";
+            document.body.style.overflow = "";
+        }
+        estado.bombaAbierta = null;
+        estado.sucio = false;
+
+        pintarDiagrama();
+        pintarAvance();
+        mostrarToast("Sin conexión: bomba " + bomba.codigo + " guardada en cola. "
+            + "Se enviará automáticamente al recuperar Wi-Fi.", "aviso");
+
+        /* Un solo reintento inmediato si la red volvió mientras se guardaba. */
+        if (navigator.onLine !== false && item) setTimeout(intentarSincronizacion, 1200);
+        return item;
+    }
+
+    /* ---------- Actualización en caliente tras guardar ----------
+       Cuando SharePoint confirma la escritura, NO se recarga toda la lista (dos
+       llamadas REST y un parpadeo). La fila se refleja en memoria con la misma
+       forma que devuelve `getHistoricoForm`, se invalida el estado vigente
+       cacheado de esa bomba y se redibuja respetando el zoom y el pan actuales.
+
+       Así cambian al instante la barra lateral, el ícono, la pastilla de estado,
+       «Registro del día», el badge `✓ Reportada` y la animación de flujo. */
+
+    var CAMPOS_ESTADO = ["estado", "horasOperacion", "horasStandby", "horasDown",
+        "codigoStandby", "codigoDown", "comentario", "observaciones"];
+
+    function reflejarRegistroGuardado(codigo, datos, info) {
+        var turno = normalizarTurno(datos.turno || estado.turno);
+        var envio = idEnvio(estado.fecha, estado.tajo, turno);
+        var registro = envio + "-" + String(codigo).replace(/\D/g, "").slice(-10);
+        var previo = estado.registros[codigo] || {};
+        var nuevoId = (info && info.itemId) || previo.itemId || 0;
+
+        var fila = {
+            id: previo.id || registro,
+            itemId: nuevoId,
+            idEnvio: previo.idEnvio || envio,
+            estacionCodigo: previo.estacionCodigo || "",
+            estacionId: previo.estacionId || String(codigo),
+            fecha: estado.fecha + "T05:00:00Z",
+            cedula: previo.cedula || estado.tecnico || "",
+            tajo: previo.tajo || tajoParaLista(estado.tajo),
+            turno: turno,
+            legado: false,
+            horasOperacion: datos.horasOperacion,
+            horasStandby: datos.horasStandby,
+            horasDown: datos.horasDown,
+            codigoStandby: datos.codigoStandby || "",
+            codigoDown: datos.codigoDown || "",
+            descripcionStandby: descripcionCodigo(datos.codigoStandby),
+            descripcionDown: descripcionCodigo(datos.codigoDown),
+            comentario: datos.observaciones || descripcionCodigo(datos.codigoStandby),
+            observaciones: datos.observaciones || "",
+            rolUsuario: previo.rolUsuario || "",
+            estadoActual: datos.estado,
+            fuente: "SharePoint (formulario)"
+        };
+
+        estado.registros[codigo] = fila;
+
+        /* Caché local que el diagrama consulta para pintar el estado.
+           `origen: "formulario"` y la hora REAL del envío son
+           imprescindibles: con solo `fecha` (la fecha operativa) esta fila
+           parecía de medianoche y cualquier evento de bitácora del mismo día
+           la tapaba, aunque el cierre de horas fuera posterior.
+           OJO: NO se escribe en `estado.estadosPorBomba`. Este mapa es el
+           veredicto EN VIVO que compara `decidirPuenteEstadoHoras()` para
+           saber si hubo cambio real; sobrescribirlo aquí hacía que el delta se
+           midiera contra el estado recién guardado y el puente a bitácora
+           nunca detectara el cambio. El veredicto lo actualiza
+           `guardarEventoEstado()` cuando el evento se escribe de verdad. */
+        var api = window.SPApi;
+        if (api && typeof api.invalidarEstados === "function") {
+            try { api.invalidarEstados(); } catch (e) { /* no crítico */ }
+        }
+
+        /* Se refresca el equipo en el modelo en memoria para que el color, la
+           etiqueta y la HORA salgan del dato recién guardado. */
+        aplicarEstadoEnModelo(codigo, datos.estado, new Date().toISOString(),
+            "formulario", datos.codigoDown || datos.codigoStandby || "");
+        return fila;
+    }
+
+    /* Refleja el estado recién guardado en el modelo en memoria.
+       AUDITORÍA v14.75: antes solo se copiaban `estado` y `estadoNorm`, así
+       que la tarjeta cambiaba de color pero seguía mostrando la HORA del
+       reporte anterior (`estadoFecha` del modelo). Ahora se copian también
+       la hora y el origen, para que el sello de tiempo de la tarjeta sea el
+       del envío real. */
+    function aplicarEstadoEnModelo(codigo, nuevoEstado, cuando, origen, motivo) {
+        var tocar = function (x) {
+            x.estado = nuevoEstado;
+            x.estadoNorm = normalizarEstado(nuevoEstado);
+            if (cuando) x.estadoFecha = cuando;
+            if (origen) x.estadoOrigen = origen;
+            if (motivo != null) {
+                x.estadoMotivo = motivo;
+                var api = window.SPApi;
+                x.estadoMotivoTexto = motivo && api
+                    && typeof api.etiquetaMotivo === "function"
+                    ? api.etiquetaMotivo(motivo) : "";
+            }
+        };
+        (estado.lineas || []).forEach(function (l) {
+            (l.equipos || []).forEach(function (e) {
+                if (e.codigo === codigo) tocar(e);
+            });
+        });
+        (estado.bombas || []).forEach(function (b) {
+            if (b.codigo === codigo) tocar(b);
+        });
+    }
+
+    /* Cuerpo del POST/MERGE. Usa SOLO columnas verificadas de la lista.
+       `d` es obligatorio: si llega vacío se lanza un error CLARO en vez de un
+       `TypeError` opaco, para que el catch del guardado muestre un mensaje
+       útil y no deje el modal colgado. */
+    function construirCuerpo(bomba, d) {
+        if (!d || typeof d !== "object") {
+            throw new Error("Datos del formulario incompletos.");
+        }
+        var n = function (x) { return Number(x) || 0; };
+        var turno = normalizarTurno(d.turno || estado.turno);
+        var envio = idEnvio(estado.fecha, estado.tajo, turno);
+        var registro = envio + "-" + String(bomba.codigo).replace(/\D/g, "").slice(-10);
+        return {
+            Title: registro.slice(0, 255),
+            TAJO: tajoParaLista(estado.tajo),
+            BOMBA: String(bomba.codigo),
+            TURNO: turno || null,
+            ESTADO: d.estado,
+            HORAS_OPERACION: String(Math.round(n(d.horasOperacion) * 10) / 10),
+            HORAS_STANDBY: String(Math.round(n(d.horasStandby) * 10) / 10),
+            COD_STANDBY: d.codigoStandby || null,
+            HORAS_DOWN: String(Math.round(n(d.horasDown) * 10) / 10),
+            COD_DOWN: d.codigoDown || null,
+            OBSERVACIONES: d.observaciones || null,
+            FECHA_CAPTUTA: estado.fecha + "T05:00:00Z",
+            ID_ENVIO: envio,
+            ID_REGISTRO: registro,
+            CEDULA: estado.tecnico ? String(estado.tecnico).slice(0, 255) : null
+        };
+    }
+
+    /* La columna TAJO es un Choice con valores fijos. Se mapea el tajo de
+       CONFIG al valor EXACTO del catálogo de la lista.
+       OJO: RETENCION y EJEMPLO NO figuran en el Choice de la lista. Sus
+       bombas se reportan bajo CRS y COMUNEROS respectivamente, que es el
+       tajo que ya usan los registros existentes. Si no se mapearan, SharePoint
+       rechazaría el valor con un error de opción no válida.
+       Si un tajo no está en el mapa, se envía en mayúsculas y SharePoint
+       responderá con el error real en vez de guardar algo incorrecto. */
+    var TAJO_A_LISTA = {
+        "EWP": "EWP",
+        "TABACO": "TABACO",
+        "EMBALSE 140": "EMBALSE 140",
+        "CRS": "CRS",
+        "LA-PUENTE": "LA PUENTE",
+        "LA PUENTE": "LA PUENTE",
+        "RETENCION": "CRS",
+        "COMUNEROS": "COMUNEROS",
+        "EJEMPLO": "COMUNEROS"
+    };
+    function tajoParaLista(t) {
+        return TAJO_A_LISTA[String(t || "").toUpperCase()] || String(t || "").toUpperCase();
+    }
+
+    /* ---------- Escritura en SharePoint ----------
+       El digest es IMPRESCINDIBLE: sin él SharePoint responde 403. `SPApi` lo
+       usa internamente pero no lo expone, así que esta vista obtiene el suyo
+       con /_api/contextinfo y lo cachea hasta poco antes de caducar.
+       No se modifica la capa existente: `SPApi.fetchJson` sí es público y se
+       reutiliza para todas las peticiones. */
+    var digestCache = { valor: "", expira: 0 };
+
+    function obtenerDigest() {
+        if (digestCache.valor && Date.now() < digestCache.expira) {
+            return Promise.resolve(digestCache.valor);
+        }
+        var base = (window.CONFIG && CONFIG.sharePoint && CONFIG.sharePoint.siteUrl) || "";
+        if (!base) return Promise.reject(new Error("siteUrl no configurada en CONFIG."));
+        return fetch(base.replace(/\/+$/, "") + "/_api/contextinfo", {
+            method: "POST",
+            headers: {
+                "Accept": "application/json;odata=verbose",
+                "Content-Type": "application/json;odata=verbose"
+            },
+            credentials: "include"
+        }).then(function (r) {
+            if (!r.ok) throw new Error("HTTP " + r.status + " al pedir el token de seguridad");
+            return r.json();
+        }).then(function (j) {
+            var info = (j && j.d && j.d.GetContextWebInformation) || {};
+            var valor = info.FormDigestValue || "";
+            if (!valor) throw new Error("SharePoint no devolvió el token de seguridad.");
+            var vida = Number(info.FormDigestTimeoutSeconds) || 1800;
+            digestCache = {
+                valor: valor,
+                expira: Date.now() + Math.max(60, vida - 120) * 1000
+            };
+            return valor;
+        });
+    }
+
+    /* POST/PATCH con digest. Reintenta UNA vez si el token caducó (403):
+       se descarta el cache, se pide uno nuevo y se repite. */
+    function escribir(endpoint, cuerpo, opciones) {
+        var api = window.SPApi;
+        if (!api || typeof api.fetchJson !== "function") {
+            return Promise.reject(new Error("La capa de SharePoint no está disponible."));
+        }
+        var opt = opciones || {};
+        function intento(reintentar) {
+            return obtenerDigest().then(function (digest) {
+                var headers = {
+                    "Content-Type": "application/json;odata=nometadata",
+                    "Accept": "application/json;odata=nometadata",
+                    "X-RequestDigest": digest
+                };
+                if (opt.merge) {
+                    headers["X-HTTP-Method"] = "MERGE";
+                    headers["IF-MATCH"] = opt.etag || "*";
+                }
+                return api.fetchJson(endpoint, {
+                    method: "POST",
+                    headers: headers,
+                    body: JSON.stringify(cuerpo)
+                }).catch(function (error) {
+                    var msg = String((error && error.message) || error);
+                    if (reintentar && msg.indexOf("403") !== -1) {
+                        digestCache = { valor: "", expira: 0 };
+                        return intento(false);
+                    }
+                    throw error;
+                });
+            });
+        }
+        return intento(true);
+    }
+
+    /* Inserta una fila nueva. */
+    function insertarFila(cuerpo) {
+        return escribir("web/lists(guid'" + listaRegistros() + "')/items", cuerpo, { merge: false })
+            .then(function (res) {
+                /* El POST devuelve la fila creada con su ID. Se normaliza para
+                   que el llamador pueda registrar el itemId sin otra consulta. */
+                var fila = (res && (res.d && res.d) || res || {});
+                return { ID: Number(fila.ID) || 0, fila: fila };
+            });
+    }
+
+    /* Actualiza una fila existente. MERGE + IF-MATCH para concurrencia
+       optimista: si otra persona la cambió, el servidor responde 412 y no se
+       sobrescribe el trabajo ajeno. */
+    function actualizarFila(itemId, cuerpo) {
+        return escribir("web/lists(guid'" + listaRegistros() + "')/items(" + Number(itemId) + ")",
+            cuerpo, { merge: true, etag: "*" });
+    }
+
+    /* Comprueba si ya existe la fila del TURNO consultado. Devuelve el ID o
+       "" si no hay. La llave es TAJO + FECHA + TURNO + BOMBA: un `Diurno`
+       confirmado no bloquea el registro del `Nocturno`.
+
+       Un registro legado (sin `TURNO`) de esa fecha SÍ se devuelve: es el
+       consolidado de 24 h y no debe sobrescribirse con una fila de 12 h. */
+    function existeFila(codigo, tajo, fecha, turno) {
+        var api = window.SPApi;
+        var lista = listaRegistros();
+        var tn = normalizarTurno(turno || estado.turno);
+        var filtro = "BOMBA eq '" + String(codigo).replace(/'/g, "''") + "'"
+            + " and TAJO eq '" + tajoParaLista(tajo).replace(/'/g, "''") + "'"
+            + " and FECHA_CAPTUTA ge '" + fecha + "T00:00:00Z'"
+            + " and FECHA_CAPTUTA lt '" + fecha + "T23:59:59Z'";
+        if (tn) filtro += " and (TURNO eq '" + tn + "' or TURNO eq null)";
+        var endpoint = "web/lists(guid'" + lista + "')/items?$select=ID,TURNO&$filter="
+            + encodeURIComponent(filtro);
+        return api.fetchJson(endpoint).then(function (j) {
+            var filas = (j && ((j.d && j.d.results) || j.value)) || [];
+            if (!filas.length) return "";
+            /* Preferencia: la fila del MISMO turno; si solo hay legado, esa. */
+            var misma = filas.filter(function (x) {
+                return normalizarTurno(x.TURNO) === tn;
+            });
+            if (misma.length) {
+                return misma.sort(function (a, b) {
+                    return (Number(b.ID) || 0) - (Number(a.ID) || 0);
+                })[0].ID;
+            }
+            var legado = filas.filter(function (x) { return !normalizarTurno(x.TURNO); });
+            if (legado.length) {
+                return legado.sort(function (a, b) {
+                    return (Number(b.ID) || 0) - (Number(a.ID) || 0);
+                })[0].ID;
+            }
+            return "";
+        });
+    }
+
+    function listaRegistros() {
+        if (!LISTA_REGISTROS) {
+            LISTA_REGISTROS = String(
+                (window.CONFIG && CONFIG.sharePoint && CONFIG.sharePoint.lists
+                    && CONFIG.sharePoint.lists.registrosForm) || ""
+            ).replace(/[{}]/g, "");
+        }
+        return LISTA_REGISTROS;
+    }
+
+    /* ---------- Avisos ----------
+       Toast PROPIO (no Swal): funciona sin conexión, respeta el área segura
+       inferior y está aislado del resto de la Intranet. */
+
+    var toastTimer = 0;
+    /* Velo de progreso del guardado: temporizador y marca de inicio. */
+    var guardandoTimer = 0;
+    var guardandoDesde = 0;
+
+    function mostrarToast(mensaje, tipo) {
+        var caja = $("#rd-toast");
+        var txt = $("[data-rd-toast-txt]");
+        var ico = caja ? caja.querySelector(".rd-toast-icono") : null;
+        if (!caja || !txt) {
+            console[tipo === "error" ? "warn" : "log"]("[Registro diario] " + mensaje);
+            return;
+        }
+        caja.classList.toggle("is-error", tipo === "error");
+        caja.classList.toggle("is-aviso", tipo === "aviso");
+        caja.classList.toggle("is-confirmacion", tipo === "ok");
+        if (ico) {
+            ico.className = "rd-toast-icono "
+                + (tipo === "error" ? "fas fa-exclamation-circle"
+                    : (tipo === "aviso" ? "fas fa-cloud-upload-alt" : "fas fa-check-circle"));
+        }
+        txt.textContent = mensaje;
+        caja.hidden = false;
+
+        /* Barra de progreso: se reinicia en cada aviso para que el usuario vea
+           cuánto falta para que se cierre solo. */
+        var barra = caja.querySelector(".rd-toast-progreso");
+        if (barra) {
+            barra.style.animation = "none";
+            /* Forzar reflow antes de relanzar la animación, si no el navegador
+               la agrupa y la barra no se reinicia. */
+            void barra.offsetWidth;
+            var ms = tipo === "error" ? 6000 : (tipo === "ok" ? 3000 : 3800);
+            barra.style.animation = "rd-toast-progreso " + ms + "ms linear forwards";
+        }
+
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { caja.hidden = true; },
+            tipo === "error" ? 6000 : (tipo === "ok" ? 3000 : 3800));
+    }
+
+    function cerrarToast() {
+        var caja = $("#rd-toast");
+        if (caja) caja.hidden = true;
+        if (toastTimer) { clearTimeout(toastTimer); toastTimer = 0; }
+    }
+
+    /* Velo de progreso del guardado. Se pinta mientras SharePoint confirma y
+       se retira SIEMPRE en el `finally`, para que el modal nunca quede
+       "pensando" si la petición falla o expira la sesión. */
+    function mostrarGuardando(texto) {
+        var velo = document.getElementById("rd-guardando");
+        if (!velo) return;
+        var txt = velo.querySelector("[data-rd-guardando-txt]");
+        if (txt && texto) txt.textContent = texto;
+        velo.hidden = false;
+        guardandoDesde = Date.now();
+        /* Red de seguridad: si por cualquier motivo la promesa nunca se
+           resolviera, el velo se retira solo a los 25 s en vez de quedarse
+           pegado tapando la vista. */
+        if (guardandoTimer) clearTimeout(guardandoTimer);
+        guardandoTimer = setTimeout(function () { ocultarGuardando(); }, 25000);
+    }
+
+    function ocultarGuardando() {
+        var velo = document.getElementById("rd-guardando");
+        if (velo) velo.hidden = true;
+        if (guardandoTimer) { clearTimeout(guardandoTimer); guardandoTimer = 0; }
+        guardandoDesde = 0;
+    }
+
+    /* ---------- Carga del contexto ---------- */
+
+    function recargarRegistros() {
+        return cargarRegistros(estado.tajo, estado.fecha).then(function (idx) {
+            estado.registros = idx;
+            pintarAvance();
+            return idx;
+        });
+    }
+
+    /* Carga completa al cambiar de tajo o de fecha.
+       La guardia `peticion` descarta respuestas de un contexto anterior: si
+       se cambia de tajo muy rápido, la respuesta lenta no pisa el diagrama
+       nuevo.
+
+       `silencioso = true` lo usa la compuerta de refresco automático: hace
+       exactamente la misma lectura y repintado, pero SIN pasar por el estado
+       «Cargando…» y sin mostrar errores bloqueantes. Así el refresco de fondo
+       no produce parpadeos ni borra el encuadre (zoom/pan) que el técnico
+       tenga puesto. */
+
+    /* Un fallo de red se reconoce por el mensaje del navegador o porque el
+       propio `navigator.onLine` ya dice que no hay red. Playwright, los
+       cortafuegos y el Wi-Fi de la mina producen variantes distintas. */
+    function esFalloDeRed(error) {
+        if (navigator.onLine === false) return true;
+        var m = String((error && error.message) || error || "").toLowerCase();
+        return m.indexOf("failed to fetch") !== -1
+            || m.indexOf("networkerror") !== -1
+            || m.indexOf("network request failed") !== -1
+            || m.indexOf("load failed") !== -1
+            || m.indexOf("err_internet_disconnected") !== -1;
+    }
+
+    /* Arranque y refresco SIN red: se construye el modelo con CONFIG y se
+       hidrata con la caché ligera guardada en el dispositivo. Así el técnico
+       puede seguir abriendo bombas y encolando registros. */
+    function cargarContextoOffline(callado) {
+        var cache = leerCacheContexto();
+        estado.estadosPorBomba = (cache && cache.estadosPorBomba) || {};
+        estado.registros = {};
+        if (cache && cache.registros && cache.tajo
+            && normalizarClaveTajo(cache.tajo) === normalizarClaveTajo(estado.tajo)
+            && cache.fecha === estado.fecha
+            && normalizarTurno(cache.turno || "") === normalizarTurno(estado.turno)) {
+            estado.registros = cache.registros;
+        }
+        var mOff = construirModelo(estado.tajo);
+        estado.lineas = mOff.lineas;
+        estado.bombas = mOff.bombas;
+        estado.cargando = false;
+        estado.__lecturaHecha = true;
+        pintarBarra();
+
+        if (!mOff.bombas.length) {
+            if (!callado) {
+                mostrarEstado("vacio", "El tajo " + nombreTajo(estado.tajo)
+                    + " no tiene bombas configuradas en CONFIG.geometria.recorridos.");
+            }
+            /* Sin bombas no habrá diagrama: el esqueleto se retira para no
+               dejar cajitas animando indefinidamente. */
+            ocultarEsqueletoDiagrama();
+            if (estado.modo === "matriz") {
+                pintarMatriz();
+                refrescarBitacora();
+            }
+            return;
+        }
+
+        /* La cola manda: cualquier bomba pendiente de envío NO cuenta como
+           reportada aunque la caché tuviera una fila vieja. */
+        Object.keys(estado.registros).forEach(function (cod) {
+            if (estaEnCola(cod)) delete estado.registros[cod];
+        });
+
+        /* Y al revés: si hay ítems en cola para este tajo y fecha que no
+           estaban en la caché, se reflejan como "en cola" igual. */
+        (cola.items || []).forEach(function (it) {
+            if (normalizarClaveTajo(it.tajo) !== normalizarClaveTajo(estado.tajo)) return;
+            if (it.fecha !== estado.fecha) return;
+            if (normalizarTurno(it.turno) !== normalizarTurno(estado.turno)) return;
+            aplicarEstadoEnModelo(it.bomba, it.estado);
+        });
+
+        /* `mostrarEstado("ok")` es obligatorio: sin él el contenedor del
+           diagrama sigue oculto tras un fallo de red y el técnico ve la
+           pantalla vacía. Se muestra el diagrama y no un error bloqueante.
+           En modo matriz se repinta la matriz para no des-ocultar el
+           diagrama por detrás. */
+        mostrarEstado("ok", "");
+        repintarVistaActiva();
+        pintarCola();
+        if (!callado) {
+            mostrarToast("Sin conexión: trabajando con los datos guardados en el "
+                + "dispositivo. Lo que registres quedará en cola.", "aviso");
+        }
+    }
+
+    /* Descarta las cachés propias de la VISTA (no las de SPApi). Se llama
+       cuando se guarda algo: el próximo pintado debe releer.
+       `histCache` se conserva si hay un corte histórico activo, porque su
+       contenido pertenece a la fecha filtrada y no a «hoy». */
+    function invalidarCachesVista() {
+        histFormCache = null;
+        histFormEnCurso = null;
+        /* `histCache` guarda el corte de la FECHA consultada, no el estado en
+           vivo: se conserva mientras haya una fecha histórica activa, venga
+           del Reporte Base Monitoreo o de la fecha operativa de la captura. */
+        if (!modoCorte()) {
+            histCache = { fecha: "", porBomba: {}, eventos: [], cargando: false };
+        }
+        matrizBombasCache = null;
+        /* El «último estado reportado» de cada bomba se memoiza sobre las dos
+           fuentes de arriba: si alguna cambia, el memo queda obsoleto. Se pone
+           en `null` (no en `{}`) para que `ultimoReportado()` lo reconstruya;
+           un objeto vacío es truthy y dejaría todas las bombas sin estado. */
+        ultimoReportadoCache = null;
+    }
+    /* Se expone para que el guardado de horas (y de estado) invalide la caché
+       de la vista y el próximo pintado relea el cierre recién creado. */
+    window.__rdInvalidarVista = invalidarCachesVista;
+
+    function cargarContexto(silencioso) {
+        var callado = silencioso === true;
+        var mi = ++estado.peticion;
+        if (!callado) {
+            estado.cargando = true;
+            mostrarEstado("cargando", "");
+        }
+
+        /* ARRANQUE EN FRÍO: el esqueleto del diagrama se muestra solo si aún
+           no hay NADA que enseñar. Con caché hidratada se pinta el dato real
+           desde el primer frame y el esqueleto nunca aparece. */
+        if (!callado && estado.modo !== "matriz"
+            && !estado.lineas.length && !estado.__lecturaHecha) {
+            pintarEsqueletoDiagrama();
+        }
+
+        /* ESQUELETO AL CAMBIAR DE CONTEXTO (tajo, fecha o turno).
+           Antes la pantalla se quedaba «fría» con el diagrama del tajo anterior
+           durante 5–7 s hasta que llegaban los datos nuevos, sin ninguna señal
+           de que algo estaba pasando. Ahora:
+             · se atenúa el diagrama anterior (no se borra: si la lectura falla,
+               el técnico sigue viendo el esquema previo),
+             · se pone el esqueleto de cajas animadas con la forma del nuevo
+               tajo, y
+             · se marca el lienzo como «cargando» para lectores de pantalla.
+           En un refresco silencioso (tick de 15 s) esto NO se hace: el usuario
+           está viendo datos válidos y no hay que parpadear. */
+        if (!callado && estado.modo !== "matriz") {
+            estado.lineas = [];
+            estado.bombas = [];
+            mostrarEstado("cargando", "");
+            limpiarDiagramaParaCarga();
+            pintarEsqueletoDiagrama();
+        }
+
+        /* Sin red declarada no se intenta SharePoint. */
+        if (navigator.onLine === false) {
+            cargarContextoOffline(callado);
+            return Promise.resolve();
+        }
+
+        /* CLAVE DEL REFRESCO ENTRE TABLETS: vaciar TODOS los cachés en
+           memoria antes de preguntar. Solo con `invalidarEstados()` quedaban
+           dos cachés vivas —el histórico por fecha de `getHistoricoForm` y el
+           mapa de estaciones— y la vista repintaba exactamente lo mismo
+           aunque SharePoint ya tuviera el dato nuevo. También se pide sin
+           caché HTTP (lo hace `fetchJson` para todo GET). */
+        var api = window.SPApi;
+        try {
+            if (api && typeof api.invalidarTodo === "function") api.invalidarTodo();
+            else if (api && typeof api.invalidarEstados === "function") api.invalidarEstados();
+            /* Las cachés propias de la VISTA también se tiran: el cierre de
+               horas recién guardado debe aparecer en el historial sin esperar
+               al siguiente tick, y los conteos de bombas pueden haber
+               cambiado. */
+            invalidarCachesVista();
+        } catch (e) { /* la invalidación nunca debe romper la carga */ }
+
+        return Promise.all([cargarEstados(), cargarRegistros(estado.tajo, estado.fecha).catch(function (e) {
+            return { __error: e };
+        })]).then(function (res) {
+            if (mi !== estado.peticion) return;         // respuesta obsoleta
+            estado.estadosPorBomba = res[0] || {};
+            var idx = res[1];
+            var errorRegs = idx && idx.__error ? idx.__error : null;
+            estado.registros = errorRegs ? {} : (idx || {});
+
+            /* MODO ESTADO (v14.72): el badge y la hora salen del MISMO
+               veredicto que pinta el color (`estado.estadosPorBomba`), que ya
+               está dentro de cada equipo del modelo (`estadoFecha`,
+               `estadoOrigen`). NO se escribe en `estado.registros`: ese mapa es
+               exclusivo de los cierres de horas de `BomRegistrosForm`, y meter
+               ahí un evento de bitácora haría que el modal de horas creyera
+               que «ya existe un registro» y bloqueara al Técnico. */
+            if (estado.modo === "estado" && api
+                && typeof api.getEstadosBitacora === "function") {
+                try {
+                    api.getEstadosBitacora().then(function () {
+                        repintarVistaActiva();
+                    }).catch(function () { /* la bitácora es opcional */ });
+                } catch (e) { /* nunca rompe la carga */ }
+            }
+
+            /* Un registro en curso de envío NUNCA se sobrescribe con lo que
+               devuelva SharePoint: el ítem en cola manda hasta que su POST
+               confirme 200/201. Esto mantiene la insignia «⏳ En cola». */
+            (cola.items || []).forEach(function (it) {
+                if (normalizarClaveTajo(it.tajo) !== normalizarClaveTajo(estado.tajo)) return;
+                if (it.fecha !== estado.fecha) return;
+                if (normalizarTurno(it.turno) !== normalizarTurno(estado.turno)) return;
+                delete estado.registros[it.bomba];
+            });
+
+            var modelo = construirModelo(estado.tajo);
+            estado.lineas = modelo.lineas;
+            estado.bombas = modelo.bombas;
+            estado.cargando = false;
+            /* La primera lectura REAL ya terminó: desde aquí sí se pueden
+               mostrar vacíos y errores, y los esqueletos se sustituyen por el
+               contenido definitivo en el mismo frame. */
+            estado.__lecturaHecha = true;
+            pintarBarra();
+
+            /* En modo matriz NO se exige que el tajo activo tenga bombas: la
+               matriz muestra todos los tajos. Se pinta y se termina aquí. */
+            if (estado.modo === "matriz") {
+                guardarCacheContexto();
+                mostrarEstado("ok", "");
+                /* Lectura exitosa de datos: es la hora que muestra la barra
+                   superior, independiente del ciclo de sellos. */
+                gate.ultimoChequeo = Date.now();
+                pintarFiltrosPanel();
+                pintarMatriz();
+                pintarActualizado();
+                refrescarBitacora();
+                return;
+            }
+
+            if (!modelo.bombas.length) {
+                if (!callado) {
+                    mostrarEstado("vacio", "El tajo " + nombreTajo(estado.tajo)
+                        + " no tiene bombas configuradas en CONFIG.geometria.recorridos.");
+                }
+                /* Sin bombas no habrá SVG: el esqueleto se retira para no
+                   dejar cajitas animando bajo un aviso de vacío. */
+                ocultarEsqueletoDiagrama();
+                return;
+            }
+
+            // Se hidrata la caché ligera para el próximo arranque sin red.
+            guardarCacheContexto();
+
+            /* `pintarDiagrama` no toca `vista.zoom` ni `vista.x/y`: el
+               encuadre elegido por el usuario se conserva también aquí.
+               `mostrarEstado("ok")` es imprescindible: sin él el diagrama
+               seguiría oculto si veníamos de un «Cargando…» o de un error. */
+            mostrarEstado("ok", "");
+            pintarDiagrama();
+
+            /* Los registros pueden fallar sin impedir la captura: el diagrama
+               se dibuja igual y se avisa que el avance no pudo calcularse.
+               Si el fallo es de RED se degrada en silencio a la caché local:
+               el técnico sigue viendo el diagrama y puede encolar. */
+            if (errorRegs) {
+                if (callado || esFalloDeRed(errorRegs)) {
+                    console.warn("[Registro diario] Refresco sin registros frescos: "
+                        + (errorRegs.message || errorRegs));
+                } else {
+                    mostrarEstado("error", "No se pudieron leer los registros de "
+                        + fechaLarga(estado.fecha) + ": " + (errorRegs.message || errorRegs)
+                        + ". El diagrama se muestra sin el avance de captura.");
+                }
+            }
+        }).catch(function (error) {
+            if (mi !== estado.peticion) return;
+            /* Un fallo de RED no es un error de la vista: `navigator.onLine`
+               puede seguir diciendo «true» cuando la Wi-Fi de la mina se cae,
+               el proxy corta o SharePoint no responde. En ese caso se cae a la
+               caché local y se permite seguir capturando en cola, en lugar de
+               ocultar el diagrama con un mensaje de error bloqueante. */
+            if (esFalloDeRed(error)) {
+                cargarContextoOffline(callado);
+                return;
+            }
+            estado.cargando = false;
+            pintarBarra();
+            /* Si el fallo ocurre con el esqueleto de cambio de contexto en
+               pantalla, hay que retirarlo: dejar cajas animando indefinidamente
+               bajo un mensaje de error confunde. */
+            ocultarEsqueletoDiagrama();
+            if (callado) {
+                console.warn("[Registro diario] Refresco silencioso fallido: "
+                    + ((error && error.message) || error));
+                return;
+            }
+            mostrarEstado("error", "No se pudo cargar la vista: "
+                + ((error && error.message) || error));
+        });
+    }
+
+    /* ---------- Arranque ---------- */
+
+    function identificarTecnico() {
+        var api = window.SPApi;
+        if (api && typeof api.getCurrentUser === "function") {
+            /* UNA sola llamada. Sin red `getCurrentUser()` NO devuelve una
+               promesa rechazada: el `fetch` interno lanza de forma SÍNCRONA
+               («Failed to fetch»), así que hay que envolverla en try/catch y
+               no volver a invocarla después: la segunda llamada escapaba del
+               try y rompía el arranque offline. */
+            var u = null;
+            try {
+                u = api.getCurrentUser();
+            } catch (e) {
+                u = null;
+            }
+            if (u && u.Title) return u.Title;
+            if (typeof u === "string" && u) return u;
+            if (u && typeof u.then === "function") {
+                u.then(function (u2) {
+                    if (u2 && u2.Title) {
+                        estado.tecnico = u2.Title;
+                        pintarBarra();
+                    }
+                }).catch(function () { });
+            }
+        }
+        var el = document.querySelector("[data-usuario-nombre]");
+        var texto = el ? String(el.textContent || "").trim() : "";
+        return texto && texto !== "Intranet corporativa" ? texto : "";
+    }
+
+    function iniciar() {
+        if (!document.querySelector("[data-rd-svg]")) return;
+
+        /* Contexto guardado en el dispositivo: es la única fuente cuando la
+           app se abre en frío y sin red. */
+        var cache = leerCacheContexto();
+
+        /* ORDEN CRÍTICO DEL ARRANQUE EN FRÍO (v14.68/v14.69)
+           ------------------------------------------------------------
+           1. PERFIL desde `localStorage` (`rd_usuario_v1`) — sobrevive al
+              cierre total de la app; ni sessionStorage ni memoria sirven.
+           2. Identidad del técnico (sesión → perfil guardado → caché).
+           3. `loginName` normalizado.
+           4. SOLO ENTONCES se valida `rd_rol_v1`, que compara contra esos
+              valores. Antes se validaba con `estado.loginName` vacío y el rol
+              guardado se descartaba por comparar contra "" — el arranque en
+              frío caía a solo vista mientras el mensaje decía lo contrario. */
+        var api = window.SPApi;
+        var perfil = null;
+        try {
+            perfil = api && typeof api.usuarioActual === "function" ? api.usuarioActual() : null;
+        } catch (e) { perfil = null; }
+
+        estado.tecnico = identificarTecnico()
+            || (perfil && perfil.Title)
+            || (cache && cache.tecnico) || "";
+        estado.loginName = String((perfil && perfil.LoginName)
+            || estado.loginName || (cache && cache.loginName) || "").toLowerCase();
+
+        /* Repaso del rol cacheado: si `cargarPermisos()` ya se resolvió antes
+           de que hubiera identidad, ahora sí se puede hidratar. Es idempotente
+           y no vuelve a pedir nada al servidor. */
+        if (!navigator.onLine || permisos.sinRed) {
+            var cacheRol = rolCacheadoValido(null);
+            if (cacheRol && (!permisos.cargado || permisos.origen === "sin-permiso"
+                || (permisos.sinVerificar && !permisos.rol))) {
+                aplicarPermisos({
+                    disponible: false, fallo: "red", usuario: null, cache: cacheRol
+                }, "cache");
+            }
+        }
+
+        /* Turno y fecha operativa se calculan juntos en UTC-5: en madrugada
+           el turno es `Nocturno` y la fecha operativa es la de ayer. */
+        var ahora = turnoActual();
+        estado.turno = ahora.turno;
+        estado.fecha = ahora.fecha;
+
+        var tajos = tajosDisponibles();
+        if (!tajos.length && cache && cache.tajos && cache.tajos.length) {
+            tajos = cache.tajos.slice();
+        }
+        var prefiere = ["TABACO", "EWP"];
+        estado.tajo = "";
+        for (var i = 0; i < prefiere.length && !estado.tajo; i++) {
+            for (var j = 0; j < tajos.length; j++) {
+                if (normalizarClaveTajo(tajos[j]) === prefiere[i]) { estado.tajo = tajos[j]; break; }
+            }
+        }
+        if (!estado.tajo) estado.tajo = tajos[0] || "";
+        /* Si la caché apunta a un tajo que ya no está en la lista, se respeta
+           el de la caché para no dejar el diagrama vacío sin red. */
+        if (!estado.tajo && cache && cache.tajo) estado.tajo = cache.tajo;
+
+        /* `estado.estaciones` YA viene resuelto desde arrancar(): no se
+           vuelve a asignar aquí con la versión síncrona, que devolvía [] y
+           dejaba el diagrama sin bombas. */
+        pintarBarra();
+
+        var selTajo = $("[data-rd-tajo]");
+        var inputFecha = $("[data-rd-fecha]");
+
+        if (selTajo) {
+            selTajo.addEventListener("change", function () {
+                var nuevo = selTajo.value;
+                if (nuevo === estado.tajo) return;
+                if (!confirmarCambioContexto()) {
+                    selTajo.value = estado.tajo;
+                    return;
+                }
+                estado.tajo = nuevo;
+                recalcularTajoPermitido();
+                cargarContexto();
+            });
+        }
+
+        if (inputFecha) {
+            inputFecha.max = hoyBogota();
+            inputFecha.addEventListener("change", function () {
+                var f = String(inputFecha.value || "").trim();
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) return;
+                if (!confirmarCambioContexto()) {
+                    inputFecha.value = estado.fecha;
+                    return;
+                }
+                estado.fecha = f;
+                /* FECHA HISTÓRICA: además de recargar el contexto, hay que
+                   traer a SharePoint los registros de ESE día para que el
+                   diagrama resuelva con `resolverEstadoBombaEnFecha()`. Sin
+                   esta carga las tarjetas se quedarían con el estado de hoy.
+                   Con la fecha de hoy o sin red se mantiene el flujo normal. */
+                if (esFechaHistorica(f)) {
+                    histCache = { fecha: "", porBomba: {}, eventos: [], cargando: false };
+                    histEnCurso = null;
+                    cargarCorteHistorico(f).then(function () {
+                        cargarContexto();
+                        repintarDiagramaSiAplica();
+                    });
+                } else {
+                    histCache = { fecha: "", porBomba: {}, eventos: [], cargando: false };
+                    histEnCurso = null;
+                    cargarContexto();
+                }
+            });
+        }
+
+        /* Selector compacto de turno. Al cambiarlo se recarga el contexto
+           (registros, avance, diagrama) sin tocar la compuerta de 30 s, que
+           sigue viva y sigue vigilando permisos. */
+        var selTurno = $("[data-rd-turno]");
+        if (selTurno) {
+            selTurno.addEventListener("change", function () {
+                var nuevo = normalizarTurno(selTurno.value);
+                if (!nuevo || nuevo === normalizarTurno(estado.turno)) return;
+                if (!confirmarCambioContexto()) {
+                    selTurno.value = normalizarTurno(estado.turno) || "Diurno";
+                    return;
+                }
+                estado.turno = nuevo;
+                pintarTurno();
+                cargarContexto();
+            });
+        }
+
+        cargarContexto();
+    }
+
+    /* Al cambiar de tajo o fecha con el modal abierto y con cambios, se
+       pregunta antes de descartar el borrador. */
+    function confirmarCambioContexto() {
+        var modal = $("[data-rd-modal]");
+        if (!modal || modal.hidden) return true;
+        if (!estado.bombaAbierta) return true;
+        if (!hayCambiosSinGuardar(modal)) return true;
+        return window.confirm("Hay cambios sin guardar en la bomba "
+            + estado.bombaAbierta.codigo + ". ¿Descartarlos y cambiar de contexto?");
+    }
+
+    /* Reintento de carga si las estaciones no estaban listas al arrancar.
+       `SPApi.getMapaEstaciones()` devuelve una promesa; se resuelve UNA vez y
+       el resultado se reutiliza en todo el módulo. */
+    function esperarEstaciones() {
+        var api = window.SPApi;
+        if (!api || typeof api.getMapaEstaciones !== "function") {
+            return Promise.resolve([]);
+        }
+        var p;
+        try {
+            p = api.getMapaEstaciones();
+        } catch (e) {
+            return Promise.resolve([]);
+        }
+        if (p && typeof p.then === "function") {
+            return p.then(function (mapa) {
+                return normalizarEstaciones(mapa || {});
+            }).catch(function (error) {
+                console.warn("[Registro diario] No se pudo leer el mapa de estaciones: "
+                    + (error && error.message));
+                return [];
+            });
+        }
+        return Promise.resolve(normalizarEstaciones(p || {}));
+    }
+
+    function arrancar() {
+        limpiarParametroRecarga();
+        /* El modo se resuelve ANTES de pintar nada: `?modo=estado` oculta la
+           fecha y el turno desde el primer fotograma, sin parpadeo. */
+        estado.modo = modoDesdeUrl();
+        aplicarModo(true);
+        pintarConexion();
+        pintarVersion();
+        pintarUltimoChequeo();
+        enlazarDrawer();
+        enlazarEventosRed();
+        enlazarGate();
+        enlazarPestanas();
+        enlazarRefresco();
+        enlazarModo();
+        enlazarMatriz();
+        enlazarBitacora();
+        enlazarFiltrosPanel();
+        pintarFiltrosPanel();
+        sonidoActivo = leerPreferencia(CLAVE_SONIDO, true);
+        alertasActivas = leerPreferencia(CLAVE_ALERTAS, true);
+        pintarAjustes();
+        pintarActualizado();
+        enlazarAlertas();
+        cargarColaGuardada();
+
+        /* Diagnóstico de permisos + Fase 4: el resultado YA manda en la UI.
+           Se lanza en paralelo y, mientras no llegue, la vista arranca en
+           solo lectura: el mínimo privilegio como estado inicial evita que
+           un clic rápido alcance un botón antes de saber el rol. */
+        cargarPermisos();
+
+        /* Sin red NO se espera a las estaciones: ese `getMapaEstaciones` puede
+           tardar o colgarse y dejaría la pantalla en "Cargando…". Se arranca
+           de inmediato con la topología de CONFIG y la caché local. */
+        if (navigator.onLine === false) {
+            estado.estaciones = [];
+            iniciar();
+            iniciarPwa();
+            return;
+        }
+
+        /* Con red, pero con un límite: si SharePoint no responde en 9 s se
+           arranca igual en modo degradado con lo que haya en caché. */
+        var resuelto = false;
+        var limite = setTimeout(function () {
+            if (resuelto) return;
+            resuelto = true;
+            if (!estado.tajo) { estado.estaciones = []; iniciar(); }
+        }, 9000);
+
+        esperarEstaciones().then(function (est) {
+            if (resuelto) return;
+            resuelto = true;
+            clearTimeout(limite);
+            estado.estaciones = est;
+            iniciar();
+            setTimeout(intentarSincronizacion, 900);
+            /* La compuerta arranca cuando ya hay datos: su primer tick solo
+               memoriza el sello, no recarga nada. */
+            setTimeout(arrancarGate, 2500);
+        }).catch(function () {
+            if (resuelto) return;
+            resuelto = true;
+            clearTimeout(limite);
+            estado.estaciones = [];
+            iniciar();
+            setTimeout(arrancarGate, 2500);
+        });
+
+        iniciarPwa();
+    }
+
+    /* Carga la cola persistida y refresca la interfaz. */
+    function cargarColaGuardada() {
+        cola.items = leerCola();
+        cola.items.forEach(function (it) {
+            // Tras recargar la página ningún envío está realmente en curso.
+            if (it.sync === "enviando") it.sync = "esperando";
+        });
+        pintarCola();
+        pintarSesion();
+    }
+
+    /* ============================================================
+       COMPUERTA DE REFRESCO (60 s)
+       ------------------------------------------------------------
+       Consultar la lista completa cada minuto saturaria SharePoint sin
+       necesidad. Aquí solo se pide el SELLO de la lista —fechas de
+       modificación/borrado y número de ítems— que son ~150 bytes. Solo si
+       el sello cambió se dispara la relectura real, y esa relectura es
+       silenciosa: ni «Cargando…», ni parpadeo, ni pérdida de zoom/pan.
+
+       Guardas obligatorias antes de cada ping:
+         · pestaña visible
+         · con red
+         · modal de bomba cerrado
+         · sin cambios sin guardar en el modal
+       Nunca se toca `rd_cola_offline_v1`: los ítems «⏳ En cola» mandan.
+       ============================================================ */
+
+    /* 30 s: la mitad que el mapa. Dos tablets en el mismo tajo deben
+       converger en menos de medio minuto, y el sello son ~440 bytes por
+       lista: dos listas cada 30 s sigue siendo nada frente a releer 2800
+       filas. */
+    var TICK_MS = 10000;          // cadencia de la compuerta
+    var MAX_FALLOS = 2;           // fallos seguidos antes de aplicar backoff
+
+    var gate = {
+        timer: 0,
+        sello: "",                // último sello conocido (AMBAS listas)
+        selloPermisos: "",        // sello BomUsers/BomRoles/BomConfig
+        firma: "",                // firma de los permisos efectivos vigentes
+        fallos: 0,
+        detenido: false,          // true tras un 401: no se reintenta solo
+        enCurso: false,
+        ultimoChequeo: 0          // marca de tiempo del último ping exitoso
+    };
+
+    /* Cola de re-ejecución del refresco en vivo. `refrescoEnVuelo` es la
+       promesa activa; `refrescoPendiente` anota que llegó otra señal mientras
+       tanto (dos técnicos escribiendo a la vez, BroadcastChannel + tick). */
+    var refrescoEnVuelo = null;
+    var refrescoPendiente = false;
+
+    function gatePuedeCorrer() {
+        if (gate.detenido) return false;
+        if (gate.enCurso) return false;
+        if (navigator.onLine === false) return false;
+        /* CORTE HISTÓRICO: con una fecha filtrada la vista NO debe refrescarse
+           sola. Un tick de 15 s repintaría la matriz con el estado de hoy y
+           borraría el día que el usuario está consultando. Se reanuda en
+           cuanto se limpia el filtro. */
+        if (modoCorte()) return false;
+        try {
+            if (document.visibilityState && document.visibilityState !== "visible") return false;
+        } catch (e) { /* sin visibilityState se asume visible */ }
+        var modal = $("[data-rd-modal]");
+        if (modal && !modal.hidden) return false;              // modal abierto
+        if (modal && hayCambiosSinGuardar(modal)) return false; // borrador vivo
+        if (typeof estado.cargando !== "undefined" && estado.cargando) return false;
+        return true;
+    }
+
+    function gateTick() {
+        if (!gatePuedeCorrer()) return Promise.resolve();
+        var api = window.SPApi;
+        if (!api || typeof api.getSelloLista !== "function") return Promise.resolve();
+        if (!api.puedeConsultar || !api.puedeConsultar()) return Promise.resolve();
+
+        gate.enCurso = true;
+        /* PROTECCIÓN try/finally: cualquier excepción —de red, de pintado o
+           de un `then` intermedio— debe liberar `enCurso` y reprogramar el
+           ciclo. Sin esto, un solo error dejaba el polling congelado hasta
+           que alguien pulsara F5. */
+        return leerSellos().then(function (s) {
+            if (!s) {
+                gate.fallos += 1;
+                return;
+            }
+            gate.fallos = 0;
+            gate.ultimoChequeo = Date.now();
+            pintarUltimoChequeo();
+            pintarActualizado();
+            /* La vigilancia de PERMISOS va aparte y primero: si a esta persona
+               le cambiaron el rol, no tiene sentido refrescar el diagrama para
+               luego descubrir que ya no puede escribir. */
+            return vigilarPermisos().then(function () {
+                /* Primer sello: solo se memoriza, no se recarga (acabamos de
+                   cargar el contexto de todas formas). */
+                if (!gate.sello) {
+                    gate.sello = s.huella;
+                    return;
+                }
+                if (s.huella === gate.sello) return;   // nada cambió
+                gate.sello = s.huella;
+                /* Cambió: relectura silenciosa, conservando zoom y pan, y aviso
+                   discreto con el detalle de qué se movió. */
+                return refrescarSilenciosoConAviso();
+            });
+        })
+            .catch(function (error) {
+                var msg = String((error && error.message) || error);
+                /* Un 401 no se reintenta en bucle: se detiene hasta que la
+                   sesión vuelva (evento online o recarga). */
+                if (msg.indexOf("401") !== -1) {
+                    gate.detenido = true;
+                    detenerGate();
+                    console.warn("[Registro diario] Compuerta detenida: sesión expirada (401).");
+                    return;
+                }
+                gate.fallos += 1;
+                console.warn("[Registro diario] Compuerta sin respuesta: " + msg);
+            })
+            .then(function () {
+                gate.enCurso = false;
+            }, function () {
+                gate.enCurso = false;
+            });
+    }
+
+    /* Sello combinado de las DOS listas que pueden cambiar el diagrama:
+         · BomRegistrosForm — altas, correcciones y borrados del día.
+         · BomEstaciones    — cambios de estado hechos desde el mapa
+                              (`Bombeo.aspx`), que también mueven el color.
+       Vigilar solo la primera era el motivo de que un cambio hecho desde el
+       mapa no apareciera nunca aquí. */
+    function leerSellos() {
+        var api = window.SPApi;
+        if (!api || typeof api.getSelloLista !== "function") return Promise.resolve(null);
+        if (!api.puedeConsultar || !api.puedeConsultar()) return Promise.resolve(null);
+        var listas = (window.CONFIG && CONFIG.sharePoint && CONFIG.sharePoint.lists) || {};
+        var estaciones = listas.estaciones || "";
+        var bitacora = listas.bitacoraEstados || "";
+        var tareas = [api.getSelloLista(listaRegistros())];
+        if (estaciones) tareas.push(api.getSelloLista(estaciones));
+        /* La compuerta de 30 s también vigila los cambios de estado en vivo:
+           sin esto un `Down` reportado desde otro celular no cambia el color
+           hasta que alguien recarga a mano. */
+        if (bitacora) tareas.push(api.getSelloLista(bitacora));
+        return Promise.all(tareas).then(function (r) {
+            if (!r[0]) return null;
+            var huella = "REG:" + r[0].huella;
+            if (r[1]) huella += "|EST:" + r[1].huella;
+            if (r[2]) huella += "|BIT:" + r[2].huella;
+            return {
+                huella: huella,
+                registros: r[0],
+                estaciones: r[1] || null,
+                bitacora: r[2] || null
+            };
+        });
+    }
+
+    /* Vigilancia EN VIVO de los permisos.
+       ---------------------------------------------------------------
+       Un administrador puede cambiarte el rol, apagarte `EscrituraGlobal` o
+       borrar el rol que tenías mientras la página está abierta. Como los
+       permisos se cachean en memoria durante la sesión, sin esto la persona
+       sigue operando con el rol viejo hasta que recarga a mano.
+
+       Se comparan DOS cosas, en este orden:
+
+         1. Los sellos de `BomUsers`, `BomRoles` y `BomConfig`. Si ninguno
+            cambió, no hay nada que releer: cero peticiones de más.
+         2. La FIRMA de los permisos efectivos del usuario actual. Esto es lo
+            que evita recargas innecesarias: si otro administrador cambia el
+            rol de OTRA persona, el sello de BomUsers se mueve pero mi firma
+            no, así que mi sesión no se toca.
+
+       Cuando mi firma cambia: se cierra el panel de administración al
+       instante (no puede ejecutar un clic más con el rol viejo), se
+       reescribe `rd_rol_v1` con los permisos nuevos y se recarga la página
+       para reconstruir toda la UI con el rol real. */
+    function vigilarPermisos() {
+        var api = window.SPApi;
+        if (!api || typeof api.getSelloPermisos !== "function") return Promise.resolve();
+        if (!api.puedeConsultar || !api.puedeConsultar()) return Promise.resolve();
+
+        return api.getSelloPermisos().then(function (sp) {
+            if (!sp) return;
+            /* Primer sello: se memoriza sin forzar relectura. La firma vigente
+               ya se capturó al arrancar con cargarPermisos(). */
+            if (!gate.selloPermisos) {
+                gate.selloPermisos = sp.huella;
+                return;
+            }
+            if (sp.huella === gate.selloPermisos) return;   // permisos quietos
+            gate.selloPermisos = sp.huella;
+
+            /* Alguien tocó BomUsers / BomRoles / BomConfig: se invalida la
+               caché y se relee del servidor. */
+            if (typeof api.invalidarPermisos === "function") api.invalidarPermisos();
+            return api.getPermisosBombeo().then(function (nuevos) {
+                /* GUARDA DE SEGURIDAD (v14.67): un cambio de rol solo se
+                   aplica con una RESPUESTA REAL del servidor. Si la lectura
+                   falló (red o sesión), `disponible` es false y no se toca
+                   nada: ni recarga, ni degradación, ni aviso. */
+                if (!nuevos || !nuevos.disponible) {
+                    console.warn("[Registro diario] Relectura de permisos sin dato "
+                        + "válido; se conserva el rol vigente.");
+                    return;
+                }
+                var firmaNueva = typeof api.firmaPermisos === "function"
+                    ? api.firmaPermisos(nuevos) : "";
+                if (!firmaNueva) return;
+                if (!gate.firma) { gate.firma = firmaNueva; return; }
+                if (firmaNueva === gate.firma) return;   // mis permisos no cambiaron
+
+                var antes = String(permisos.rol || "");
+                gate.firma = firmaNueva;
+                aplicarPermisoNuevoEnCaliente(nuevos, antes);
+            });
+        }).catch(function () { /* el tick nunca debe romper la vista */ });
+    }
+
+    /* Bloqueo inmediato + aviso, SIN recargar la página.
+       ------------------------------------------------------------
+       Antes se hacía `location.reload()` a los 1.2 s. Ese reload automático
+       era uno de los puntos que podía terminar en el login de Microsoft si la
+       sesión estaba a medio renovar, y además perdía el zoom y el estado de la
+       vista. Ahora la UI se reconstruye EN CALIENTE con el rol nuevo:
+
+         1. Se corta toda capacidad de escribir con el rol viejo (panel y
+            permisos en memoria).
+         2. Se reescribe `rd_rol_v1` para que una recarga posterior no herede
+            nada del rol anterior.
+         3. Se repinta la UI con los permisos nuevos y se avisa.
+
+       La recarga solo se permite si hubo DOS respuestas 200 OK JSON reales
+       confirmando el cambio; eso se comprueba en `vigilarPermisos()` antes de
+       llamar aquí, que exige `nuevos.disponible === true`. */
+    function aplicarPermisoNuevoEnCaliente(nuevos, rolAnterior) {
+        var rolNuevo = String((nuevos && nuevos.rol) || "") || "sin rol";
+
+        /* Guarda: sin respuesta REAL del servidor no se toca nada. */
+        if (!nuevos || !nuevos.disponible) {
+            console.warn("[Registro diario] Cambio de rol ignorado: la lectura "
+                + "de permisos no fue una respuesta válida del servidor.");
+            return;
+        }
+
+        /* 1) Bloqueo inmediato en memoria. */
+        try {
+            if (window.PanelAdmin && typeof window.PanelAdmin.cerrar === "function") {
+                window.PanelAdmin.cerrar();
+            }
+        } catch (e) { /* el panel puede no estar cargado */ }
+        try {
+            var capa = document.querySelector("[data-rd-admin]");
+            if (capa) { capa.hidden = true; capa.setAttribute("aria-hidden", "true"); }
+        } catch (e) { /* idem */ }
+        aplicarPermisos(nuevos, "servidor");
+        pintarPermisos();
+
+        /* 2) `rd_rol_v1` con los permisos nuevos. */
+        if (!nuevos.soloVista) {
+            guardarRolResuelto(nuevos);
+        } else {
+            try { localStorage.removeItem("rd_rol_v1"); } catch (e) { /* modo privado */ }
+        }
+
+        /* 3) Aviso y repintado en caliente. NO se recarga la página. */
+        var mensaje = "Tus permisos cambiaron (" + (rolAnterior || "sin rol")
+            + " → " + rolNuevo + "). La vista ya está actualizada.";
+        try { mostrarToast(mensaje, "aviso"); } catch (e) { /* sin toast se sigue */ }
+        try { avisarPermisos(mensaje); } catch (e) { /* idem */ }
+
+        /* 4) Repintar el diagrama con los permisos nuevos (los botones de
+              estado y el candado dependen de ellos). */
+        pintarDiagrama();
+        pintarAvance();
+
+        /* El aviso persistente se retira solo: no hay recarga que lo limpie. */
+        setTimeout(function () {
+            var capa2 = document.getElementById("rd-aviso-permisos");
+            if (capa2) capa2.classList.remove("is-visible");
+        }, 6000);
+    }
+
+
+    /* Aviso persistente sobre la vista durante unos segundos. */
+    function avisarPermisos(texto) {
+        var capa = document.getElementById("rd-aviso-permisos");
+        if (!capa) {
+            capa = document.createElement("div");
+            capa.id = "rd-aviso-permisos";
+            capa.className = "rd-aviso-permisos";
+            capa.setAttribute("role", "alert");
+            document.body.appendChild(capa);
+        }
+        capa.innerHTML = '<i class="fas fa-user-shield" aria-hidden="true"></i>'
+            + "<span>" + escapar(texto) + "</span>";
+        capa.classList.add("is-visible");
+    }
+
+
+    /* Refresco con aviso: compara lo que había con lo que llega y dice qué
+       cambió. Se ejecuta en silencio (sin «Cargando…», sin parpadeo) y deja
+       intactos el zoom, el pan y los ítems en cola. */
+    function refrescarSilenciosoConAviso() {
+        /* COLA DE RE-EJECUCIÓN: si llega otra señal (BroadcastChannel,
+           visibilitychange, botón refrescar) mientras hay una lectura en
+           vuelo, NO se descarta: se anota y se relanza al terminar. Descartarla
+           con `return` perdía el segundo cambio cuando dos técnicos escribían
+           casi al mismo tiempo. */
+        if (refrescoEnVuelo) {
+            refrescoPendiente = true;
+            return refrescoEnVuelo;
+        }
+        var antes = instantaneaDiagrama();
+        refrescoEnVuelo = cargarContexto(true).then(function () {
+            avisarCambios(antes);
+            /* En modo matriz, cualquier refresco (compuerta de 10 s,
+               BroadcastChannel o visibilitychange) repinta las celdas y los
+               KPIs sin recargar. `cargarContexto` ya dejó `estadosPorBomba`
+               fresco, así que el color sale del veredicto vigente. */
+            if (estado.modo === "matriz") {
+                pintarMatriz();
+                refrescarBitacora();
+                pintarActualizado();
+            }
+        }).catch(function () {
+            /* el tick nunca debe romper la vista */
+        }).then(function () {
+            refrescoEnVuelo = null;
+            if (!refrescoPendiente) return;
+            refrescoPendiente = false;
+            /* 300 ms: SharePoint necesita un instante para indexar dos
+               escrituras simultáneas antes de que la relectura las vea. */
+            return new Promise(function (resolver) {
+                window.setTimeout(function () {
+                    refrescarSilenciosoConAviso().then(resolver, resolver);
+                }, 300);
+            });
+        }, function () {
+            refrescoEnVuelo = null;
+        });
+        return refrescoEnVuelo;
+    }
+
+    /* Foto mínima del diagrama para saber qué se movió después de refrescar. */
+    function instantaneaDiagrama() {
+        var foto = { codigos: {}, estado: {}, reportadas: {} };
+        (estado.bombas || []).forEach(function (b) {
+            foto.codigos[b.codigo] = true;
+            foto.estado[b.codigo] = normalizarEstado(b.estado);
+            foto.reportadas[b.codigo] = !!estado.registros[b.codigo];
+        });
+        return foto;
+    }
+
+    function avisarCambios(antes) {
+        var nuevos = [];
+        var cambiados = [];
+        var corregidos = [];
+        (estado.bombas || []).forEach(function (b) {
+            var previoEstado = antes.estado[b.codigo];
+            var ahoraEstado = normalizarEstado(b.estado);
+            var antesReportada = antes.reportadas[b.codigo];
+            var ahoraReportada = !!estado.registros[b.codigo];
+            if (!antes.codigos[b.codigo]) { nuevos.push(b.codigo); return; }
+            if (previoEstado && ahoraEstado && previoEstado !== ahoraEstado
+                && !estaEnCola(b.codigo)) {
+                cambiados.push(b.codigo);
+                return;
+            }
+            if (!antesReportada && ahoraReportada) corregidos.push(b.codigo);
+        });
+
+        var total = nuevos.length + cambiados.length + corregidos.length;
+        if (!total) return;
+        /* Con la capa de alertas disponible, el aviso lo da la tarjeta
+           flotante estilo SweetAlert desde `evaluarAlertasBitacora()` (borde
+           semántico, causa, transición y autocierre). Este toast genérico
+           solo queda como respaldo cuando las alertas están desactivadas o
+           el HTML no trae la capa. */
+        var capaAlerta = document.getElementById("rd-alerta");
+        if (alertasActivas && capaAlerta) return;
+        var mensaje;
+        if (total === 1) {
+            var cod = nuevos[0] || cambiados[0] || corregidos[0];
+            mensaje = "Actualizado: cambio detectado en bomba " + cod;
+        } else {
+            mensaje = "Actualizado: " + total + " cambios en el tajo";
+        }
+        mostrarToast(mensaje, "info");
+    }
+
+    /* El backoff se aplica sobre el intervalo, no dentro del tick: si hay
+       dos fallos seguidos se espacian los pings a 3×. */
+    /* El ciclo automático SOLO corre en primer plano. Con la pestaña oculta o
+       la app minimizada no se pide nada a SharePoint: evita el HTTP 429 por
+       límite de peticiones y el gasto de batería de las tablets. Al volver,
+       `visibilitychange` / `online` disparan la comprobación inmediata. */
+    function gateProgramar() {
+        if (gate.detenido) return;
+        if (gate.timer) clearTimeout(gate.timer);
+        var espera = TICK_MS * (gate.fallos >= MAX_FALLOS ? 3 : 1);
+        gate.timer = setTimeout(function () {
+            gate.timer = 0;
+            /* Cada vuelta se revalida el estado de visibilidad: si está
+               oculta, se reprograma sin hacer ninguna petición. */
+            if (document.hidden === true) {
+                gateProgramar();
+                return;
+            }
+            gateTick().then(gateProgramar).catch(gateProgramar);
+        }, espera);
+    }
+
+    function arrancarGate() {
+        if (gate.timer || gate.detenido) return;
+        gateProgramar();
+    }
+
+    function detenerGate() {
+        if (gate.timer) clearTimeout(gate.timer);
+        gate.timer = 0;
+    }
+
+    /* Cualquier guardado o encolado con éxito reinicia la referencia: el
+       próximo tick no debe interpretar el propio cambio como ajeno. */
+    function sincronizarSello() {
+        return leerSellos().then(function (s) {
+            if (s) { gate.sello = s.huella; gate.fallos = 0; }
+        }).catch(function () { /* no crítico */ });
+    }
+
+    /* Aviso cruzado entre pestañas del mismo navegador.
+       Si se guarda en «Reportar estado» o en «Horas operativas», la otra
+       pestaña (o el mapa) no debe esperar al tick: al recibir el aviso se
+       invalidan los cachés y se recalcula el estado vigente sin recargar.
+       Se escuchan los dos caminos: `storage` (lo emite otra pestaña) y el
+       `BroadcastChannel` cuando existe. */
+    function alCambiarDatosExternos() {
+        try {
+            var api = window.SPApi;
+            if (api && typeof api.invalidarTodo === "function") api.invalidarTodo();
+        } catch (e) { /* la invalidación nunca debe romper la vista */ }
+        gate.sello = "";
+        gate.fallos = 0;
+        refrescarSilenciosoConAviso();
+        if (gate.detenido) return;
+        gateProgramar();
+    }
+
+    function enlazarPestanas() {
+        if (window.__rdPestanas) return;
+        window.__rdPestanas = true;
+        window.addEventListener("storage", function (ev) {
+            if (!ev || ev.key !== "bombeo-sync-aviso") return;
+            alCambiarDatosExternos();
+        });
+        try {
+            if (typeof BroadcastChannel === "function" && !canalPestanas) {
+                canalPestanas = new BroadcastChannel("bombeo-estado-sync");
+                canalPestanas.onmessage = function (ev) {
+                    var d = ev && ev.data ? ev.data : {};
+                    if (!d || d.tipo !== "datos-cambiados") return;
+                    alCambiarDatosExternos();
+                };
+            }
+        } catch (e) { /* sin canal se queda el evento storage */ }
+    }
+
+    /* Al volver a primer plano se comprueba de inmediato: la pestaña pudo
+       estar oculta mientras otro turno registraba. Se escuchan los dos
+       caminos porque `visibilitychange` no dispara en todos los casos (una
+       app instalada que vuelve del conmutador de apps a veces solo emite
+       `focus`). */
+    function enlazarGate() {
+        function comprobarYa() {
+            if (gate.detenido) return;
+            if (navigator.onLine === false) return;
+            /* Al volver a primer plano el ciclo estaba en pausa: se relanza
+               de inmediato para que las celdas y el historial no se queden con
+               el dato de hace minutos. */
+            if (document.hidden === true) return;
+            gate.fallos = 0;
+            gateProgramar();
+            gateTick();
+        }
+        document.addEventListener("visibilitychange", function () {
+            if (document.visibilityState !== "visible") {
+                /* Oculta: se cancela el temporizador pendiente. Se reprograma
+                   sola al volver. */
+                detenerGate();
+                return;
+            }
+            comprobarYa();
+        });
+        window.addEventListener("focus", comprobarYa);
+        /* Un 401 deja la compuerta detenida; al recuperar red se reintenta. */
+        window.addEventListener("online", function () {
+            gate.detenido = false;
+            gate.fallos = 0;
+            arrancarGate();
+            if (document.hidden !== true) gateTick();
+        });
+    }
+
+    /* Escuchas de red: el indicador cambia al instante y, al volver el Wi-Fi,
+       la reconexión se programa sola (permisos + cola), sin recargar. */
+    /* ============================================================
+       RECONEXIÓN LIMPIA (sin recargar la página)
+       ------------------------------------------------------------
+       Al volver el Wi-Fi NO se recarga nada: se revalidan permisos y se
+       repinta en caliente. Reglas que se respetan:
+
+         · Nunca `location.reload()` por un fallo de red, un 401 o una
+           respuesta HTML de login. Eso era lo que sacaba a la tablet al
+           login de Microsoft a mitad de la captura.
+         · Se espera a que la red se estabilice (DNS/proxy recién
+           reconectado) y se reintenta UNA vez si el primer ping falla.
+         · Si el fallo es de SESIÓN (401 / HTML de login), se pausa la
+           compuerta y se muestra un banner con botón manual «Reconectar»;
+           la cola offline y el diagrama quedan intactos.
+       ============================================================ */
+
+    var reconexion = { enCurso: false, temporizador: 0 };
+
+    function programarReconexion(demora) {
+        if (reconexion.temporizador) clearTimeout(reconexion.temporizador);
+        reconexion.temporizador = setTimeout(function () {
+            reconexion.temporizador = 0;
+            revalidarTrasReconectar(0);
+        }, demora == null ? 2500 : demora);
+    }
+
+    function revalidarTrasReconectar(intento) {
+        var api = window.SPApi;
+        if (reconexion.enCurso) return Promise.resolve();
+        if (navigator.onLine === false) return Promise.resolve();
+        reconexion.enCurso = true;
+
+        /* Se invalida TODO antes de preguntar —incluida la identidad—: si no,
+           `usuarioCache` puede seguir siendo el objeto vacío del arranque en
+           frío y `getPermisosBombeo()` acabaría buscando a "" en BomUsers. */
+        try {
+            if (api && typeof api.invalidarTodo === "function") api.invalidarTodo();
+            if (api && typeof api.invalidarUsuario === "function") api.invalidarUsuario();
+            if (api && typeof api.invalidarPermisos === "function") api.invalidarPermisos();
+        } catch (e) { /* la invalidación nunca debe romper */ }
+
+        /* ORDEN ESTRICTO (v14.69)
+             1. Confirmar sesión e IDENTIDAD con `/_api/web/currentuser`.
+             2. Solo con un LoginName real se consultan permisos y BomUsers.
+             3. Solo con `disponible: true` se procesa la cola.
+           Reintentos suaves 2 s / 4 s / 6 s si la red recién levantada falla. */
+        var comprobar = api && typeof api.getCurrentUser === "function"
+            ? Promise.resolve().then(function () { return api.getCurrentUser(); })
+                .then(function (u) {
+                    var login = String((u && u.LoginName) || "").trim();
+                    return { viva: !!login, motivo: login ? "" : "red" };
+                })
+                .catch(function (error) {
+                    var tipo = typeof api.errorTipo === "function" ? api.errorTipo(error) : "red";
+                    return { viva: false, motivo: tipo === "sesion" ? "sesion" : "red" };
+                })
+            : Promise.resolve({ viva: true, motivo: "" });
+
+        return comprobar.then(function (estadoSesion) {
+            /* Red aún inestable: reintento suave espaciado. */
+            if (!estadoSesion.viva && estadoSesion.motivo === "red") {
+                var esperas = [2000, 4000, 6000];
+                reconexion.enCurso = false;
+                ocultarAvisoSesion();
+                pintarConexion();
+                if (intento < esperas.length) {
+                    programarReconexion(esperas[intento]);
+                }
+                return null;
+            }
+            if (!estadoSesion.viva) {
+                /* Sesión caída: NO se recarga ni se pide login automático. */
+                reconexion.enCurso = false;
+                mostrarAvisoSesion();
+                detenerGate();
+                pintarConexion();
+                return null;
+            }
+            /* Identidad confirmada: revalidar permisos y repintar en caliente. */
+            ocultarAvisoSesion();
+            return cargarPermisos().then(function () {
+                aplicarPermisosEnCaliente();
+                pintarConexion();
+                gate.detenido = false;
+                gate.fallos = 0;
+                return cargarContexto(true).catch(function () { });
+            }).then(function () {
+                reconexion.enCurso = false;
+                /* La cola SOLO se procesa con el rol confirmado por el
+                   servidor. Si `cargarPermisos` no pudo confirmarlo, se deja
+                   intacta para el siguiente intento. */
+                if (permisos.disponible === false || permisos.sinVerificar) {
+                    console.warn("[Registro diario] Cola en espera: el rol aún no "
+                        + "está confirmado por el servidor.");
+                    return null;
+                }
+                if (cola.items.length) {
+                    mostrarToast("Conexión restablecida. Enviando registros en cola…", "ok");
+                    intentarSincronizacion();
+                } else if (leerColaEstados().length) {
+                    mostrarToast("Conexión restablecida. Enviando estados en cola…", "ok");
+                } else {
+                    mostrarToast("Conexión restablecida.", "ok");
+                }
+                /* Los eventos de estado se envían en cualquier caso: viven en
+                   su propia cola y no compiten por la llave única de horas. */
+                sincronizarColaEstados().catch(function () { });
+                return null;
+            });
+        }).catch(function () {
+            reconexion.enCurso = false;
+            if (intento < 3) programarReconexion(3000);
+        });
+    }
+
+    /* Reaplica la UI con los permisos vigentes sin recargar la página:
+       quita el banner temporal de solo lectura si ya no aplica, restaura el
+       rol del drawer y rehabilita los controles. */
+    function aplicarPermisosEnCaliente() {
+        pintarPermisos();
+        var banner = document.getElementById("rd-permiso-aviso");
+        if (banner && !permisos.soloVista && !permisos.tajoRestringido) {
+            banner.hidden = true;
+        }
+        pintarDiagrama();
+        pintarAvance();
+    }
+
+    /* Aviso controlado de sesión expirada, con botón MANUAL. Nunca redirige
+       solo: el técnico decide cuándo autenticarse y no pierde la cola. */
+    function mostrarAvisoSesion() {
+        var capa = document.getElementById("rd-sesion-aviso");
+        if (!capa) return;
+        capa.hidden = false;
+        var txt = capa.querySelector("[data-rd-sesion-txt]");
+        if (txt) {
+            txt.textContent = "Sesión de SharePoint expirada. Toca «Reconectar» "
+                + "para iniciar sesión sin perder tu cola local.";
+        }
+        var btn = capa.querySelector("[data-rd-sesion-btn]");
+        if (btn && !btn.__rdEnlazado) {
+            btn.__rdEnlazado = true;
+            btn.addEventListener("click", function () {
+                /* Recarga MANUAL: único punto donde se recarga por sesión, y
+                   siempre a petición de la persona. */
+                try { window.location.reload(); } catch (e) { /* sin recarga */ }
+            });
+        }
+    }
+
+    function ocultarAvisoSesion() {
+        var capa = document.getElementById("rd-sesion-aviso");
+        if (capa) capa.hidden = true;
+    }
+
+    function enlazarEventosRed() {
+        window.addEventListener("online", function () {
+            pintarConexion();
+            cola.sesionExpirada = false;
+            pintarSesion();
+            /* Sin recarga y con estabilización. */
+            programarReconexion();
+        });
+        window.addEventListener("offline", function () {
+            pintarConexion();
+            if (reconexion.temporizador) {
+                clearTimeout(reconexion.temporizador);
+                reconexion.temporizador = 0;
+            }
+        });
+        /* La tablet puede recuperar la red sin emitir «online» (cambio de
+           Wi-Fi a datos, o el evento perdido al bloquear la pantalla). */
+        document.addEventListener("visibilitychange", function () {
+            if (document.visibilityState !== "visible") return;
+            if (navigator.onLine === false) return;
+            if (!permisos.sinRed && !permisos.sinVerificar) return;
+            programarReconexion(1200);
+        });
+    }
+
+    /* ============================================================
+       BOTÓN DE REFRESCO MANUAL (solo PWA)
+       ------------------------------------------------------------
+       En la app instalada el técnico no tiene la barra del navegador: si
+       quiere forzar una lectura fresca no tiene el botón de recargar. Este
+       botón hace exactamente lo mismo pero sin `location.reload()`:
+       invalida la caché REST y vuelve a cargar el contexto en modo
+       silencioso, conservando tajo, fecha, zoom y pan.
+
+       En el navegador web NO se muestra: la compuerta de 60 s ya refresca
+       sola y un botón más solo añadiría ruido.
+       ============================================================ */
+
+    /* El botón ↻ se muestra SIEMPRE, también en escritorio: soporte lo usa
+       para el refresco manual y para la recarga forzada de 3 s. Antes solo
+       aparecía en la PWA instalada y en soporte no había forma de forzarla. */
+    function pintarBotonRefresco() {
+        var btn = document.getElementById("rd-btn-refrescar");
+        if (!btn) return;
+        btn.removeAttribute("hidden");
+        btn.classList.add("is-visible");
+        if (!btn.getAttribute("title")) btn.setAttribute("title", "Actualizar datos");
+    }
+
+    function refrescarAhora() {
+        var btn = document.getElementById("rd-btn-refrescar");
+        if (btn && btn.disabled) return Promise.resolve();
+        if (btn) {
+            btn.disabled = true;
+            btn.classList.add("is-girando");
+        }
+
+        /* Sin red no hay nada que leer: se avisa y se mantiene la caché. */
+        if (navigator.onLine === false) {
+            if (btn) {
+                btn.disabled = false;
+                btn.classList.remove("is-girando");
+            }
+            mostrarToast("Sin conexión: mostrando datos en caché.", "aviso");
+            return Promise.resolve();
+        }
+
+        var api = window.SPApi;
+
+        /* Se invalida TODA la caché REST para que la relectura sea de verdad
+           fresca: sin esto `getUltimoEstadoPorBomba` y `getHistoricoForm`
+           devolverían exactamente lo mismo. La identidad también se invalida
+           para no arrastrar el objeto vacío de un arranque en frío. */
+        try {
+            if (api && typeof api.invalidarTodo === "function") api.invalidarTodo();
+            if (api && typeof api.invalidarUsuario === "function") api.invalidarUsuario();
+            if (api && typeof api.invalidarEstados === "function") api.invalidarEstados();
+            if (api && typeof api.invalidarFotos === "function") api.invalidarFotos();
+        } catch (e) { /* la invalidación es opcional */ }
+
+        /* Primero la cola (si hay algo pendiente) y después la lectura, para
+           que el refresco ya incluya lo recién confirmado. */
+        var habiaCola = cola.items.length > 0;
+        var tarea = Promise.resolve();
+        if (habiaCola) tarea = sincronizarCola().catch(function () { });
+
+        return tarea.then(function () {
+            return cargarContexto(true);
+        }).then(function () {
+            /* La compuerta debe partir del sello nuevo: si no, el próximo
+               tick vería "cambio" en su propio refresco y repetiría. */
+            return sincronizarSello();
+        }).then(function () {
+            /* El diagrama ya está repintado con el estado nuevo cuando este
+               mensaje aparece: una sola acción basta, sin segundo refresco.
+               Si la cola ya avisó «Sincronizado», no se duplica el mensaje. */
+            pintarDiagrama();
+            pintarAvance();
+            pintarCola();
+            if (!habiaCola) mostrarToast("Datos actualizados.", "ok");
+        }).catch(function (error) {
+            console.warn("[Registro diario] Refresco manual fallido: "
+                + ((error && error.message) || error));
+            mostrarToast("No se pudo actualizar. Se muestran los datos guardados.", "aviso");
+        }).then(function () {
+            if (btn) {
+                btn.disabled = false;
+                btn.classList.remove("is-girando");
+            }
+        });
+    }
+
+    /* ============================================================
+       RECARGA FORZADA (Ctrl+F5 simulado) — mantener 3 s el botón ↻
+       ------------------------------------------------------------
+       Toque corto → `refrescarAhora()` (sincroniza cola + relee + repinta).
+       Mantener 3 s → recarga dura controlada:
+         · Sin conexión: avisa y NO recarga (no se pierde la pantalla).
+         · Nunca borra `rd_cola_offline_v1`, `rd_usuario_v1` ni `rd_rol_v1`.
+         · Borra las cachés del Service Worker, pide `registration.update()`,
+           limpia los cachés en memoria de SPApi y recarga desde la red con
+           un parámetro `_reload` que se limpia con `history.replaceState`.
+       ============================================================ */
+
+    var MS_RECARGA_FORZADA = 3000;
+    /* Un toque de hasta 900 ms cuenta como toque corto (refresco rápido). */
+    var MS_TOQUE_CORTO = 900;
+    var mantener = { timer: 0, inicio: 0, activo: false, disparado: false, pista: 0, ultimoToque: 0 };
+
+    function cancelarMantener() {
+        if (mantener.timer) clearTimeout(mantener.timer);
+        if (mantener.pista) clearTimeout(mantener.pista);
+        mantener.timer = 0;
+        mantener.pista = 0;
+        mantener.activo = false;
+        var btn = document.getElementById("rd-btn-refrescar");
+        if (btn) {
+            btn.classList.remove("is-cargando-largo");
+            btn.style.removeProperty("--rd-progreso");
+        }
+    }
+
+    /* Claves de localStorage que NUNCA deben borrarse: cola de envíos
+       pendientes, identidad y rol del usuario. La recarga forzada no las toca
+       en ningún punto (solo cachés y Service Worker), pero se toma una copia
+       antes por si otro código del arranque hiciera un `clear()` accidental:
+       en ese caso se restauran tal cual estaban. */
+    var LS_INTOCABLES = ["rd_cola_offline_v1", "rd_usuario_v1", "rd_rol_v1"];
+
+    /* Copia (solo lectura) de las claves intocables. */
+    function capturarDatosCriticos() {
+        var copia = {};
+        try {
+            if (!window.localStorage) return copia;
+            LS_INTOCABLES.forEach(function (k) {
+                var v = null;
+                try { v = window.localStorage.getItem(k); } catch (e) { v = null; }
+                if (v !== null && v !== undefined) copia[k] = v;
+            });
+        } catch (e) { /* sin localStorage no hay nada que proteger */ }
+        return copia;
+    }
+
+    /* Restaura las claves que hubieran desaparecido. Solo escribe si el valor
+       actual difiere, así que es idempotente y nunca pisa cambios legítimos. */
+    function restaurarDatosCriticos(copia) {
+        if (!copia) return;
+        try {
+            if (!window.localStorage) return;
+            Object.keys(copia).forEach(function (k) {
+                var actual = null;
+                try { actual = window.localStorage.getItem(k); } catch (e) { actual = null; }
+                if (actual === null || actual === undefined || actual === "") {
+                    try { window.localStorage.setItem(k, copia[k]); } catch (e) { /* cuota/privado */ }
+                }
+            });
+        } catch (e) { /* nada que hacer */ }
+    }
+
+    /* Borra TODAS las cachés del origen (Cache API). Devuelve una promesa que
+       resuelve con el número de cachés eliminadas. `localStorage` no se toca. */
+    function borrarTodasLasCaches() {
+        try {
+            if (!window.caches || typeof window.caches.keys !== "function") {
+                return Promise.resolve(0);
+            }
+            return window.caches.keys().then(function (nombres) {
+                if (!nombres || !nombres.length) return 0;
+                return Promise.all(nombres.map(function (n) {
+                    return window.caches.delete(n).then(function (ok) { return ok ? 1 : 0; })
+                        .catch(function () { return 0; });
+                })).then(function (res) {
+                    return res.reduce(function (a, b) { return a + b; }, 0);
+                });
+            }).catch(function () { return 0; });
+        } catch (e) {
+            return Promise.resolve(0);
+        }
+    }
+
+    /* Fuerza la actualización del Service Worker:
+         1. `getRegistrations()` + `reg.update()` en CADA registro, para que el
+            navegador vuelva a bajar el `sw-*.js` del servidor.
+         2. Si queda un SW en estado `waiting` (versión nueva instalada pero
+            retenida), se le envía `{type:'SKIP_WAITING'}`. El SW escucha ese
+            mensaje y ejecuta `skipWaiting()` + `clients.claim()`, así la
+            versión nueva toma el control sin cerrar la PWA.
+       Devuelve cuántos registros se actualizaron. */
+    function forzarActualizacionSW() {
+        try {
+            if (!navigator.serviceWorker
+                || typeof navigator.serviceWorker.getRegistrations !== "function") {
+                return Promise.resolve(0);
+            }
+            return navigator.serviceWorker.getRegistrations().then(function (regs) {
+                if (!regs || !regs.length) return 0;
+                return Promise.all(regs.map(function (reg) {
+                    /* El `waiting` se avisa ANTES del update: si el navegador lo
+                       promueve durante el update, el mensaje ya está enviado. */
+                    try {
+                        if (reg.waiting && typeof reg.waiting.postMessage === "function") {
+                            reg.waiting.postMessage({ type: "SKIP_WAITING" });
+                        }
+                    } catch (e) { /* un registro ajeno no debe romper el bucle */ }
+
+                    const upd = (reg && typeof reg.update === "function")
+                        ? reg.update().catch(function () { return null; })
+                        : Promise.resolve(null);
+
+                    return upd.then(function () {
+                        /* Tras el update puede aparecer un `waiting` nuevo. */
+                        try {
+                            if (reg.waiting && typeof reg.waiting.postMessage === "function") {
+                                reg.waiting.postMessage({ type: "SKIP_WAITING" });
+                            }
+                        } catch (e) { /* idem */ }
+                        return 1;
+                    });
+                })).then(function (res) {
+                    return res.reduce(function (a, b) { return a + b; }, 0);
+                });
+            }).catch(function () { return 0; });
+        } catch (e) {
+            return Promise.resolve(0);
+        }
+    }
+
+    function recargaForzada() {
+        if (mantener.disparado) return;
+        mantener.disparado = true;
+
+        if (navigator.onLine === false) {
+            cancelarMantener();
+            mostrarToast("Sin conexión: la actualización necesita red para "
+                + "descargar archivos nuevos. No se recargó para no perder la vista.",
+                "aviso");
+            setTimeout(function () { mantener.disparado = false; }, 1200);
+            return;
+        }
+
+        /* Cachés en memoria de la capa REST (no toca localStorage). */
+        var api = window.SPApi;
+        try {
+            if (api && typeof api.invalidarTodo === "function") api.invalidarTodo();
+        } catch (e) { /* opcional */ }
+        /* Las filas de `BomRegistrosForm` también se releen: una recarga
+           forzada debe traer los cierres recién creados. */
+        histFormCache = null;
+        histFormEnCurso = null;
+
+        mostrarToast("Actualizando a la última versión…", "aviso");
+
+        /* Blindaje: copia de la cola offline, el usuario y el rol ANTES de
+           empezar. Si algo del proceso los perdiera, se restauran al volver. */
+        var copiaCritica = capturarDatosCriticos();
+
+        /* Secuencia: cachés → Service Worker → recarga limpia desde red.
+           En NINGÚN paso se toca `localStorage`: la cola offline
+           (`rd_cola_offline_v1`), el usuario (`rd_usuario_v1`) y el rol
+           (`rd_rol_v1`) sobreviven intactos a la recarga forzada. */
+        borrarTodasLasCaches()
+            .then(function () { return forzarActualizacionSW(); })
+            .then(function () {
+                restaurarDatosCriticos(copiaCritica);
+                /* Recarga limpia conservando la ruta y los parámetros actuales
+                   (`?modo=estado`, `?modo=horas`). El parámetro temporal `_v`
+                   obliga a la PWA a pedir HTML, JS y CSS frescos al servidor y
+                   se limpia al arrancar con `history.replaceState`. */
+                try {
+                    var u = new URL(window.location.href);
+                    u.searchParams.set("_v", String(Date.now()));
+                    window.location.replace(u.toString());
+                } catch (e) {
+                    window.location.reload();
+                }
+            })
+            .catch(function () {
+                /* Ante cualquier fallo de la secuencia, nunca se deja la vista
+                   colgada: se recarga igual. */
+                try { window.location.reload(); } catch (e) { /* sin acción */ }
+            });
+    }
+
+    /* Al arrancar, si la URL trae `_v` o `_reload`, se limpian para que
+       recargar normalmente no arrastre el parámetro. */
+    function limpiarParametroRecarga() {
+        try {
+            var u = new URL(window.location.href);
+            var habia = false;
+            if (u.searchParams.has("_v")) { u.searchParams.delete("_v"); habia = true; }
+            if (u.searchParams.has("_reload")) { u.searchParams.delete("_reload"); habia = true; }
+            if (!habia) return;
+            window.history.replaceState({}, document.title, u.toString());
+        } catch (e) { /* sin URL/history no pasa nada */ }
+    }
+
+    function pulsarRefresco(btn) {
+        if (mantener.disparado) return;
+        mantener.activo = true;
+        mantener.inicio = Date.now();
+        btn.classList.add("is-cargando-largo");
+        btn.style.setProperty("--rd-progreso", "0%");
+
+        /* La pista de «mantén 3 s» no se lanza al instante: en un toque corto
+           normal (el caso habitual) aparecería un aviso innecesario. Se lanza
+           a los 600 ms, cuando ya se nota que el usuario está sosteniendo. */
+        mantener.pista = setTimeout(function () {
+            if (!mantener.activo) return;
+            mostrarToast("Mantén 3 s para recarga forzada (Ctrl+F5)…", "aviso");
+        }, 600);
+
+        /* Progreso visual: se actualiza cada 60 ms para que el anillo llene. */
+        var paso = setInterval(function () {
+            if (!mantener.activo) { clearInterval(paso); return; }
+            var pct = Math.min(100, ((Date.now() - mantener.inicio) / MS_RECARGA_FORZADA) * 100);
+            btn.style.setProperty("--rd-progreso", pct.toFixed(1) + "%");
+        }, 60);
+        btn.__rdPaso = paso;
+
+        mantener.timer = setTimeout(function () {
+            clearInterval(paso);
+            btn.__rdPaso = 0;
+            mantener.activo = false;
+            btn.style.removeProperty("--rd-progreso");
+            btn.classList.remove("is-cargando-largo");
+            recargaForzada();
+        }, MS_RECARGA_FORZADA);
+    }
+
+    function soltarRefresco(btn, cancelado) {
+        if (btn && btn.__rdPaso) { clearInterval(btn.__rdPaso); btn.__rdPaso = 0; }
+        var transcurrido = mantener.activo ? (Date.now() - mantener.inicio) : 0;
+        var estabaActivo = mantener.activo;
+        var cumplido = estabaActivo && transcurrido >= MS_RECARGA_FORZADA - 40;
+        mantener.activo = false;
+        if (mantener.timer) clearTimeout(mantener.timer);
+        if (mantener.pista) clearTimeout(mantener.pista);
+        mantener.timer = 0;
+        mantener.pista = 0;
+        if (btn) {
+            btn.classList.remove("is-cargando-largo");
+            btn.style.removeProperty("--rd-progreso");
+        }
+        if (mantener.disparado) return;
+
+        /* Soltó antes de los 3 s: se cancela la recarga forzada. Solo un toque
+           realmente corto (< 900 ms) ejecuta el refresco rápido; una pulsación
+           media se interpreta como «me arrepentí» y no hace nada, para no
+           disparar acciones que el usuario no quería.
+
+           El refresco se lanza aquí y no en `click` porque `preventDefault()`
+           en `pointerdown` suprime los eventos de compatibilidad —incluido
+           `click`— en los navegadores táctiles. */
+        if (cumplido) { recargaForzada(); return; }
+        if (!estabaActivo) return;
+        /* Cualquier pulsación gestionada por puntero marca el sello: el
+           `click` de compatibilidad que algunos navegadores emiten después
+           debe ignorarse, o un toque medio cancelado acabaría refrescando
+           igual sin que el usuario lo pidiera. */
+        mantener.ultimoToque = Date.now();
+        if (cancelado) return;
+        if (transcurrido > MS_TOQUE_CORTO) return;
+        refrescarAhora();
+    }
+
+    function enlazarRefresco() {
+        var btn = document.getElementById("rd-btn-refrescar");
+        pintarBotonRefresco();
+
+        /* Cerrar el toast a mano: la confirmación no debe quedar pegada si el
+           usuario quiere seguir trabajando. */
+        var cerrarToastBtn = document.querySelector("[data-rd-toast-cerrar]");
+        if (cerrarToastBtn && !cerrarToastBtn.__rdEnlazado) {
+            cerrarToastBtn.__rdEnlazado = true;
+            cerrarToastBtn.addEventListener("click", function (ev) {
+                ev.preventDefault();
+                cerrarToast();
+            });
+        }
+
+        if (!btn || btn.__refresco) return;
+        btn.__refresco = true;
+
+        /* Pulsación larga (táctil y ratón) con Pointer Events: cubre dedo,
+           lápiz y mouse con el mismo código y evita el menú contextual. */
+        btn.addEventListener("pointerdown", function (ev) {
+            if (ev.button != null && ev.button !== 0) return;
+            ev.preventDefault();
+            try { btn.setPointerCapture(ev.pointerId); } catch (e) { /* opcional */ }
+            pulsarRefresco(btn);
+        });
+        btn.addEventListener("pointerup", function (ev) {
+            ev.preventDefault();
+            soltarRefresco(btn, false);
+        });
+        btn.addEventListener("pointerleave", function () { soltarRefresco(btn, true); });
+        btn.addEventListener("pointercancel", function () { soltarRefresco(btn, true); });
+        btn.addEventListener("contextmenu", function (ev) { ev.preventDefault(); });
+
+        /* Respaldo por teclado (Enter/Espacio) y para navegadores sin Pointer
+           Events. Se ignora si el puntero ya lanzó el refresco hace un
+           instante: si no, el ratón dispararía dos veces la misma acción. */
+        btn.addEventListener("click", function (ev) {
+            ev.preventDefault();
+            if (mantener.disparado) return;
+            if (mantener.activo) return;      // lo gestiona pointerup
+            if (Date.now() - (mantener.ultimoToque || 0) < 800) return;
+            refrescarAhora();
+        });
+        /* Si el navegador cambia a standalone con la app ya abierta (raro,
+           pero ocurre al instalar desde el propio menú), el botón aparece. */
+        try {
+            var mq = window.matchMedia("(display-mode: standalone)");
+            if (mq && typeof mq.addEventListener === "function") {
+                mq.addEventListener("change", pintarBotonRefresco);
+            }
+        } catch (e) { /* sin matchMedia no pasa nada */ }
+    }
+
+    /* ============================================================
+       PIE DE DIAGNÓSTICO DEL DRAWER
+       ------------------------------------------------------------
+       Muestra la versión activa (leída del propio `?v=` del script, así
+       nunca miente) y la hora del último chequeo real de la compuerta.
+       En una tablet física es la forma más rápida de confirmar que bajó la
+       versión nueva y que el ciclo está corriendo.
+       ============================================================ */
+
+    function versionActiva() {
+        try {
+            var s = document.querySelector('script[src*="registro-diario.js"]');
+            var m = s && /[?&]v=([0-9][0-9.]*)/.exec(s.getAttribute("src") || "");
+            if (m) return "v" + m[1].replace(/\.$/, "");
+        } catch (e) { /* sin pista de versión */ }
+        return "v—";
+    }
+
+    function pintarVersion() {
+        var el = document.querySelector("[data-rd-version]");
+        if (el) el.textContent = versionActiva();
+    }
+
+    function dosDigitos(n) {
+        return (n < 10 ? "0" : "") + n;
+    }
+
+    function pintarUltimoChequeo() {
+        var el = document.querySelector("[data-rd-chequeo]");
+        if (!el) return;
+        el.classList.remove("is-fresco", "is-viejo", "is-detenido");
+        if (!gate.ultimoChequeo) {
+            el.textContent = gate.detenido ? "Verificación detenida" : "Sin verificar";
+            if (gate.detenido) el.classList.add("is-detenido");
+            return;
+        }
+        var d = new Date(gate.ultimoChequeo);
+        el.textContent = "Última verificación: " + dosDigitos(d.getHours()) + ":"
+            + dosDigitos(d.getMinutes()) + ":" + dosDigitos(d.getSeconds());
+        var edad = Date.now() - gate.ultimoChequeo;
+        el.classList.add(edad > TICK_MS * 3 ? "is-viejo" : "is-fresco");
+    }
+
+    /* ============================================================
+       PWA — Registro diario de bombeo
+       ------------------------------------------------------------
+       Todo aislado a esta vista. El service worker vive en pages/ y su
+       scope es ./pages/, de modo que no puede interceptar Inicio.aspx,
+       Bombeo.aspx ni ninguna otra página de la Intranet.
+
+       Los fallos son silenciosos a propósito: si la política del tenant
+       bloquea el registro del service worker (MIME de SiteAssets), la
+       vista debe seguir funcionando exactamente igual y sin ruido en
+       consola.
+
+       La instalación se ofrece con un modal inferior (solo en navegador
+       web). En modo app instalada NO aparece nunca.
+       ============================================================ */
+
+    var pwa = {
+        eventoInstalacion: null,
+        registrado: false
+    };
+
+    var CLAVE_NO_INSTALAR = "rd_no_instalar_sesion";
+
+    /* iPad moderno se reporta como MacIntel con pantalla táctil. */
+    function esIOS() {
+        var ua = navigator.userAgent || "";
+        if (/iPad|iPhone|iPod/.test(ua)) return true;
+        return navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
+    }
+
+    function estaInstalada() {
+        if (window.navigator.standalone === true) return true;
+        try {
+            return window.matchMedia("(display-mode: standalone)").matches
+                || window.matchMedia("(display-mode: minimal-ui)").matches;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    /* "Ahora no" se recuerda solo durante ESTA sesión del navegador: al
+       volver a abrir la app el técnico ve de nuevo la invitación. La opción
+       queda disponible en el menú lateral. */
+    function descartadoEnSesion() {
+        try { return window.sessionStorage.getItem(CLAVE_NO_INSTALAR) === "1"; }
+        catch (e) { return false; }
+    }
+    function marcarDescartado() {
+        try { window.sessionStorage.setItem(CLAVE_NO_INSTALAR, "1"); } catch (e) { }
+    }
+
+    function mostrarModalInstalar(mostrar) {
+        var m = document.getElementById("rd-instalar-modal");
+        if (!m) return;
+        // Refuerzo: en modo app nunca se muestra, aunque llegue un evento.
+        m.hidden = !mostrar || estaInstalada();
+    }
+
+    /* La opción del menú lateral solo aparece si la app NO está instalada.
+       El botón vive ahora dentro de la sección GESTIÓN, así que esta función
+       solo alterna el botón y deja que `reflejarGestion()` decida si la
+       sección completa se ve. */
+    function mostrarInstalarEnDrawer(mostrar) {
+        var btn = document.getElementById("rd-btn-instalar");
+        if (!btn) return;
+        btn.hidden = !mostrar || estaInstalada();
+        reflejarGestion();
+    }
+
+    function registrarServiceWorker() {
+        if (!("serviceWorker" in navigator)) return;
+        // El registro solo tiene sentido por http(s): en file:// falla.
+        if (!/^https?:/i.test(location.protocol)) return;
+
+        var ruta;
+        try {
+            ruta = new URL("./sw-registro-diario.js", location.href).href;
+        } catch (e) {
+            return;
+        }
+
+        try {
+            navigator.serviceWorker.register(ruta, {
+                scope: "./",
+                // SharePoint cachea .js con fuerza: se evita que el navegador
+                // reutilice una version vieja del service worker.
+                updateViaCache: "none"
+            })
+                .then(function () {
+                    pwa.registrado = true;
+                })
+                .catch(function (error) {
+                    // Bloqueo corporativo habitual: MIME no válido para JS en
+                    // SiteAssets, o política del tenant. No es un fallo de la
+                    // vista: la app sigue funcionando sin service worker.
+                    if (window.console && console.info) {
+                        console.info("[Registro diario] Service worker no registrado ("
+                            + (error && error.message) + "). La vista funciona igual.");
+                    }
+                });
+        } catch (e) {
+            /* Registro síncrono bloqueado: se ignora. */
+        }
+    }
+
+    /* Diálogo breve para iPad/iPhone: Safari no dispara beforeinstallprompt. */
+    function dialogoInstalacionIOS() {
+        var html = ""
+            + "<div style=\"text-align:left;font-family:'Segoe UI',Arial,sans-serif;"
+            + "font-size:.88rem;line-height:1.55;color:#101C26\">"
+            + "<p style=\"margin:0 0 10px\">Para instalar esta vista como app:</p>"
+            + "<ol style=\"margin:0 0 10px 18px;padding:0\">"
+            + "<li>Toca el botón <strong>Compartir</strong> del navegador "
+            + "(el cuadro con la flecha hacia arriba).</li>"
+            + "<li>Desliza y selecciona <strong>«Agregar a pantalla de inicio»</strong>.</li>"
+            + "<li>Confirma con <strong>Agregar</strong>.</li>"
+            + "</ol>"
+            + "<p style=\"margin:0;color:#5d6f7d;font-size:.8rem\">"
+            + "Se abrirá a pantalla completa, como una app.</p>"
+            + "</div>";
+
+        if (window.Swal && typeof window.Swal.fire === "function") {
+            window.Swal.fire({
+                title: "Instalar Bombeo RD",
+                html: html,
+                icon: "info",
+                confirmButtonText: "Entendido",
+                confirmButtonColor: "#00AFAA",
+                width: 420
+            });
+            return;
+        }
+        window.alert("Para instalar: toca Compartir y elige «Agregar a pantalla de inicio».");
+    }
+
+    function iniciarPwa() {
+        registrarServiceWorker();
+
+        var modal = document.getElementById("rd-instalar-modal");
+        if (!modal) return;
+
+        // Ya instalada: ni modal ni opción en el menú. Punto.
+        if (estaInstalada()) {
+            mostrarModalInstalar(false);
+            mostrarInstalarEnDrawer(false);
+            return;
+        }
+
+        var btnSi = modal.querySelector("[data-rd-instalar-si]");
+        var btnNo = modal.querySelector("[data-rd-instalar-no]");
+
+        function ofrecerInstalacion() {
+            if (estaInstalada()) return;
+            if (descartadoEnSesion()) return;
+            mostrarModalInstalar(true);
+        }
+
+        function instalar() {
+            if (pwa.eventoInstalacion) {
+                var evento = pwa.eventoInstalacion;
+                pwa.eventoInstalacion = null;
+                mostrarModalInstalar(false);
+                try {
+                    evento.prompt();
+                    if (evento.userChoice && typeof evento.userChoice.then === "function") {
+                        evento.userChoice.then(function (eleccion) {
+                            if (eleccion && eleccion.outcome === "accepted") {
+                                mostrarModalInstalar(false);
+                                mostrarInstalarEnDrawer(false);
+                            }
+                        });
+                    }
+                } catch (e) {
+                    dialogoInstalacionIOS();
+                }
+                return;
+            }
+            // iOS/iPadOS: Safari no tiene prompt programático.
+            dialogoInstalacionIOS();
+        }
+
+        if (btnSi) btnSi.addEventListener("click", instalar);
+        if (btnNo) {
+            btnNo.addEventListener("click", function () {
+                marcarDescartado();
+                mostrarModalInstalar(false);
+            });
+        }
+
+        // Chrome / Edge (Android, tabletas Windows, PC)
+        window.addEventListener("beforeinstallprompt", function (evento) {
+            evento.preventDefault();
+            pwa.eventoInstalacion = evento;
+            mostrarInstalarEnDrawer(true);
+            ofrecerInstalacion();
+        });
+
+        window.addEventListener("appinstalled", function () {
+            pwa.eventoInstalacion = null;
+            mostrarModalInstalar(false);
+            mostrarInstalarEnDrawer(false);
+        });
+
+        // Safari iPad/iPhone: no hay beforeinstallprompt.
+        if (esIOS()) {
+            mostrarInstalarEnDrawer(true);
+            setTimeout(ofrecerInstalacion, 1500);
+        }
+
+        // El botón del menú lateral usa la misma lógica de instalación.
+        var btnDrawer = document.getElementById("rd-btn-instalar");
+        if (btnDrawer) {
+            btnDrawer.addEventListener("click", function () {
+                cerrarDrawer();
+                instalar();
+            });
+        }
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", arrancar);
+    } else {
+        arrancar();
+    }
+
+    /* API mínima para depuración en consola. No se usa desde otras páginas. */
+    window.RegistroDiario = {
+        estado: function () { return estado; },
+        recargar: function () { return cargarContexto(); },
+        validar: function () { return validar($("[data-rd-form]")); },
+        pwa: function () { return pwa; },
+        esInstalada: estaInstalada,
+        cola: function () { return cola; },
+        sincronizar: sincronizarCola,
+        encolar: encolarRegistro,
+        /* Turnos de 12 h: cálculo vigente y utilidades, para depuración. */
+        turnoActual: turnoActual,
+        normalizarTurno: normalizarTurno,
+        etiquetaTurno: etiquetaTurno,
+        cambiarTurno: function (t) {
+            var n = normalizarTurno(t);
+            if (!n || n === normalizarTurno(estado.turno)) return false;
+            estado.turno = n;
+            pintarTurno();
+            cargarContexto();
+            return true;
+        },
+        /* Permisos resueltos (Fase 4). Describe qué puede hacer el usuario
+           AHORA: soloVista, rol, tajos permitidos y el motivo. */
+        permisos: function () {
+            return {
+                cargado: permisos.cargado,
+                soloVista: permisos.soloVista,
+                motivo: permisos.motivo,
+                detalle: permisos.detalle,
+                rol: permisos.rol,
+                tajos: permisos.tajos,
+                tajoRestringido: permisos.tajoRestringido,
+                registrar: permisos.registrar,
+                editarExistentes: permisos.editarExistentes,
+                puedeEscribir: puedeEscribirAhora(),
+                origen: permisos.origen
+            };
+        },
+        /* Fuerza una relectura del rol (útil en pruebas y tras cambiar la
+           fila de BomUsers). */
+        recargarPermisos: cargarPermisos,
+        /* GESTIÓN del drawer: `panel-admin.js` la llama tras decidir si el
+           botón de Administración se ve, para ocultar la sección entera
+           cuando no queda ningún botón activo. */
+        reflejarGestion: reflejarGestion,
+        /* Modo matriz: repintado manual (pruebas) y datos del panorama. */
+        pintarMatriz: pintarMatriz,
+        matriz: function () { return construirMatriz(); },
+        /* Toast propio de la vista, para que el panel de administración use
+           exactamente el mismo aviso y no un duplicado. */
+        toast: mostrarToast
+    };
+})();
+

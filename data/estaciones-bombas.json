@@ -1,0 +1,1717 @@
+﻿{
+    "generado":  "2026-11-18",
+    "fuente":  "EstacionesBombas.csv",
+    "total":  171,
+    "estaciones":  {
+                       "ESTA001":  {
+                                       "bomba":  "5000051",
+                                       "linea":  "LBNA001",
+                                       "posicion":  "11",
+                                       "ubicacion":  "EWP",
+                                       "referencia":  "CALAGUALA",
+                                       "estado":  "DI",
+                                       "modelo":  "FLYGT 2201",
+                                       "motor":  "-"
+                                   },
+                       "ESTA002":  {
+                                       "bomba":  "5000057",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "RECONSTRUCCION",
+                                       "estado":  "DI",
+                                       "modelo":  "FLYGT 2201",
+                                       "motor":  "-"
+                                   },
+                       "ESTA003":  {
+                                       "bomba":  "5000144",
+                                       "linea":  "LBNA002",
+                                       "posicion":  "11",
+                                       "ubicacion":  "EWP",
+                                       "referencia":  "CALAGUALA",
+                                       "estado":  "DI",
+                                       "modelo":  "FLYGT 2201",
+                                       "motor":  "-"
+                                   },
+                       "ESTA004":  {
+                                       "bomba":  "5000150",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "RECONSTRUCCION",
+                                       "estado":  "DO",
+                                       "modelo":  "FLYGT 2201",
+                                       "motor":  "-"
+                                   },
+                       "ESTA005":  {
+                                       "bomba":  "5000194",
+                                       "linea":  "LBSA001",
+                                       "posicion":  "11",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "LAGUNA LA MORENAZA",
+                                       "estado":  "DI",
+                                       "modelo":  "FLYGT 2201",
+                                       "motor":  "-"
+                                   },
+                       "ESTA006":  {
+                                       "bomba":  "",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "",
+                                       "referencia":  "",
+                                       "estado":  "",
+                                       "modelo":  "",
+                                       "motor":  ""
+                                   },
+                       "ESTA007":  {
+                                       "bomba":  "",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "",
+                                       "referencia":  "",
+                                       "estado":  "",
+                                       "modelo":  "",
+                                       "motor":  ""
+                                   },
+                       "ESTA008":  {
+                                       "bomba":  "5000173",
+                                       "linea":  "LBFA004",
+                                       "posicion":  "11",
+                                       "ubicacion":  "ANNEX",
+                                       "referencia":  "NUEVA LAGUNA NORTE",
+                                       "estado":  "DI",
+                                       "modelo":  "FLYGT 2250",
+                                       "motor":  "-"
+                                   },
+                       "ESTA009":  {
+                                       "bomba":  "5000020",
+                                       "linea":  "LBSA002",
+                                       "posicion":  "11",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "LAGUNA LA MORENAZA",
+                                       "estado":  "DI",
+                                       "modelo":  "FLYGT 2250R",
+                                       "motor":  ""
+                                   },
+                       "ESTA010":  {
+                                       "bomba":  "5000145",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "RECONSTRUCCION",
+                                       "estado":  "DO",
+                                       "modelo":  "FLYGT 2250R",
+                                       "motor":  "-"
+                                   },
+                       "ESTA011":  {
+                                       "bomba":  "5000073",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "MTTO BOMBAS",
+                                       "estado":  "DO",
+                                       "modelo":  "FLYGT 2400",
+                                       "motor":  "-"
+                                   },
+                       "ESTA012":  {
+                                       "bomba":  "5000082",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "BODEGA",
+                                       "referencia":  "MATERIALES",
+                                       "estado":  "DI",
+                                       "modelo":  "FLYGT 2400",
+                                       "motor":  "-"
+                                   },
+                       "ESTA013":  {
+                                       "bomba":  "5000179",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "RECONSTRUCCION",
+                                       "estado":  "DO",
+                                       "modelo":  "FLYGT 2400",
+                                       "motor":  "-"
+                                   },
+                       "ESTA014":  {
+                                       "bomba":  "5000180",
+                                       "linea":  "LBPA002",
+                                       "posicion":  "11",
+                                       "ubicacion":  "LA PUENTE",
+                                       "referencia":  "LAGUNA POTRERITO",
+                                       "estado":  "DI",
+                                       "modelo":  "FLYGT 2400",
+                                       "motor":  "-"
+                                   },
+                       "ESTA015":  {
+                                       "bomba":  "5000200",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "BODEGA",
+                                       "referencia":  "MATERIALES",
+                                       "estado":  "DI",
+                                       "modelo":  "FLYGT 2400",
+                                       "motor":  "-"
+                                   },
+                       "ESTA016":  {
+                                       "bomba":  "",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "",
+                                       "referencia":  "",
+                                       "estado":  "",
+                                       "modelo":  "",
+                                       "motor":  ""
+                                   },
+                       "ESTA017":  {
+                                       "bomba":  "5000172",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "RECONSTRUCCION",
+                                       "estado":  "DO",
+                                       "modelo":  "FLYGT 3201",
+                                       "motor":  "-"
+                                   },
+                       "ESTA018":  {
+                                       "bomba":  "5000127",
+                                       "linea":  "LBNA004",
+                                       "posicion":  "11",
+                                       "ubicacion":  "EWP",
+                                       "referencia":  "LAGUNA FERNANDEZ",
+                                       "estado":  "DI",
+                                       "modelo":  "FLYGT 3231",
+                                       "motor":  "-"
+                                   },
+                       "ESTA019":  {
+                                       "bomba":  "5000155",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "LAGUNA LA MORENAZA",
+                                       "estado":  "DI",
+                                       "modelo":  "FLYGT 3231",
+                                       "motor":  "-"
+                                   },
+                       "ESTA020":  {
+                                       "bomba":  "5000157",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "MTTO BOMBAS",
+                                       "estado":  "DI",
+                                       "modelo":  "FLYGT 3231",
+                                       "motor":  "-"
+                                   },
+                       "ESTA021":  {
+                                       "bomba":  "5000163",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "RECONSTRUCCION",
+                                       "estado":  "DI",
+                                       "modelo":  "FLYGT 3231",
+                                       "motor":  "-"
+                                   },
+                       "ESTA022":  {
+                                       "bomba":  "5000164",
+                                       "linea":  "LBNA005",
+                                       "posicion":  "11",
+                                       "ubicacion":  "EWP",
+                                       "referencia":  "LAGUNA OESTE LOS SILOS",
+                                       "estado":  "DI",
+                                       "modelo":  "FLYGT 3231",
+                                       "motor":  "-"
+                                   },
+                       "ESTA023":  {
+                                       "bomba":  "",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "",
+                                       "referencia":  "",
+                                       "estado":  "",
+                                       "modelo":  "",
+                                       "motor":  ""
+                                   },
+                       "ESTA024":  {
+                                       "bomba":  "5000305",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "HL260 D",
+                                       "motor":  "50001117"
+                                   },
+                       "ESTA025":  {
+                                       "bomba":  "5000278",
+                                       "linea":  "LBUA001",
+                                       "posicion":  "11",
+                                       "ubicacion":  "TABACO",
+                                       "referencia":  "LAGUNA NORTE",
+                                       "estado":  "DI",
+                                       "modelo":  "GLOBAL",
+                                       "motor":  "50001114"
+                                   },
+                       "ESTA026":  {
+                                       "bomba":  "5000279",
+                                       "linea":  "LBOA003",
+                                       "posicion":  "11",
+                                       "ubicacion":  "OREGANAL",
+                                       "referencia":  "EMBALSE QATAR",
+                                       "estado":  "DI",
+                                       "modelo":  "GLOBAL",
+                                       "motor":  "50001115"
+                                   },
+                       "ESTA027":  {
+                                       "bomba":  "5000227",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "ANNEX",
+                                       "referencia":  "LAGUNA NORTE",
+                                       "estado":  "DI",
+                                       "modelo":  "HL260 D",
+                                       "motor":  "50001188"
+                                   },
+                       "ESTA028":  {
+                                       "bomba":  "5000230",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "MTTO BOMBAS",
+                                       "estado":  "DO",
+                                       "modelo":  "HL260 D",
+                                       "motor":  "50011005"
+                                   },
+                       "ESTA029":  {
+                                       "bomba":  "5000232",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "MTTO BOMBAS",
+                                       "estado":  "DO",
+                                       "modelo":  "HL260 D",
+                                       "motor":  ""
+                                   },
+                       "ESTA030":  {
+                                       "bomba":  "5000289",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TAJO 100",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "HL260 D",
+                                       "motor":  "50001109"
+                                   },
+                       "ESTA031":  {
+                                       "bomba":  "5000291",
+                                       "linea":  "LBSA010",
+                                       "posicion":  "11",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "HL260 D",
+                                       "motor":  "50001107"
+                                   },
+                       "ESTA032":  {
+                                       "bomba":  "5000294",
+                                       "linea":  "LBN0004",
+                                       "posicion":  "12",
+                                       "ubicacion":  "EWP",
+                                       "referencia":  "NIVEL +40",
+                                       "estado":  "DI",
+                                       "modelo":  "HL260 D",
+                                       "motor":  "50001187"
+                                   },
+                       "ESTA033":  {
+                                       "bomba":  "5000295",
+                                       "linea":  "LBM0001",
+                                       "posicion":  "11",
+                                       "ubicacion":  "TAJO 100",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "HL260 D",
+                                       "motor":  "50001116"
+                                   },
+                       "ESTA034":  {
+                                       "bomba":  "5000298",
+                                       "linea":  "LBMA002",
+                                       "posicion":  "11",
+                                       "ubicacion":  "TAJO 100",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "HL260 D",
+                                       "motor":  "50011006"
+                                   },
+                       "ESTA035":  {
+                                       "bomba":  "5000302",
+                                       "linea":  "LBUA002",
+                                       "posicion":  "11",
+                                       "ubicacion":  "TABACO",
+                                       "referencia":  "PUEBLO +120",
+                                       "estado":  "DI",
+                                       "modelo":  "HL260 D",
+                                       "motor":  "50001106"
+                                   },
+                       "ESTA036":  {
+                                       "bomba":  "5000228",
+                                       "linea":  "LBSA008",
+                                       "posicion":  "12",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "LAGUNA RETENCION LAS AMERICAS",
+                                       "estado":  "DI",
+                                       "modelo":  "HL260 E",
+                                       "motor":  "50001148"
+                                   },
+                       "ESTA037":  {
+                                       "bomba":  "5000231",
+                                       "linea":  "LBN0004",
+                                       "posicion":  "11",
+                                       "ubicacion":  "EWP",
+                                       "referencia":  "NIVEL +30",
+                                       "estado":  "DI",
+                                       "modelo":  "HL260 D",
+                                       "motor":  "50011035"
+                                   },
+                       "ESTA038":  {
+                                       "bomba":  "5000286",
+                                       "linea":  "LBU0002",
+                                       "posicion":  "21",
+                                       "ubicacion":  "TABACO",
+                                       "referencia":  "NIVEL -60",
+                                       "estado":  "DI",
+                                       "modelo":  "HL260 E",
+                                       "motor":  "50001135"
+                                   },
+                       "ESTA039":  {
+                                       "bomba":  "5000288",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "LAGUNA RETENCION LAS AMERICAS",
+                                       "estado":  "DI",
+                                       "modelo":  "HL260 E",
+                                       "motor":  "sin numeracion"
+                                   },
+                       "ESTA040":  {
+                                       "bomba":  "5000292",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "ANNEX",
+                                       "referencia":  "LAGUNA CRS",
+                                       "estado":  "DI",
+                                       "modelo":  "HL260 E",
+                                       "motor":  "50001131"
+                                   },
+                       "ESTA041":  {
+                                       "bomba":  "5000297",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "PATIO PRESERVACION",
+                                       "estado":  "DI",
+                                       "modelo":  "HL260 E",
+                                       "motor":  "50001137"
+                                   },
+                       "ESTA042":  {
+                                       "bomba":  "5000299",
+                                       "linea":  "LBU0002",
+                                       "posicion":  "31",
+                                       "ubicacion":  "TABACO",
+                                       "referencia":  "NIVEL +60",
+                                       "estado":  "DI",
+                                       "modelo":  "HL260 E",
+                                       "motor":  "50001136"
+                                   },
+                       "ESTA043":  {
+                                       "bomba":  "5000304",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "MTTO BOMBAS",
+                                       "estado":  "DO",
+                                       "modelo":  "HL260 E",
+                                       "motor":  "50001134"
+                                   },
+                       "ESTA044":  {
+                                       "bomba":  "5000301",
+                                       "linea":  "LBSA008",
+                                       "posicion":  "11",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "LAGUNA RETENCION LAS AMERICAS",
+                                       "estado":  "DI",
+                                       "modelo":  "HL260 E",
+                                       "motor":  "50001132"
+                                   },
+                       "ESTA045":  {
+                                       "bomba":  "5000303",
+                                       "linea":  "LBU0002",
+                                       "posicion":  "11",
+                                       "ubicacion":  "TABACO",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "HL260 E",
+                                       "motor":  "50001138"
+                                   },
+                       "ESTA046":  {
+                                       "bomba":  "5000019",
+                                       "linea":  "LBF0001",
+                                       "posicion":  "11",
+                                       "ubicacion":  "ANNEX",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042503"
+                                   },
+                       "ESTA047":  {
+                                       "bomba":  "5000023",
+                                       "linea":  "LBO0001",
+                                       "posicion":  "11",
+                                       "ubicacion":  "OREGANAL",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042526"
+                                   },
+                       "ESTA048":  {
+                                       "bomba":  "5000066",
+                                       "linea":  "LBP0001",
+                                       "posicion":  "23",
+                                       "ubicacion":  "LA PUENTE",
+                                       "referencia":  "NIVEL -90",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042557"
+                                   },
+                       "ESTA049":  {
+                                       "bomba":  "5000109",
+                                       "linea":  "LBP0001",
+                                       "posicion":  "32",
+                                       "ubicacion":  "LA PUENTE",
+                                       "referencia":  "NIVEL +20",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042559"
+                                   },
+                       "ESTA050":  {
+                                       "bomba":  "5000113",
+                                       "linea":  "LBN0001",
+                                       "posicion":  "13",
+                                       "ubicacion":  "EWP",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042554"
+                                   },
+                       "ESTA051":  {
+                                       "bomba":  "5000116",
+                                       "linea":  "LBO0001",
+                                       "posicion":  "22",
+                                       "ubicacion":  "OREGANAL",
+                                       "referencia":  "NIVEL +20",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042516"
+                                   },
+                       "ESTA052":  {
+                                       "bomba":  "5000117",
+                                       "linea":  "LBP0001",
+                                       "posicion":  "22",
+                                       "ubicacion":  "LA PUENTE",
+                                       "referencia":  "NIVEL -90",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042548"
+                                   },
+                       "ESTA053":  {
+                                       "bomba":  "5000119",
+                                       "linea":  "LBP0001",
+                                       "posicion":  "34",
+                                       "ubicacion":  "LA PUENTE",
+                                       "referencia":  "NIVEL +20",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042569"
+                                   },
+                       "ESTA054":  {
+                                       "bomba":  "5000139",
+                                       "linea":  "LBP0001",
+                                       "posicion":  "21",
+                                       "ubicacion":  "LA PUENTE",
+                                       "referencia":  "NIVEL -90",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042571"
+                                   },
+                       "ESTA055":  {
+                                       "bomba":  "",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "",
+                                       "referencia":  "",
+                                       "estado":  "",
+                                       "modelo":  "",
+                                       "motor":  ""
+                                   },
+                       "ESTA056":  {
+                                       "bomba":  "5000154",
+                                       "linea":  "LBP0001",
+                                       "posicion":  "11",
+                                       "ubicacion":  "LA PUENTE",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042526"
+                                   },
+                       "ESTA057":  {
+                                       "bomba":  "5000156",
+                                       "linea":  "LBHA001",
+                                       "posicion":  "11",
+                                       "ubicacion":  "831",
+                                       "referencia":  "PATIO K5",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042529"
+                                   },
+                       "ESTA058":  {
+                                       "bomba":  "5000167",
+                                       "linea":  "LBP0001",
+                                       "posicion":  "24",
+                                       "ubicacion":  "LA PUENTE",
+                                       "referencia":  "NIVEL -90",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042559"
+                                   },
+                       "ESTA059":  {
+                                       "bomba":  "5000169",
+                                       "linea":  "LBN0001",
+                                       "posicion":  "23",
+                                       "ubicacion":  "EWP",
+                                       "referencia":  "NIVEL +30",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042521"
+                                   },
+                       "ESTA060":  {
+                                       "bomba":  "5000183",
+                                       "linea":  "LBN0001",
+                                       "posicion":  "32",
+                                       "ubicacion":  "EWP",
+                                       "referencia":  "NIVEL +80",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042519"
+                                   },
+                       "ESTA061":  {
+                                       "bomba":  "5000186",
+                                       "linea":  "LBP0001",
+                                       "posicion":  "33",
+                                       "ubicacion":  "LA PUENTE",
+                                       "referencia":  "NIVEL +20",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042544"
+                                   },
+                       "ESTA062":  {
+                                       "bomba":  "5000192",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "EWP",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042570"
+                                   },
+                       "ESTA063":  {
+                                       "bomba":  "5000193",
+                                       "linea":  "LBN0001",
+                                       "posicion":  "31",
+                                       "ubicacion":  "EWP",
+                                       "referencia":  "NIVEL +80",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042551"
+                                   },
+                       "ESTA064":  {
+                                       "bomba":  "5000195",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "LA PUENTE",
+                                       "referencia":  "NIVEL +20",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  ""
+                                   },
+                       "ESTA065":  {
+                                       "bomba":  "5000196",
+                                       "linea":  "LBE0001",
+                                       "posicion":  "11",
+                                       "ubicacion":  "COMUNEROS",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042515"
+                                   },
+                       "ESTA066":  {
+                                       "bomba":  "5000197",
+                                       "linea":  "LBS0001",
+                                       "posicion":  "12",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042546"
+                                   },
+                       "ESTA067":  {
+                                       "bomba":  "5000198",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "RECONSTRUCCION",
+                                       "estado":  "DO",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042558"
+                                   },
+                       "ESTA068":  {
+                                       "bomba":  "5000199",
+                                       "linea":  "LBNA003",
+                                       "posicion":  "11",
+                                       "ubicacion":  "EWP",
+                                       "referencia":  "LAGUNA CRS",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042537"
+                                   },
+                       "ESTA069":  {
+                                       "bomba":  "5000214",
+                                       "linea":  "LBN0001",
+                                       "posicion":  "21",
+                                       "ubicacion":  "EWP",
+                                       "referencia":  "NIVEL +30",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042553"
+                                   },
+                       "ESTA070":  {
+                                       "bomba":  "5000215",
+                                       "linea":  "LBF0002",
+                                       "posicion":  "11",
+                                       "ubicacion":  "ANNEX",
+                                       "referencia":  "NIVEL -70",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042533"
+                                   },
+                       "ESTA071":  {
+                                       "bomba":  "5000216",
+                                       "linea":  "LBN0001",
+                                       "posicion":  "12",
+                                       "ubicacion":  "EWP",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042520"
+                                   },
+                       "ESTA072":  {
+                                       "bomba":  "5000217",
+                                       "linea":  "LBFA010",
+                                       "posicion":  "11",
+                                       "ubicacion":  "ANNEX",
+                                       "referencia":  "NUEVA LAGUNA NORTE",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042535"
+                                   },
+                       "ESTA073":  {
+                                       "bomba":  "5000218",
+                                       "linea":  "LBFA006",
+                                       "posicion":  "11",
+                                       "ubicacion":  "ANNEX",
+                                       "referencia":  "LAGUNA NORTE",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042536"
+                                   },
+                       "ESTA074":  {
+                                       "bomba":  "5000110",
+                                       "linea":  "LBN0001",
+                                       "posicion":  "22",
+                                       "ubicacion":  "EWP",
+                                       "referencia":  "NIVEL +30",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042539"
+                                   },
+                       "ESTA075":  {
+                                       "bomba":  "5000220",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "NIVEL +30",
+                                       "estado":  "DO",
+                                       "modelo":  "VNM10",
+                                       "motor":  ""
+                                   },
+                       "ESTA076":  {
+                                       "bomba":  "5000221",
+                                       "linea":  "LBN0002",
+                                       "posicion":  "12",
+                                       "ubicacion":  "EWP",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042540"
+                                   },
+                       "ESTA077":  {
+                                       "bomba":  "5000222",
+                                       "linea":  "LBE0001",
+                                       "posicion":  "12",
+                                       "ubicacion":  "COMUNEROS",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042522"
+                                   },
+                       "ESTA078":  {
+                                       "bomba":  "5000224",
+                                       "linea":  "LBNA006",
+                                       "posicion":  "11",
+                                       "ubicacion":  "EWP",
+                                       "referencia":  "LAGUNA CRS",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042525"
+                                   },
+                       "ESTA079":  {
+                                       "bomba":  "5000225",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "RECONSTRUCCION",
+                                       "estado":  "DO",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042526"
+                                   },
+                       "ESTA080":  {
+                                       "bomba":  "5000235",
+                                       "linea":  "LBN0002",
+                                       "posicion":  "11",
+                                       "ubicacion":  "EWP",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042563"
+                                   },
+                       "ESTA081":  {
+                                       "bomba":  "5000247",
+                                       "linea":  "LBN0002",
+                                       "posicion":  "13",
+                                       "ubicacion":  "EWP",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042528"
+                                   },
+                       "ESTA082":  {
+                                       "bomba":  "5000902",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "RECONSTRUCCION",
+                                       "estado":  "DO",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042543"
+                                   },
+                       "ESTA083":  {
+                                       "bomba":  "5000903",
+                                       "linea":  "LBHA003",
+                                       "posicion":  "11",
+                                       "ubicacion":  "831",
+                                       "referencia":  "BOOSTER EL EJEMPLO",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042550"
+                                   },
+                       "ESTA084":  {
+                                       "bomba":  "5000904",
+                                       "linea":  "LBO0001",
+                                       "posicion":  "21",
+                                       "ubicacion":  "OREGANAL",
+                                       "referencia":  "NIVEL +20",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042527"
+                                   },
+                       "ESTA085":  {
+                                       "bomba":  "5000018-1",
+                                       "linea":  "LBO0001",
+                                       "posicion":  "12",
+                                       "ubicacion":  "OREGANAL",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042517"
+                                   },
+                       "ESTA086":  {
+                                       "bomba":  "5000185",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "RECONSTRUCCION",
+                                       "estado":  "DO",
+                                       "modelo":  "VNM10",
+                                       "motor":  ""
+                                   },
+                       "ESTA087":  {
+                                       "bomba":  "5000266",
+                                       "linea":  "LBP0001",
+                                       "posicion":  "12",
+                                       "ubicacion":  "LA PUENTE",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042567"
+                                   },
+                       "ESTA088":  {
+                                       "bomba":  "5000270",
+                                       "linea":  "LBN0001",
+                                       "posicion":  "11",
+                                       "ubicacion":  "EWP",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042566"
+                                   },
+                       "ESTA089":  {
+                                       "bomba":  "5000269",
+                                       "linea":  "LBN0001",
+                                       "posicion":  "33",
+                                       "ubicacion":  "EWP",
+                                       "referencia":  "NIVEL +80",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "50042552"
+                                   },
+                       "ESTA090":  {
+                                       "bomba":  "5000271",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "BODEGA",
+                                       "referencia":  "MATERIALES",
+                                       "estado":  "DI",
+                                       "modelo":  "VNM10",
+                                       "motor":  "500-42534"
+                                   },
+                       "ESTA091":  {
+                                       "bomba":  "5000280",
+                                       "linea":  "LBU0001",
+                                       "posicion":  "11",
+                                       "ubicacion":  "TABACO",
+                                       "referencia":  "NIVEL -180",
+                                       "estado":  "DI",
+                                       "modelo":  "MULTIFLO D",
+                                       "motor":  "sin numeracion"
+                                   },
+                       "ESTA092":  {
+                                       "bomba":  "5000281",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "LA PUENTE",
+                                       "referencia":  "EMBALSE 140",
+                                       "estado":  "DI",
+                                       "modelo":  "MULTIFLO D",
+                                       "motor":  "50001104"
+                                   },
+                       "ESTA093":  {
+                                       "bomba":  "5000282",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "MTTO BOMBAS",
+                                       "estado":  "DI",
+                                       "modelo":  "MULTIFLO D",
+                                       "motor":  "50001102"
+                                   },
+                       "ESTA094":  {
+                                       "bomba":  "5000283",
+                                       "linea":  "LBN0002",
+                                       "posicion":  "21",
+                                       "ubicacion":  "EWP",
+                                       "referencia":  "NIVEL +40",
+                                       "estado":  "DI",
+                                       "modelo":  "MULTIFLO D",
+                                       "motor":  "50001105"
+                                   },
+                       "ESTA095":  {
+                                       "bomba":  "5000284",
+                                       "linea":  "LBN0002",
+                                       "posicion":  "22",
+                                       "ubicacion":  "EWP",
+                                       "referencia":  "NIVEL +30",
+                                       "estado":  "DI",
+                                       "modelo":  "MULTIFLO D",
+                                       "motor":  "50001101"
+                                   },
+                       "ESTA096":  {
+                                       "bomba":  "5000285",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "MTTO BOMBAS",
+                                       "estado":  "DI",
+                                       "modelo":  "MULTIFLO D",
+                                       "motor":  "50001100"
+                                   },
+                       "ESTA097":  {
+                                       "bomba":  "5000290",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "MTTO BOMBAS",
+                                       "estado":  "DO",
+                                       "modelo":  "MULTIFLO D",
+                                       "motor":  "5000282"
+                                   },
+                       "ESTA098":  {
+                                       "bomba":  "5000263",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "PATIO PRESERVACION",
+                                       "estado":  "DI",
+                                       "modelo":  "MULTIFLO E",
+                                       "motor":  "50001138"
+                                   },
+                       "ESTA099":  {
+                                       "bomba":  "5000264",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "MTTO BOMBAS",
+                                       "estado":  "DI",
+                                       "modelo":  "MULTIFLO E",
+                                       "motor":  "50042565"
+                                   },
+                       "ESTA100":  {
+                                       "bomba":  "5000208",
+                                       "linea":  "LBFA001",
+                                       "posicion":  "11",
+                                       "ubicacion":  "ANNEX",
+                                       "referencia":  "CLUB ROTARIO",
+                                       "estado":  "DI",
+                                       "modelo":  "CP150",
+                                       "motor":  "50011037"
+                                   },
+                       "ESTA101":  {
+                                       "bomba":  "5000238",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "LA PUENTE",
+                                       "referencia":  "LAGUNA POTRERITO",
+                                       "estado":  "DI",
+                                       "modelo":  "CP150",
+                                       "motor":  "sin numeracion"
+                                   },
+                       "ESTA102":  {
+                                       "bomba":  "5000240",
+                                       "linea":  "LBOA002",
+                                       "posicion":  "11",
+                                       "ubicacion":  "TAJO 100",
+                                       "referencia":  "RAMPA MANUELITA",
+                                       "estado":  "DI",
+                                       "modelo":  "CP150",
+                                       "motor":  "50011019"
+                                   },
+                       "ESTA103":  {
+                                       "bomba":  "5000241",
+                                       "linea":  "LBMA003",
+                                       "posicion":  "11",
+                                       "ubicacion":  "TAJO 100",
+                                       "referencia":  "EMBALSE CACHETON",
+                                       "estado":  "DI",
+                                       "modelo":  "CP150",
+                                       "motor":  "50011013"
+                                   },
+                       "ESTA104":  {
+                                       "bomba":  "5000242",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "MTTO BOMBAS",
+                                       "estado":  "DI",
+                                       "modelo":  "CP150",
+                                       "motor":  "50011009"
+                                   },
+                       "ESTA105":  {
+                                       "bomba":  "5000243",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "MTTO BOMBAS",
+                                       "estado":  "DI",
+                                       "modelo":  "CP150",
+                                       "motor":  "50011015"
+                                   },
+                       "ESTA106":  {
+                                       "bomba":  "5000251",
+                                       "linea":  "LBNA007",
+                                       "posicion":  "11",
+                                       "ubicacion":  "EWP",
+                                       "referencia":  "LAGUNA OBANDO-ENTRADA ANTIGUO CANTOR",
+                                       "estado":  "DI",
+                                       "modelo":  "CP150",
+                                       "motor":  "sin numeracion"
+                                   },
+                       "ESTA107":  {
+                                       "bomba":  "5000252",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "EWP",
+                                       "referencia":  "CASA DE TABLA",
+                                       "estado":  "DI",
+                                       "modelo":  "CP150",
+                                       "motor":  "50011039"
+                                   },
+                       "ESTA108":  {
+                                       "bomba":  "5000253",
+                                       "linea":  "",
+                                       "posicion":  "11",
+                                       "ubicacion":  "831",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "CP150",
+                                       "motor":  "50011014"
+                                   },
+                       "ESTA109":  {
+                                       "bomba":  "5000306",
+                                       "linea":  "LBMA001",
+                                       "posicion":  "11",
+                                       "ubicacion":  "",
+                                       "referencia":  "PATIO K5",
+                                       "estado":  "DI",
+                                       "modelo":  "CP150",
+                                       "motor":  "50001119"
+                                   },
+                       "ESTA110":  {
+                                       "bomba":  "5000307",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TAJO 100",
+                                       "referencia":  "NIVEL -10",
+                                       "estado":  "DI",
+                                       "modelo":  "CP150",
+                                       "motor":  "50001120"
+                                   },
+                       "ESTA111":  {
+                                       "bomba":  "5000308",
+                                       "linea":  "LBFA007",
+                                       "posicion":  "11",
+                                       "ubicacion":  "ANNEX",
+                                       "referencia":  "NUEVA LAGUNA NORTE",
+                                       "estado":  "DI",
+                                       "modelo":  "CP150",
+                                       "motor":  "50001121"
+                                   },
+                       "ESTA112":  {
+                                       "bomba":  "5000309",
+                                       "linea":  "LBPA005",
+                                       "posicion":  "11",
+                                       "ubicacion":  "ANNEX",
+                                       "referencia":  "LA BARRERA",
+                                       "estado":  "DI",
+                                       "modelo":  "CP150",
+                                       "motor":  "50001122"
+                                   },
+                       "ESTA113":  {
+                                       "bomba":  "5000310",
+                                       "linea":  "LBFA002",
+                                       "posicion":  "11",
+                                       "ubicacion":  "ANNEX",
+                                       "referencia":  "RAMPA MANANTIAL",
+                                       "estado":  "DI",
+                                       "modelo":  "CP150",
+                                       "motor":  "50001123"
+                                   },
+                       "ESTA114":  {
+                                       "bomba":  "5000311",
+                                       "linea":  "LBFA008",
+                                       "posicion":  "11",
+                                       "ubicacion":  "ANNEX",
+                                       "referencia":  "LAGUNA OESTE LOS SILOS",
+                                       "estado":  "DI",
+                                       "modelo":  "CP150",
+                                       "motor":  "50001124"
+                                   },
+                       "ESTA115":  {
+                                       "bomba":  "5000312",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "LAGUNA LA MORENAZA",
+                                       "estado":  "DI",
+                                       "modelo":  "CP150",
+                                       "motor":  "50001125"
+                                   },
+                       "ESTA116":  {
+                                       "bomba":  "5000313",
+                                       "linea":  "LBFA009",
+                                       "posicion":  "11",
+                                       "ubicacion":  "ANNEX",
+                                       "referencia":  "NUEVA LAGUNA NORTE",
+                                       "estado":  "DI",
+                                       "modelo":  "CP150",
+                                       "motor":  "50001126"
+                                   },
+                       "ESTA117":  {
+                                       "bomba":  "5000314",
+                                       "linea":  "LBFA003",
+                                       "posicion":  "11",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "LAGUNA RETENCION LAS AMERICAS",
+                                       "estado":  "DI",
+                                       "modelo":  "CP150",
+                                       "motor":  "50001127"
+                                   },
+                       "ESTA118":  {
+                                       "bomba":  "5000315",
+                                       "linea":  "",
+                                       "posicion":  "11",
+                                       "ubicacion":  "ANNEX",
+                                       "referencia":  "LA BARRERA",
+                                       "estado":  "DI",
+                                       "modelo":  "CP150",
+                                       "motor":  "50001128"
+                                   },
+                       "ESTA119":  {
+                                       "bomba":  "5000316",
+                                       "linea":  "LBSA004",
+                                       "posicion":  "11",
+                                       "ubicacion":  "",
+                                       "referencia":  "ANTIGUO SAMALEON",
+                                       "estado":  "DI",
+                                       "modelo":  "CP150",
+                                       "motor":  "50001129"
+                                   },
+                       "ESTA120":  {
+                                       "bomba":  "5000317",
+                                       "linea":  "LBSA006",
+                                       "posicion":  "11",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "LAGUNA RETENCION LAS AMERICAS",
+                                       "estado":  "DI",
+                                       "modelo":  "CP150",
+                                       "motor":  "50001130"
+                                   },
+                       "ESTA121":  {
+                                       "bomba":  "5000318",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "ANNEX",
+                                       "referencia":  "LA MACUIRA",
+                                       "estado":  "DI",
+                                       "modelo":  "CP150",
+                                       "motor":  "50001131"
+                                   },
+                       "ESTA122":  {
+                                       "bomba":  "5000254",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "MTTO BOMBAS",
+                                       "estado":  "DI",
+                                       "modelo":  "HH160",
+                                       "motor":  "50011020"
+                                   },
+                       "ESTA123":  {
+                                       "bomba":  "5000255",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "MTTO BOMBAS",
+                                       "estado":  "DI",
+                                       "modelo":  "HH160",
+                                       "motor":  "50011021"
+                                   },
+                       "ESTA124":  {
+                                       "bomba":  "5000256",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "MTTO BOMBAS",
+                                       "estado":  "DO",
+                                       "modelo":  "HH160",
+                                       "motor":  "50011022"
+                                   },
+                       "ESTA125":  {
+                                       "bomba":  "5000257",
+                                       "linea":  "LBOA006",
+                                       "posicion":  "11",
+                                       "ubicacion":  "OREGANAL",
+                                       "referencia":  "EMBALSE KB",
+                                       "estado":  "DI",
+                                       "modelo":  "HH160",
+                                       "motor":  "50011023"
+                                   },
+                       "ESTA126":  {
+                                       "bomba":  "5000319",
+                                       "linea":  "LBOA001",
+                                       "posicion":  "11",
+                                       "ubicacion":  "OREGANAL",
+                                       "referencia":  "EMBALSE KB",
+                                       "estado":  "DI",
+                                       "modelo":  "HH160",
+                                       "motor":  "50001142"
+                                   },
+                       "ESTA127":  {
+                                       "bomba":  "5000320",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "MTTO BOMBAS",
+                                       "estado":  "DO",
+                                       "modelo":  "HH160",
+                                       "motor":  "50001143"
+                                   },
+                       "ESTA128":  {
+                                       "bomba":  "5000321",
+                                       "linea":  "LBOA004",
+                                       "posicion":  "11",
+                                       "ubicacion":  "OREGANAL",
+                                       "referencia":  "CASA DE TABLA",
+                                       "estado":  "DI",
+                                       "modelo":  "HH160",
+                                       "motor":  "50001144"
+                                   },
+                       "ESTA129":  {
+                                       "bomba":  "5000258",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "MTTO BOMBAS",
+                                       "estado":  "DO",
+                                       "modelo":  "XH200 D",
+                                       "motor":  "50011028"
+                                   },
+                       "ESTA130":  {
+                                       "bomba":  "5000259",
+                                       "linea":  "LBO0002",
+                                       "posicion":  "11",
+                                       "ubicacion":  "OREGANAL",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 D",
+                                       "motor":  "50011025"
+                                   },
+                       "ESTA131":  {
+                                       "bomba":  "5000260",
+                                       "linea":  "LBHA003",
+                                       "posicion":  "12",
+                                       "ubicacion":  "831",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 D",
+                                       "motor":  "50011026"
+                                   },
+                       "ESTA132":  {
+                                       "bomba":  "5000261",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "MTTO BOMBAS",
+                                       "estado":  "DO",
+                                       "modelo":  "XH200 D",
+                                       "motor":  "50001127"
+                                   },
+                       "ESTA133":  {
+                                       "bomba":  "5000272",
+                                       "linea":  "LBPA003",
+                                       "posicion":  "11",
+                                       "ubicacion":  "LA PUENTE",
+                                       "referencia":  "NIVEL +140",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 D",
+                                       "motor":  "50011024"
+                                   },
+                       "ESTA134":  {
+                                       "bomba":  "5000273",
+                                       "linea":  "LBU0003",
+                                       "posicion":  "21",
+                                       "ubicacion":  "TABACO",
+                                       "referencia":  "NIVEL -160",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 D",
+                                       "motor":  "sin numeracion"
+                                   },
+                       "ESTA135":  {
+                                       "bomba":  "5000275",
+                                       "linea":  "LBN0003",
+                                       "posicion":  "11",
+                                       "ubicacion":  "EWP",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 D",
+                                       "motor":  "50011002"
+                                   },
+                       "ESTA136":  {
+                                       "bomba":  "5000276",
+                                       "linea":  "LBU0003",
+                                       "posicion":  "11",
+                                       "ubicacion":  "TABACO",
+                                       "referencia":  "NIVEL -180",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 D",
+                                       "motor":  "50001133"
+                                   },
+                       "ESTA137":  {
+                                       "bomba":  "5000277",
+                                       "linea":  "LBF0001",
+                                       "posicion":  "21",
+                                       "ubicacion":  "ANNEX",
+                                       "referencia":  "NIVEL +20",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 D",
+                                       "motor":  "50011034"
+                                   },
+                       "ESTA138":  {
+                                       "bomba":  "5000322",
+                                       "linea":  "LBHA002",
+                                       "posicion":  "11",
+                                       "ubicacion":  "831",
+                                       "referencia":  "BOOSTER EL EJEMPLO",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001145"
+                                   },
+                       "ESTA139":  {
+                                       "bomba":  "5000323",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "OREGANAL",
+                                       "referencia":  "NIVEL +110",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001146"
+                                   },
+                       "ESTA140":  {
+                                       "bomba":  "5000324",
+                                       "linea":  "LBSA007",
+                                       "posicion":  "17",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "LAGUNA LA MORENAZA",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001147"
+                                   },
+                       "ESTA141":  {
+                                       "bomba":  "5000325",
+                                       "linea":  "LBSA011",
+                                       "posicion":  "11",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "LAGUNA LA MORENAZA",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001148"
+                                   },
+                       "ESTA142":  {
+                                       "bomba":  "5000326",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "OREGANAL",
+                                       "referencia":  "NIVEL +110",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001149"
+                                   },
+                       "ESTA143":  {
+                                       "bomba":  "5000327",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "MTTO BOMBAS",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001150"
+                                   },
+                       "ESTA144":  {
+                                       "bomba":  "5000328",
+                                       "linea":  "LBFA012",
+                                       "posicion":  "11",
+                                       "ubicacion":  "ANNEX",
+                                       "referencia":  "LAGUNA CRS",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001152"
+                                   },
+                       "ESTA145":  {
+                                       "bomba":  "5000329",
+                                       "linea":  "LBU0004",
+                                       "posicion":  "11",
+                                       "ubicacion":  "TABACO",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001151"
+                                   },
+                       "ESTA146":  {
+                                       "bomba":  "5000330",
+                                       "linea":  "LBS0001",
+                                       "posicion":  "23",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "NIVEL +30",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001153"
+                                   },
+                       "ESTA147":  {
+                                       "bomba":  "5000331",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "MTTO BOMBAS",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001154"
+                                   },
+                       "ESTA148":  {
+                                       "bomba":  "5000332",
+                                       "linea":  "LBS0001",
+                                       "posicion":  "21",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "NIVEL +30",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001155"
+                                   },
+                       "ESTA149":  {
+                                       "bomba":  "5000333",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TABACO",
+                                       "referencia":  "SUMIDERO",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001156"
+                                   },
+                       "ESTA150":  {
+                                       "bomba":  "5000334",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "PATIO PRESERVACION",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001157"
+                                   },
+                       "ESTA151":  {
+                                       "bomba":  "5000335",
+                                       "linea":  "LBU0004",
+                                       "posicion":  "12",
+                                       "ubicacion":  "TABACO",
+                                       "referencia":  "NIVEL -60",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001158"
+                                   },
+                       "ESTA152":  {
+                                       "bomba":  "5000336",
+                                       "linea":  "LBFA013",
+                                       "posicion":  "11",
+                                       "ubicacion":  "ANNEX",
+                                       "referencia":  "LAGUNA CRS",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001159"
+                                   },
+                       "ESTA153":  {
+                                       "bomba":  "5000337",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "MTTO BOMBAS",
+                                       "estado":  "DO",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001160"
+                                   },
+                       "ESTA154":  {
+                                       "bomba":  "5000338",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "ANNEX",
+                                       "referencia":  "LAGUNA CRS",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001161"
+                                   },
+                       "ESTA155":  {
+                                       "bomba":  "5000339",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "ANNEX",
+                                       "referencia":  "LAGUNA CRS",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001162"
+                                   },
+                       "ESTA156":  {
+                                       "bomba":  "5000340",
+                                       "linea":  "LBU0004",
+                                       "posicion":  "13",
+                                       "ubicacion":  "TABACO",
+                                       "referencia":  "NIVEL +60",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001163"
+                                   },
+                       "ESTA157":  {
+                                       "bomba":  "5000341",
+                                       "linea":  "",
+                                       "posicion":  "12",
+                                       "ubicacion":  "TABACO",
+                                       "referencia":  "NIVEL -60",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001164"
+                                   },
+                       "ESTA158":  {
+                                       "bomba":  "5000342",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "ANNEX",
+                                       "referencia":  "NIVEL +10",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001165"
+                                   },
+                       "ESTA159":  {
+                                       "bomba":  "5000343",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TABACO",
+                                       "referencia":  "NIVEL -180",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001166"
+                                   },
+                       "ESTA160":  {
+                                       "bomba":  "5000344",
+                                       "linea":  "LBSA003",
+                                       "posicion":  "11",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "LAGUNA LA MORENAZA",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001167"
+                                   },
+                       "ESTA161":  {
+                                       "bomba":  "5000345",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "ANNEX",
+                                       "referencia":  "LAGUNA NORTE",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001168"
+                                   },
+                       "ESTA162":  {
+                                       "bomba":  "5000346",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "PATIO PRESERVACION",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001169"
+                                   },
+                       "ESTA163":  {
+                                       "bomba":  "5000347",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "PATIO PRESERVACION",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001170"
+                                   },
+                       "ESTA164":  {
+                                       "bomba":  "5000348",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "PATIO PRESERVACION",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001171"
+                                   },
+                       "ESTA165":  {
+                                       "bomba":  "5000349",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "TALLER",
+                                       "referencia":  "MTTO BOMBAS",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001172"
+                                   },
+                       "ESTA166":  {
+                                       "bomba":  "5000350",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "OREGANAL",
+                                       "referencia":  "NIVEL +80",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001173"
+                                   },
+                       "ESTA167":  {
+                                       "bomba":  "5000351",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "PATIO PRESERVACION",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001174"
+                                   },
+                       "ESTA168":  {
+                                       "bomba":  "5000352",
+                                       "linea":  "LBS0001",
+                                       "posicion":  "22",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "NIVEL +30",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001175"
+                                   },
+                       "ESTA169":  {
+                                       "bomba":  "5000353",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "PATIO PRESERVACION",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001176"
+                                   },
+                       "ESTA170":  {
+                                       "bomba":  "5000354",
+                                       "linea":  "",
+                                       "posicion":  "13",
+                                       "ubicacion":  "TABACO",
+                                       "referencia":  "NIVEL +60",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001177"
+                                   },
+                       "ESTA171":  {
+                                       "bomba":  "5000355",
+                                       "linea":  "",
+                                       "posicion":  "",
+                                       "ubicacion":  "PATILLA",
+                                       "referencia":  "PATIO PRESERVACION",
+                                       "estado":  "DI",
+                                       "modelo":  "XH200 E",
+                                       "motor":  "50001178"
+                                   }
+                   }
+}

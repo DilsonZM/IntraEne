@@ -1,0 +1,1247 @@
+/* ============================================================================
+   PANEL DE ADMINISTRACIÓN DEL SISTEMA DE BOMBEO
+   ----------------------------------------------------------------------------
+   Tres pestañas, tal como se pidió:
+
+     1. Acceso global  — interruptores LecturaGlobal / EscrituraGlobal.
+     2. Roles y permisos — catálogo reutilizable. Se pueden crear roles NUEVOS
+        además de los del sistema, y editar sus cuatro permisos.
+     3. Usuarios — quién entra a la app y con qué rol.
+
+   REGLA DE ORO: los permisos viven en el ROL, no en la persona. Cambiar el
+   rol de alguien cambia todos sus permisos de una vez. Ver
+   SPApi.getPermisosBombeo().
+
+   Todo el archivo es aditivo: se carga solo en Registro-Diario.aspx y no
+   toca ninguna otra vista de la Intranet.
+
+   Seguridad: esta capa NO decide nada. Si alguien sin permiso llega aquí,
+   SharePoint devuelve 403 al escribir en BomUsers / BomRoles / BomConfig y
+   la interfaz muestra el error. La autoridad es siempre el servidor.
+   ============================================================================ */
+
+(function () {
+    "use strict";
+
+    var API = null;
+
+    var ui = {
+        abierto: false,
+        pestana: "global",
+        datos: null,
+        cargando: false,
+        rolEditando: null,      // { id, Title, ... } o null para rol nuevo
+        usuarioEditando: null,
+        busquedaPersonas: ""
+    };
+
+    function $(sel, raiz) {
+        return (raiz || document).querySelector(sel);
+    }
+
+    function esc(v) {
+        return String(v == null ? "" : v)
+            .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    }
+
+    function toast(msg, tipo) {
+        if (window.RegistroDiario && typeof window.RegistroDiario.toast === "function") {
+            window.RegistroDiario.toast(msg, tipo);
+            return;
+        }
+        /* Respaldo: el toast propio de la vista. */
+        var caja = document.getElementById("rd-toast");
+        var txt = document.querySelector("[data-rd-toast-txt]");
+        if (!caja || !txt) { console.log("[Admin] " + msg); return; }
+        txt.textContent = msg;
+        caja.className = "rd-toast is-visible" + (tipo ? " is-" + tipo : "");
+        clearTimeout(caja.__timer);
+        caja.__timer = setTimeout(function () {
+            caja.classList.remove("is-visible");
+        }, 3800);
+    }
+
+    /* Confirmación con la identidad de la intranet.
+       Sustituye a `window.confirm()`, que en Edge aparece como una caja gris
+       del navegador («glencore.sharepoint.com says») flotando sobre el modal.
+       Usa SweetAlert2 si está disponible; si no, cae al confirm nativo para
+       que la acción nunca quede inaccesible. Devuelve Promise<boolean>. */
+    function confirmar(opciones) {
+        if (window.Confirmar && typeof window.Confirmar.pedir === "function") {
+            return window.Confirmar.pedir(opciones);
+        }
+        var o = opciones || {};
+        var texto = o.titulo + "\n\n" + String(o.texto || "").replace(/<[^>]*>/g, "");
+        return Promise.resolve(window.confirm(texto));
+    }
+
+    /* ------------------------------------------------------------------
+       Carga de datos
+       ------------------------------------------------------------------ */
+
+    function cargar() {
+        ui.cargando = true;
+        pintar();
+        return API.getPanelAdmin().then(function (datos) {
+            ui.datos = datos;
+            ui.cargando = false;
+            pintar();
+            return datos;
+        }).catch(function (error) {
+            ui.cargando = false;
+            pintar();
+            toast("No se pudo cargar el panel: " + ((error && error.message) || error), "error");
+        });
+    }
+
+    /* ------------------------------------------------------------------
+       Pintado principal
+       ------------------------------------------------------------------ */
+
+    function pintar() {
+        var cont = document.getElementById("rd-admin-cuerpo");
+        if (!cont) return;
+        if (ui.cargando && !ui.datos) {
+            cont.innerHTML = '<div class="rd-admin-cargando">'
+                + '<i class="fas fa-circle-notch fa-spin" aria-hidden="true"></i>'
+                + "<span>Cargando configuración…</span></div>";
+            return;
+        }
+        if (!ui.datos) {
+            cont.innerHTML = '<div class="rd-admin-cargando"><span>Sin datos. '
+                + 'Cierra y vuelve a abrir el panel.</span></div>';
+            return;
+        }
+        if (ui.pestana === "global") cont.innerHTML = vistaGlobal();
+        else if (ui.pestana === "roles") cont.innerHTML = vistaRoles();
+        else cont.innerHTML = vistaUsuarios();
+        /* Los avatares necesitan el DOM ya insertado para medir la imagen. */
+        hidratarAvatares(cont);
+        if (ui.pestana === "usuarios") enlazarAgregar();
+    }
+
+    function pestanasHtml() {
+        var p = ui.pestana;
+        var defs = [
+            ["global", "Acceso global", "fa-toggle-on"],
+            ["roles", "Roles y permisos", "fa-user-shield"],
+            ["usuarios", "Usuarios", "fa-users"]
+        ];
+        return defs.map(function (d) {
+            return '<button type="button" class="rd-admin-tab'
+                + (p === d[0] ? " is-activa" : "") + '" data-admin-tab="' + d[0] + '">'
+                + '<i class="fas ' + d[2] + '" aria-hidden="true"></i>'
+                + "<span>" + d[1] + "</span></button>";
+        }).join("");
+    }
+
+    /* ---------- Pestaña 1: acceso global ---------- */
+
+    function vistaGlobal() {
+        var cfg = ui.datos.config || {};
+        var lec = String(cfg.LecturaGlobal || "Si").toLowerCase() === "si";
+        var esc_ = String(cfg.EscrituraGlobal || "Si").toLowerCase() === "si";
+        return ''
+            + '<p class="rd-admin-intro">Estos interruptores afectan a <b>toda la app</b>, '
+            + 'sin importar el rol de cada persona.</p>'
+            + '<div class="rd-admin-tarjetas">'
+            + tarjetaSwitch("Lectura global", "Permite abrir la vista y consultar el diagrama.",
+                "lectura", lec)
+            + tarjetaSwitch("Escritura global", "Permite registrar y corregir. Si se apaga, "
+                + "toda la app pasa a solo lectura aunque el rol diga lo contrario.",
+                "escritura", esc_)
+            + "</div>"
+            + '<p class="rd-admin-nota"><i class="fas fa-circle-info" aria-hidden="true"></i>'
+            + " «Escritura global» es el botón de pánico: apágalo para congelar la captura "
+            + "en una contingencia y vuelve a encenderlo cuando termine.</p>";
+    }
+
+    function tarjetaSwitch(titulo, desc, clave, activo) {
+        return '<div class="rd-admin-tarjeta">'
+            + '<div class="rd-admin-tarjeta-txt">'
+            + "<b>" + esc(titulo) + "</b>"
+            + "<span>" + esc(desc) + "</span></div>"
+            + '<button type="button" class="rd-admin-switch' + (activo ? " is-on" : "")
+            + '" data-admin-switch="' + clave + '"'
+            + ' role="switch" aria-checked="' + (activo ? "true" : "false") + '">'
+            + '<span class="rd-admin-switch-bola"></span>'
+            + '<span class="rd-admin-switch-txt">' + (activo ? "Activado" : "Desactivado")
+            + "</span></button></div>";
+    }
+
+    /* ---------- Pestaña 2: roles y permisos ---------- */
+
+    function vistaRoles() {
+        var roles = (ui.datos.roles || []);
+        var uso = ui.datos.rolesUso || {};
+        var lista = roles.map(function (r) {
+            var activo = ui.rolEditando && ui.rolEditando.id === r.id;
+            var n = Number(uso[String(r.rol || "").toLowerCase()] || 0);
+            return '<button type="button" class="rd-admin-rol-item'
+                + (activo ? " is-activa" : "") + '" data-admin-rol="' + esc(r.rol) + '">'
+                + '<span class="rd-admin-rol-nombre">' + esc(r.rol)
+                + (r.esSistema ? ' <i class="rd-admin-badge-sis" title="Rol del sistema">sistema</i>' : "")
+                + (n ? ' <i class="rd-admin-badge-uso" title="' + n
+                    + (n === 1 ? " usuario con este rol" : " usuarios con este rol") + '">'
+                    + n + "</i>" : "")
+                + "</span>"
+                + '<span class="rd-admin-rol-desc">' + esc(r.descripcion || "Sin descripción")
+                + "</span></button>";
+        }).join("");
+
+        return ''
+            + '<div class="rd-admin-dos-columnas">'
+            + '  <div class="rd-admin-col-izq">'
+            + '    <div class="rd-admin-col-head">'
+            + '      <span>Roles</span>'
+            + '      <button type="button" class="rd-admin-btn-mini" data-admin-rol-nuevo'
+            + ' title="Crear rol"><i class="fas fa-plus" aria-hidden="true"></i></button>'
+            + "    </div>"
+            + '    <div class="rd-admin-rol-lista">' + (lista || "<em>Sin roles</em>") + "</div>"
+            + "  </div>"
+            + '  <div class="rd-admin-col-der">' + detalleRol() + "</div>"
+            + "</div>";
+    }
+
+    function detalleRol() {
+        var r = ui.rolEditando;
+        if (!r) {
+            return '<div class="rd-admin-vacio"><i class="fas fa-hand-pointer" aria-hidden="true"></i>'
+                + "<p>Elige un rol para ver y editar sus permisos, o crea uno nuevo con <b>+</b>.</p></div>";
+        }
+        /* `esNuevo` = todavía no existe en BomRoles (id 0). Solo en ese caso el
+           botón crea; si ya existe, guarda. Antes bastaba con tener `id` para
+           saberlo, pero un rol del sistema también tiene id y el botón decía
+           «Crear rol» al editarlo. */
+        var esNuevo = !r.id;
+        return ''
+            + '<div class="rd-admin-campo">'
+            + '<label for="rd-admin-rol-nombre">Nombre del rol</label>'
+            + '<input id="rd-admin-rol-nombre" type="text" data-admin-f="rol" maxlength="60"'
+            + ' value="' + esc(r.rol || "") + '"'
+            + (r.esSistema ? " readonly" : "") + ' placeholder="Ej. Técnico de turno">'
+            + (r.esSistema ? '<span class="rd-admin-hint">Los roles del sistema no se renombran.</span>' : "")
+            + "</div>"
+            + '<div class="rd-admin-campo">'
+            + '<label for="rd-admin-rol-desc">Descripción</label>'
+            + '<textarea id="rd-admin-rol-desc" rows="2" data-admin-f="descripcion"'
+            + ' maxlength="300" placeholder="Para qué sirve este rol">'
+            + esc(r.descripcion || "") + "</textarea></div>"
+            + '<div class="rd-admin-tarjetas rd-admin-tarjetas-perm">'
+            + tarjetaPermiso("Registrar", "Crear registros nuevos del día.", "puedeRegistrar", r.puedeRegistrar)
+            + tarjetaPermiso("Editar existentes", "Corregir registros ya reportados a SharePoint.",
+                "puedeEditarExistentes", r.puedeEditarExistentes)
+            + tarjetaPermiso("Editar diagrama", "Modificar la configuración del diagrama.", "puedeEditarDiagrama", r.puedeEditarDiagrama)
+            + tarjetaPermiso("Solo vista", "Anula todo lo anterior: el rol solo consulta.",
+                "soloVista", r.soloVista)
+            + "</div>"
+            + '<div class="rd-admin-campo">'
+            + '<label for="rd-admin-rol-tajos">Tajos permitidos</label>'
+            + '<input id="rd-admin-rol-tajos" type="text" data-admin-f="tajos"'
+            + ' value="' + esc((r.tajos || []).join(", ")) + '"'
+            + ' placeholder="Vacío = todos. Ej. TABACO, EWP">'
+            + '<span class="rd-admin-hint">Separados por coma. Si se deja vacío, el rol aplica a todos los tajos.</span>'
+            + "</div>"
+            + '<div class="rd-admin-acciones">'
+            + '<button type="button" class="rd-btn rd-btn-primario" data-admin-rol-guardar>'
+            + '<i class="fas fa-floppy-disk" aria-hidden="true"></i> '
+            + (esNuevo ? "Crear rol" : "Guardar cambios") + "</button>"
+            + (esNuevo ? "" : '<button type="button" class="rd-btn rd-btn-secundario" data-admin-rol-eliminar>'
+                + '<i class="fas fa-trash" aria-hidden="true"></i> Eliminar</button>')
+            + "</div>";
+    }
+
+    function tarjetaPermiso(titulo, desc, clave, activo) {
+        return '<div class="rd-admin-tarjeta rd-admin-tarjeta-perm">'
+            + '<div class="rd-admin-tarjeta-txt"><b>' + esc(titulo) + "</b>"
+            + "<span>" + esc(desc) + "</span></div>"
+            + '<button type="button" class="rd-admin-switch' + (activo ? " is-on" : "")
+            + '" data-admin-perm="' + clave + '"'
+            + ' role="switch" aria-checked="' + (activo ? "true" : "false") + '">'
+            + '<span class="rd-admin-switch-bola"></span></button></div>';
+    }
+
+    /* ---------- Pestaña 3: usuarios ---------- */
+
+    /* Avatar circular con foto corporativa y respaldo de iniciales.
+       `userphoto.aspx` devuelve 200 con una silueta genérica cuando la persona
+       no tiene foto, así que no basta con `onerror`: se compara el ancho
+       natural para detectar la imagen por defecto y caer a las iniciales.
+
+       La ruta es ABSOLUTA desde la raíz del sitio. Con `../_layouts/...` el
+       navegador resuelve contra la carpeta de la página:
+         /SiteAssets/SitePages/energia-intranet/pages/../_layouts/...  → 404
+       `_layouts` vive en la raíz del sitio, no dentro de SiteAssets. */
+    function raizSitio() {
+        var s = (window.CONFIG && CONFIG.sharePoint && CONFIG.sharePoint.siteUrl) || "";
+        if (s) return String(s).replace(/\/+$/, "");
+        try {
+            if (window.APP_ENV && APP_ENV.siteUrl) {
+                return String(APP_ENV.siteUrl).replace(/\/+$/, "");
+            }
+            var p = window.APP_ENV && APP_ENV.ruta;
+            if (p) {
+                var m = String(p).match(/^(\/sites\/[^\/]+)/i);
+                if (m) return location.origin + m[1];
+            }
+        } catch (e) { /* se usa el origen como último recurso */ }
+        return location.origin;
+    }
+
+    function avatarHtml(nombre, email, login, tam) {
+        var semilla = String(email || login || nombre || "?");
+        var iniciales = inicialesDe(nombre || email || login);
+        var color = colorDe(semilla);
+        var cuenta = encodeURIComponent(email || login || "");
+        var src = raizSitio() + "/_layouts/15/userphoto.aspx?size=S&accountname=" + cuenta;
+        var t = tam || 34;
+        return '<span class="rd-avatar" style="--rd-av-size:' + t + 'px;'
+            + "--rd-av-bg:" + color.fondo + ";--rd-av-fg:" + color.texto + '">'
+            + '<span class="rd-avatar-ini" aria-hidden="true">' + esc(iniciales) + "</span>"
+            + (cuenta
+                ? '<img class="rd-avatar-img" src="' + esc(src) + '" alt="" loading="lazy"'
+                    + ' referrerpolicy="no-referrer-when-downgrade"'
+                    + ' data-avatar="' + esc(semilla) + '">'
+                : "")
+            + "</span>";
+    }
+
+    function inicialesDe(texto) {
+        var t = String(texto || "").trim();
+        if (!t) return "?";
+        /* El tenant devuelve "Apellido, Nombre (Empresa)". Se toman la primera
+           letra del apellido y la del nombre, en ese orden. */
+        var limpio = t.replace(/\(.*?\)/g, "").trim();
+        var partes = limpio.split(",").map(function (x) { return x.trim(); }).filter(Boolean);
+        if (partes.length >= 2) {
+            return (partes[0].charAt(0) + partes[1].charAt(0)).toUpperCase();
+        }
+        var palabras = limpio.split(/\s+/).filter(Boolean);
+        if (palabras.length >= 2) {
+            return (palabras[0].charAt(0) + palabras[1].charAt(0)).toUpperCase();
+        }
+        return limpio.slice(0, 2).toUpperCase();
+    }
+
+    /* Color estable derivado del identificador: la misma persona siempre
+       tiene el mismo color, sin tabla que mantener. */
+    function colorDe(semilla) {
+        var paleta = [
+            { fondo: "#E6F4F3", texto: "#0d6b68" },
+            { fondo: "#E8F0F8", texto: "#1d4f7c" },
+            { fondo: "#F2ECF6", texto: "#5b3570" },
+            { fondo: "#FBEDF2", texto: "#8f1f4b" },
+            { fondo: "#EAF5EB", texto: "#2C7A34" },
+            { fondo: "#FDF2EC", texto: "#9A3B1B" }
+        ];
+        var h = 0;
+        String(semilla || "?").split("").forEach(function (c) {
+            h = (h * 31 + c.charCodeAt(0)) % 9973;
+        });
+        return paleta[h % paleta.length];
+    }
+
+    /* Etiqueta legible del grupo nativo, para los avisos de desfase. */
+    function nombreGrupo(id) {
+        var G = (API && API.GRUPOS_BOMBEO) || {};
+        if (Number(id) === Number(G.registradores)) return "Bombeo Registradores";
+        if (Number(id) === Number(G.supervisores)) return "Bombeo Supervisores";
+        if (Number(id) === Number(G.administradores)) return "Bombeo Administradores";
+        return "";
+    }
+
+    /* Marca visual cuando BomUsers y BomRoles/grupos no cuadran. Son avisos
+       discretos: no impiden operar, pero el administrador los ve. */
+    function alertasFila(u) {
+        var html = "";
+        if (!u.rolValido) {
+            html += '<span class="rd-admin-alerta rd-admin-alerta-rol" title="'
+                + esc(u.rolMotivo || "Rol no válido") + '">'
+                + '<i class="fas fa-triangle-exclamation" aria-hidden="true"></i> Rol no válido</span>';
+        }
+        if (!u.grupoOk) {
+            var real = u.grupoReal;
+            var esperado = u.grupoEsperado;
+            var detalle = "BomUsers dice «" + (u.Rol || "sin rol") + "» (esperado en "
+                + (nombreGrupo(esperado) || "ningún grupo") + ") pero SharePoint tiene a la persona en "
+                + (Array.isArray(real)
+                    ? real.map(nombreGrupo).join(" y ")
+                    : (nombreGrupo(real) || "ningún grupo"));
+            html += '<button type="button" class="rd-admin-alerta rd-admin-alerta-grupo"'
+                + ' data-admin-user-resync="' + esc(u.Id) + '" title="' + esc(detalle) + '">'
+                + '<i class="fas fa-arrows-rotate" aria-hidden="true"></i> Resincronizar</button>';
+        }
+        return html;
+    }
+
+    function vistaUsuarios() {
+        var users = (ui.datos.usuarios || []);
+        var roles = (ui.datos.roles || []);
+        var yo = (ui.datos.permisos && ui.datos.permisos.usuario
+            && ui.datos.permisos.usuario.LoginName) || "";
+        var yoNorm = String(yo).toLowerCase().replace(/^i:0#\.f\|membership\|/, "");
+
+        var filas = users.map(function (u) {
+            var rol = String(u.Rol || "");
+            var esYo = String(u.LoginName || "").toLowerCase()
+                .replace(/^i:0#\.f\|membership\|/, "") === yoNorm && yoNorm !== "";
+            /* Si el Rol guardado no existe en BomRoles se ofrece igualmente
+               como opción: quitarlo del <select> haría que el control mostrara
+               otro valor y el administrador creyera que ya está corregido. */
+            var rolEnCatalogo = roles.filter(function (r) {
+                return String(r.rol).toLowerCase() === rol.toLowerCase();
+            })[0];
+            var opciones = '<option value=""' + (!rol ? " selected" : "") + ">(sin rol)</option>"
+                + (rol && !rolEnCatalogo
+                    ? '<option value="' + esc(rol) + '" selected disabled>'
+                        + esc(rol) + " (no existe)</option>"
+                    : "")
+                + roles.map(function (r) {
+                    var sel = String(r.rol).toLowerCase() === rol.toLowerCase();
+                    /* En mi propia fila el rol Administrador queda fijo: quitármelo
+                       me dejaría fuera del panel sin forma de volver. */
+                    var bloq = esYo && !sel;
+                    return '<option value="' + esc(r.rol) + '"' + (sel ? " selected" : "")
+                        + (bloq ? " disabled" : "") + ">" + esc(r.rol) + "</option>";
+                }).join("");
+            var activo = String(u.Activo || "").toLowerCase() !== "no";
+            var tip = esYo ? ' title="No puedes quitarte tu propio acceso"' : "";
+            return '<tr data-admin-user-row="' + esc(u.Id) + '"'
+                + (u.rolValido && u.grupoOk ? "" : ' class="is-inconsistente"') + ">"
+                + '<td><div class="rd-admin-persona">'
+                + avatarHtml(u.Persona || u.Title, u.Email, u.LoginName, 34)
+                + '<div class="rd-admin-persona-txt">'
+                + "<b>" + esc(u.Title || u.Persona || "—")
+                + (esYo ? ' <span class="rd-admin-yo">tú</span>' : "") + "</b>"
+                + '<span class="rd-admin-mail">' + esc(u.Email || "") + "</span>"
+                + alertasFila(u)
+                + "</div></div></td>"
+                + '<td><select data-admin-user-rol="' + esc(u.Id) + '"'
+                + (esYo ? ' aria-describedby="rd-admin-tip-yo"' : "") + ">"
+                + opciones + "</select></td>"
+                + '<td><button type="button" class="rd-admin-switch rd-admin-switch-mini'
+                + (activo ? " is-on" : "") + '" data-admin-user-activo="' + esc(u.Id) + '"'
+                + ' role="switch" aria-checked="' + (activo ? "true" : "false") + '"'
+                + (esYo ? " disabled" : "") + tip + ">"
+                + '<span class="rd-admin-switch-bola"></span></button></td>'
+                + '<td><button type="button" class="rd-admin-btn-mini rd-admin-btn-peligro"'
+                + ' data-admin-user-borrar="' + esc(u.Id) + '"'
+                + (esYo ? ' disabled title="No puedes quitarte tu propio acceso"' : ' title="Quitar acceso"')
+                + ">"
+                + '<i class="fas fa-user-minus" aria-hidden="true"></i></button></td>'
+                + "</tr>";
+        }).join("");
+
+        var n = users.length;
+        return ''
+            + '<div class="rd-admin-usuarios-top">'
+            + '  <span class="rd-admin-contador">' + n
+            + (n === 1 ? " usuario registrado" : " usuarios registrados") + "</span>"
+            + '  <div class="rd-admin-agregar">'
+            + '    <i class="fas fa-search" aria-hidden="true"></i>'
+            + '    <input type="text" id="rd-admin-agregar-input" autocomplete="off"'
+            + '      placeholder="Buscar o agregar persona…"'
+            + '      aria-label="Buscar persona en la lista o agregarla desde el directorio"'
+            + '      aria-autocomplete="list" aria-expanded="false">'
+            + '    <div class="rd-admin-dropdown" data-admin-dropdown hidden></div>'
+            + "  </div>"
+            + "</div>"
+            + '<p class="rd-admin-intro rd-admin-intro-compacta">Filtra la lista escribiendo un '
+            + "nombre o correo. Con <b>3 letras</b> también busca en el directorio para "
+            + "agregar a quien falte (entra como <b>SoloVista</b>). Quien <b>no</b> esté "
+            + "en esta lista entra en <b>solo lectura</b>.</p>"
+            + '<table class="rd-admin-tabla"><thead><tr>'
+            + "<th>Persona</th><th>Rol</th><th>Activo</th><th></th>"
+            + "</tr></thead><tbody>"
+            + (filas || '<tr><td colspan="4"><em>Sin usuarios registrados</em></td></tr>')
+            + "</tbody></table>";
+    }
+
+    /* ------------------------------------------------------------------
+       Interacción
+       ------------------------------------------------------------------ */
+
+    function enlazar(raiz) {
+        raiz.addEventListener("click", function (ev) {
+            var t = ev.target;
+
+            var tab = t.closest("[data-admin-tab]");
+            if (tab) { ui.pestana = tab.getAttribute("data-admin-tab"); pintar(); return; }
+
+            var sw = t.closest("[data-admin-switch]");
+            if (sw) { alternarGlobal(sw.getAttribute("data-admin-switch")); return; }
+
+            var perm = t.closest("[data-admin-perm]");
+            if (perm) { alternarPermiso(perm.getAttribute("data-admin-perm")); return; }
+
+            var rolItem = t.closest("[data-admin-rol]");
+            if (rolItem) { seleccionarRol(rolItem.getAttribute("data-admin-rol")); return; }
+
+            if (t.closest("[data-admin-rol-nuevo]")) {
+                ui.rolEditando = {
+                    id: 0, rol: "", descripcion: "", puedeRegistrar: true,
+                    puedeEditarExistentes: false, puedeEditarDiagrama: false,
+                    soloVista: false, tajos: [], esSistema: false
+                };
+                pintar();
+                var n = document.getElementById("rd-admin-rol-nombre");
+                if (n) n.focus();
+                return;
+            }
+
+            if (t.closest("[data-admin-rol-guardar]")) { guardarRol(); return; }
+            if (t.closest("[data-admin-rol-eliminar]")) { eliminarRol(); return; }
+
+            var uAct = t.closest("[data-admin-user-activo]");
+            if (uAct) {
+                alternarUsuarioActivo(uAct.getAttribute("data-admin-user-activo"), uAct);
+                return;
+            }
+
+            var uResync = t.closest("[data-admin-user-resync]");
+            if (uResync) {
+                resincronizarUsuario(uResync.getAttribute("data-admin-user-resync"), uResync);
+                return;
+            }
+
+            var uDel = t.closest("[data-admin-user-borrar]");
+            if (uDel) { borrarUsuario(uDel.getAttribute("data-admin-user-borrar")); return; }
+
+            var uAdd = t.closest("[data-admin-add-persona]");
+            if (uAdd) { agregarPersona(uAdd); return; }
+        });
+
+        /* Los cambios de texto del rol se guardan en el borrador en memoria. */
+        raiz.addEventListener("input", function (ev) {
+            var f = ev.target.getAttribute && ev.target.getAttribute("data-admin-f");
+            if (!f || !ui.rolEditando) return;
+            if (f === "tajos") {
+                ui.rolEditando.tajos = String(ev.target.value || "")
+                    .split(",").map(function (x) { return x.trim(); }).filter(Boolean);
+            } else {
+                ui.rolEditando[f] = ev.target.value;
+            }
+        });
+
+        raiz.addEventListener("change", function (ev) {
+            var sel = ev.target.getAttribute && ev.target.getAttribute("data-admin-user-rol");
+            if (sel) { cambiarRolUsuario(sel, ev.target.value, ev.target); return; }
+        });
+
+        raiz.addEventListener("keydown", function (ev) {
+            if (ev.target.id === "rd-admin-agregar-input" && ev.key === "Enter") {
+                ev.preventDefault();
+            }
+        });
+    }
+
+    function alternarGlobal(clave) {
+        var cfg = ui.datos.config || {};
+        var campo = clave === "lectura" ? "LecturaGlobal" : "EscrituraGlobal";
+        var actual = String(cfg[campo] || "Si").toLowerCase() === "si";
+        var nuevo = actual ? "No" : "Si";
+        var cuerpo = {};
+        cuerpo[campo] = nuevo;
+        API.actualizarConfigBombeo(cuerpo).then(function () {
+            if (!ui.datos.config) ui.datos.config = {};
+            ui.datos.config[campo] = nuevo;
+            pintar();
+            toast(campo === "EscrituraGlobal"
+                ? (nuevo === "Si" ? "Escritura habilitada en toda la app." : "Escritura pausada en toda la app.")
+                : (nuevo === "Si" ? "Lectura habilitada." : "Lectura restringida."), "ok");
+        }).catch(function (error) {
+            toast("No se pudo cambiar: " + ((error && error.message) || error), "error");
+        });
+    }
+
+    function alternarPermiso(clave) {
+        if (!ui.rolEditando) return;
+        /* «Solo vista» es excluyente: al encenderlo se apagan los demás. */
+        if (clave === "soloVista") {
+            ui.rolEditando.soloVista = !ui.rolEditando.soloVista;
+            if (ui.rolEditando.soloVista) {
+                ui.rolEditando.puedeRegistrar = false;
+                ui.rolEditando.puedeEditarExistentes = false;
+                ui.rolEditando.puedeEditarDiagrama = false;
+            }
+        } else {
+            ui.rolEditando[clave] = !ui.rolEditando[clave];
+            if (ui.rolEditando[clave]) ui.rolEditando.soloVista = false;
+        }
+        pintar();
+    }
+
+    function seleccionarRol(nombre) {
+        var r = (ui.datos.roles || []).filter(function (x) {
+            return String(x.rol).toLowerCase() === String(nombre).toLowerCase();
+        })[0];
+        if (!r) return;
+        var fila = (ui.datos.usuarios || []).filter(function (u) {
+            return String(u.Rol || "").toLowerCase() === String(nombre).toLowerCase();
+        }).length;
+        ui.rolEditando = {
+            id: r.id || 0,
+            rol: r.rol,
+            descripcion: r.descripcion,
+            puedeRegistrar: !!r.puedeRegistrar,
+            puedeEditarExistentes: !!r.puedeEditarExistentes,
+            puedeEditarDiagrama: !!r.puedeEditarDiagrama,
+            soloVista: !!r.soloVista,
+            tajos: (r.tajos || []).slice(),
+            esSistema: !!r.esSistema
+        };
+        ui.rolEditando.__usuarios = fila;
+        pintar();
+    }
+
+    function guardarRol() {
+        var r = ui.rolEditando;
+        if (!r) return;
+        var nombre = String(r.rol || "").trim();
+        if (!nombre) { toast("El rol necesita un nombre.", "aviso"); return; }
+        /* El nombre es la clave que BomUsers.Rol referencia: un duplicado
+           dejaría a dos roles con permisos distintos y el mismo nombre, y la
+           resolución de getPermisosBombeo() tomaría uno al azar. */
+        var duplicado = (ui.datos.roles || []).filter(function (x) {
+            return String(x.rol || "").trim().toLowerCase() === nombre.toLowerCase()
+                && Number(x.id) !== Number(r.id || 0);
+        })[0];
+        if (duplicado) {
+            toast("Ya existe un rol llamado «" + duplicado.rol + "». Usa otro nombre.", "error");
+            return;
+        }
+        var si = function (v) { return v ? "Si" : "No"; };
+        var datos = {
+            "Title": nombre,
+            "Descripcion": String(r.descripcion || ""),
+            "PuedeRegistrar": si(r.puedeRegistrar),
+            "PuedeEditarExistentes": si(r.puedeEditarExistentes),
+            "PuedeEditarDiagrama": si(r.puedeEditarDiagrama),
+            "SoloVista": si(r.soloVista),
+            "TajosPermitidos": (r.tajos || []).join(","),
+            "EsSistema": r.id ? undefined : "No"
+        };
+        if (!r.id) delete datos.EsSistema;
+        API.guardarRolBombeo(datos, r.id || 0).then(function () {
+            toast(r.id ? "Rol actualizado." : "Rol «" + nombre + "» creado.", "ok");
+            ui.rolEditando = null;
+            return cargar();
+        }).catch(function (error) {
+            toast("No se pudo guardar el rol: " + ((error && error.message) || error), "error");
+        });
+    }
+
+    function eliminarRol() {
+        var r = ui.rolEditando;
+        if (!r || !r.id) return;
+        if (r.esSistema) { toast("Los roles del sistema no se eliminan.", "aviso"); return; }
+        /* Se cuenta el uso real antes de preguntar: si hay gente asignada, el
+           borrado dejaría a esas personas en solo lectura sin aviso. La misma
+           comprobación vive en SPApi.eliminarRolBombeo(), así que ni la consola
+           puede saltársela. */
+        var clave = String(r.rol || "").toLowerCase();
+        var enUso = Number((ui.datos.rolesUso || {})[clave] || 0);
+        if (enUso > 0) {
+            toast("No se puede eliminar «" + r.rol + "»: " + enUso
+                + (enUso === 1 ? " usuario lo tiene" : " usuarios lo tienen")
+                + " asignado. Reasígnalos primero.", "error");
+            return;
+        }
+        confirmar({
+            titulo: "¿Eliminar el rol «" + r.rol + "»?",
+            texto: "Nadie lo tiene asignado. Esta acción no se puede deshacer.",
+            aceptar: "Eliminar rol",
+            cancelar: "Cancelar",
+            peligro: true,
+            icono: "fa-trash"
+        }).then(function (ok) {
+            if (!ok) return;
+            API.eliminarRolBombeo(r.id).then(function () {
+                toast("Rol eliminado.", "ok");
+                ui.rolEditando = null;
+                return cargar();
+            }).catch(function (error) {
+                toast("No se pudo eliminar: " + ((error && error.message) || error), "error");
+            });
+        });
+    }
+
+    /* ------------------------------------------------------------------
+       Guardado estricto de usuarios
+       ------------------------------------------------------------------
+       Regla: la UI NO se adelanta a SharePoint. El control queda bloqueado
+       con un indicador mientras se escribe, y solo se confirma cuando la
+       relectura de BomUsers trae el valor Y la membresía nativa quedó en el
+       grupo que toca. Si algo falla se REVIERTE al valor anterior con el
+       detalle técnico real.
+
+       Antes, `cambiarRolUsuario` pintaba «Rol actualizado» en el `.then` del
+       POST: un MERGE que SharePoint aceptaba pero no persistía (o cuya
+       sincronización de grupos no llegaba ni a ejecutarse porque el
+       LoginName iba vacío) se mostraba como éxito. Ese era el falso positivo.
+       ------------------------------------------------------------------ */
+
+    /* Valida que el rol exista de verdad en el catálogo cargado. Se compara
+       contra la clave del rol, no contra texto libre: un alias o una errata
+       dejaría al usuario en solo lectura sin que nadie lo supiera. */
+    function validarRol(rol) {
+        if (!rol) return { ok: true, motivo: "" };
+        var existe = (ui.datos.roles || []).some(function (r) {
+            return String(r.rol) === String(rol);
+        });
+        return existe
+            ? { ok: true, motivo: "" }
+            : { ok: false, motivo: "El rol «" + rol + "» no existe en BomRoles." };
+    }
+
+    function marcarGuardando(control, activo) {
+        if (!control) return;
+        if (activo) {
+            control.__prevDisabled = control.disabled;
+            control.disabled = true;
+            control.classList.add("is-guardando");
+            var padre = control.parentNode;
+            if (padre && !padre.querySelector(".rd-admin-guardando")) {
+                var s = document.createElement("span");
+                s.className = "rd-admin-guardando";
+                s.innerHTML = '<i class="fas fa-circle-notch fa-spin" aria-hidden="true"></i>';
+                padre.appendChild(s);
+            }
+        } else {
+            control.disabled = !!control.__prevDisabled;
+            control.classList.remove("is-guardando");
+            var p2 = control.parentNode;
+            var sp = p2 && p2.querySelector(".rd-admin-guardando");
+            if (sp) sp.parentNode.removeChild(sp);
+        }
+    }
+
+    function cambiarRolUsuario(id, rol, control) {
+        var u = (ui.datos.usuarios || []).filter(function (x) {
+            return Number(x.Id) === Number(id);
+        })[0];
+        if (!u) return;
+        var anterior = String(u.Rol || "");
+
+        var v = validarRol(rol);
+        if (!v.ok) {
+            if (control) control.value = anterior;
+            toast(v.motivo + " Elige un rol del catálogo.", "error");
+            return;
+        }
+        if (String(rol) === anterior) return;
+
+        marcarGuardando(control, true);
+        API.guardarUsuarioBombeo({ "Rol": rol }, Number(id) || 0).then(function (res) {
+            var fila = (res && res.fila) || {};
+            var real = String(fila.Rol || "");
+            var grupo = (res && res.grupo) || {};
+            u.Rol = real || rol;
+            apiInvalidarTodo();
+            /* El grupo nativo es parte del contrato: si no cuajó, el dato
+               está guardado pero la persona conserva (o pierde) escritura
+               nativa. Se avisa en vez de decir «listo». */
+            if (!grupo.ok && grupo.destino !== 0) {
+                toast("Rol guardado, pero los grupos no quedaron como corresponde"
+                    + " (esperado: " + (nombreGrupo(grupo.destino) || "") + "). Usa «Resincronizar».", "aviso");
+            } else if (!grupo.ok) {
+                toast("Rol guardado a «" + u.Rol + "», pero la persona sigue en "
+                    + ((grupo.reales || []).map(nombreGrupo).filter(Boolean).join(" y ") || "un grupo")
+                    + ". Usa «Resincronizar».", "aviso");
+            } else {
+                toast("Rol actualizado a «" + u.Rol + "». Verificado en SharePoint.", "ok");
+            }
+            return cargar();
+        }).catch(function (error) {
+            /* La escritura pudo llegar a SharePoint aunque la lectura de
+               verificación fallara. Antes de revertir se relee la fila: si el
+               rol real ya es el pedido, no hay nada que revertir. */
+            return API.leerFilaUsuario(Number(id) || 0).then(function (filaReal) {
+                var aplicado = filaReal
+                    && String(filaReal.Rol || "").toLowerCase() === String(rol).toLowerCase();
+                if (aplicado) {
+                    u.Rol = String(filaReal.Rol || rol);
+                    apiInvalidarTodo();
+                    toast("Rol actualizado a «" + u.Rol + "».", "ok");
+                    return cargar();
+                }
+                u.Rol = anterior;
+                if (control) control.value = anterior;
+                toast("No se guardó el rol: " + ((error && error.message) || error)
+                    + " Se revirtió a «" + (anterior || "sin rol") + "».", "error");
+                return cargar();
+            }).catch(function () {
+                u.Rol = anterior;
+                if (control) control.value = anterior;
+                toast("No se guardó el rol: " + ((error && error.message) || error)
+                    + " Se revirtió a «" + (anterior || "sin rol") + "».", "error");
+                return cargar();
+            });
+        }).then(function () {
+            if (control) marcarGuardando(control, false);
+        });
+    }
+
+    function alternarUsuarioActivo(id, control) {
+        var u = (ui.datos.usuarios || []).filter(function (x) {
+            return Number(x.Id) === Number(id);
+        })[0];
+        if (!u) return;
+        var previo = String(u.Activo || "Si");
+        var activo = previo.toLowerCase() !== "no";
+        var nuevo = activo ? "No" : "Si";
+
+        marcarGuardando(control, true);
+        API.guardarUsuarioBombeo({ "Activo": nuevo }, Number(id) || 0).then(function (res) {
+            var fila = (res && res.fila) || {};
+            var real = String(fila.Activo || "");
+            var grupo = (res && res.grupo) || {};
+            u.Activo = real || nuevo;
+            apiInvalidarTodo();
+            if (!grupo.ok) {
+                toast("Cambio guardado, pero los grupos no quedaron como corresponde"
+                    + (grupo.destino ? " (esperado: " + (nombreGrupo(grupo.destino) || "") + ")" : "")
+                    + ". Usa «Resincronizar».", "aviso");
+            } else {
+                toast(real === "Si" ? "Acceso activado." : "Acceso desactivado: entra en solo lectura.", "ok");
+            }
+            return cargar();
+        }).catch(function (error) {
+            u.Activo = previo;
+            toast("No se pudo cambiar el acceso: " + ((error && error.message) || error)
+                + " Se revirtió a «" + previo + "».", "error");
+            cargar();
+        }).then(function () {
+            if (control) marcarGuardando(control, false);
+        });
+    }
+
+    /* Resincroniza los grupos nativos de una persona desde su fila real. */
+    function resincronizarUsuario(id, boton) {
+        if (boton) { boton.disabled = true; boton.classList.add("is-guardando"); }
+        API.resincronizarUsuarioBombeo(Number(id) || 0).then(function (r) {
+            apiInvalidarTodo();
+            if (r && r.ok) toast("Grupos sincronizados con el rol en BomUsers.", "ok");
+            else toast("No se pudo confirmar la sincronización del grupo. Revisa «"
+                + (nombreGrupo(r && r.destino) || "sin grupo") + "».", "aviso");
+            return cargar();
+        }).catch(function (error) {
+            toast("No se pudo resincronizar: " + ((error && error.message) || error), "error");
+            if (boton) { boton.disabled = false; boton.classList.remove("is-guardando"); }
+        });
+    }
+
+    function apiInvalidarTodo() {
+        try {
+            if (API && typeof API.invalidarTodo === "function") API.invalidarTodo();
+            if (API && typeof API.invalidarPermisos === "function") API.invalidarPermisos();
+        } catch (e) { /* la caché no debe romper el guardado */ }
+    }
+
+    function borrarUsuario(id) {
+        var u = (ui.datos.usuarios || []).filter(function (x) { return Number(x.Id) === Number(id); })[0];
+        if (!u) return;
+        var nombre = u.Title || u.Persona || ("usuario " + id);
+        confirmar({
+            titulo: "¿Quitar el acceso de «" + nombre + "»?",
+            texto: "Dejará de poder registrar y pasará a <b>solo lectura</b>. "
+                + "También se le retirará de los grupos de SharePoint del sistema de bombeo.",
+            aceptar: "Quitar acceso",
+            cancelar: "Cancelar",
+            peligro: true,
+            icono: "fa-user-minus"
+        }).then(function (ok) {
+            if (!ok) return;
+            API.eliminarUsuarioBombeo(Number(id) || 0).then(function (res) {
+                if (res && res.ok === false) {
+                    toast("Acceso retirado, pero los grupos de SharePoint no se limpiaron. "
+                        + "Revisa los grupos 130/131/132.", "aviso");
+                } else {
+                    toast("Acceso retirado.", "ok");
+                }
+                apiInvalidarTodo();
+                return cargar();
+            }).catch(function (error) {
+                toast("No se pudo retirar: " + ((error && error.message) || error), "error");
+            });
+        });
+    }
+
+    /* ---------- Añadir personas desde el directorio ----------
+       La búsqueda vive ahora en el autocompletado (buscarSugerencias), que
+       despliega un dropdown pegado al input. Se eliminó el buscador de ancho
+       completo con botón aparte. */
+
+    function agregarPersona(boton) {
+        var login = boton.getAttribute("data-admin-add-persona");
+        var titulo = boton.getAttribute("data-admin-add-titulo") || "";
+        var email = boton.getAttribute("data-admin-add-email") || "";
+        if (!login) return;
+        var rolDefecto = (ui.datos.roles || []).filter(function (r) {
+            return String(r.rol).toLowerCase() === "solovista";
+        })[0];
+        /* Se añade SIEMPRE como SoloVista: conceder escritura es una decisión
+           aparte y explícita. Mínimo privilegio por defecto. */
+        var datos = {
+            "Title": titulo,
+            "LoginName": login,
+            "Email": email,
+            "Persona": titulo,
+            "Rol": rolDefecto ? rolDefecto.rol : "SoloVista",
+            "Activo": "Si",
+            "Notas": "Añadido desde el panel de administración."
+        };
+        /* Si el rol por defecto no existe en el catálogo se usa el primero
+           disponible: un rol inexistente dejaría al usuario en solo lectura
+           sin que nadie lo supiera. */
+        var catalogo = ui.datos.roles || [];
+        var existeDefecto = catalogo.some(function (r) {
+            return String(r.rol) === String(datos.Rol);
+        });
+        if (!existeDefecto && catalogo.length) {
+            var sv = catalogo.filter(function (r) { return r.soloVista; })[0];
+            datos.Rol = (sv || catalogo[0]).rol;
+        }
+        var drop = document.querySelector("[data-admin-dropdown]");
+        if (drop) drop.innerHTML = '<div class="rd-admin-dd-estado">'
+            + '<i class="fas fa-circle-notch fa-spin" aria-hidden="true"></i> Agregando…</div>';
+        API.guardarUsuarioBombeo(datos, 0).then(function (res) {
+            var input = document.getElementById("rd-admin-agregar-input");
+            if (input) input.value = "";
+            /* Se confirma el rol REALMENTE guardado (validado por relectura),
+               no el que se quiso escribir. */
+            var rolReal = (res && res.fila && res.fila.Rol) || datos.Rol;
+            toast("Persona añadida con rol «" + rolReal + "».", "ok");
+            apiInvalidarTodo();
+            return cargar();
+        }).catch(function (error) {
+            /* Si el alta llegó a escribirse, no se muestra error: solo se
+               recarga la tabla. Decir «no se pudo añadir» cuando la persona ya
+               está en la lista es el peor de los mensajes posibles. */
+            return cargar().then(function (datos) {
+                var loginN = String(login || "").toLowerCase()
+                    .replace(/^i:0#\.f\|membership\|/, "");
+                var filaNueva = (datos && datos.usuarios || []).filter(function (u) {
+                    return String(u.LoginName || "").toLowerCase()
+                        .replace(/^i:0#\.f\|membership\|/, "") === loginN;
+                })[0];
+                if (filaNueva) {
+                    var input2 = document.getElementById("rd-admin-agregar-input");
+                    if (input2) input2.value = "";
+                    toast("Persona añadida con rol «" + (filaNueva.Rol || datos.Rol)
+                        + "». Ya aparece en la lista.", "ok");
+                    apiInvalidarTodo();
+                    return null;
+                }
+                toast("No se pudo añadir: " + ((error && error.message) || error), "error");
+                if (drop) cerrarDropdown(drop, document.getElementById("rd-admin-agregar-input"));
+                return null;
+            }).catch(function () {
+                toast("No se pudo añadir: " + ((error && error.message) || error), "error");
+                if (drop) cerrarDropdown(drop, document.getElementById("rd-admin-agregar-input"));
+                return null;
+            });
+        });
+    }
+
+    /* ---------- Autocompletado de personas (≥3 letras, debounce 300 ms) ---------- */
+
+    var buscarTimer = 0;
+
+    /* El mismo campo hace dos cosas a la vez:
+         1. FILTRA la tabla en vivo (a partir de 1 letra). Así, con 40
+            personas, escribir «moya» deja solo esa fila.
+         2. AGREGAR: a partir de 3 letras consulta el directorio y ofrece a
+            quien todavía no está en la lista.
+
+       Esto se pidió explícitamente: un solo buscador que sirva tanto para
+       encontrar a alguien ya registrado como para añadir a quien falta. */
+    var filtroUsuarios = "";
+
+    function normalizarTexto(v) {
+        return String(v == null ? "" : v)
+            .toLowerCase()
+            .normalize("NFD").replace(/[\u0300-\u036f]/g, "");   // quita tildes
+    }
+
+    function coincideFiltro(u, q) {
+        if (!q) return true;
+        var texto = normalizarTexto([u.Title, u.Persona, u.Email, u.LoginName,
+            u.Rol].join(" "));
+        return texto.indexOf(q) !== -1;
+    }
+
+    function enlazarAgregar() {
+        var input = document.getElementById("rd-admin-agregar-input");
+        var drop = document.querySelector("[data-admin-dropdown]");
+        if (!input || !drop) return;
+        /* Se conserva el texto al repintar (la tabla se redibuja al filtrar). */
+        if (input.value !== filtroUsuarios) input.value = filtroUsuarios;
+        if (input.__enlazado) return;
+        input.__enlazado = true;
+
+        input.addEventListener("input", function () {
+            var q = String(input.value || "").trim();
+            filtroUsuarios = q;
+            clearTimeout(buscarTimer);
+
+            /* 1) Filtrado inmediato de la tabla, desde la primera letra. */
+            aplicarFiltroTabla(q);
+
+            /* 2) Sugerencias del directorio, desde 3 letras. */
+            if (q.length < 3) {
+                cerrarDropdown(drop, input);
+                drop.innerHTML = q.length && q.length < 3
+                    ? '<div class="rd-admin-dd-estado">Escribe 3 letras para buscar en el directorio…</div>'
+                    : "";
+                if (q.length && q.length < 3) abrirDropdown(drop, input);
+                return;
+            }
+            drop.innerHTML = '<div class="rd-admin-dd-estado">'
+                + '<i class="fas fa-circle-notch fa-spin" aria-hidden="true"></i> Buscando…</div>';
+            abrirDropdown(drop, input);
+            buscarTimer = setTimeout(function () { buscarSugerencias(q); }, 300);
+        });
+
+        input.addEventListener("keydown", function (ev) {
+            if (ev.key === "Escape") {
+                cerrarDropdown(drop, input);
+                if (input.value) {
+                    input.value = "";
+                    filtroUsuarios = "";
+                    aplicarFiltroTabla("");
+                }
+                return;
+            }
+            var items = Array.prototype.slice.call(drop.querySelectorAll("[data-admin-add-persona]"));
+            if (!items.length) return;
+            var idx = items.indexOf(document.activeElement);
+            if (ev.key === "ArrowDown") {
+                ev.preventDefault();
+                (items[idx + 1] || items[0]).focus();
+            } else if (ev.key === "ArrowUp") {
+                ev.preventDefault();
+                (items[idx - 1] || items[items.length - 1]).focus();
+            }
+        });
+
+        document.addEventListener("click", function (ev) {
+            if (!ev.target.closest(".rd-admin-agregar")) cerrarDropdown(drop, input);
+        });
+
+        /* Refleja el filtro vigente si se vuelve a abrir el panel. */
+        aplicarFiltroTabla(filtroUsuarios);
+    }
+
+    /* Muestra u oculta filas de la tabla según el texto. No vuelve a pedir
+       datos: trabaja sobre el DOM ya pintado para que sea instantáneo. */
+    function aplicarFiltroTabla(q) {
+        var tabla = document.querySelector(".rd-admin-tabla");
+        if (!tabla) return;
+        var filas = Array.prototype.slice.call(tabla.querySelectorAll("[data-admin-user-row]"));
+        if (!filas.length) return;
+        var qn = normalizarTexto(q);
+        var visibles = 0;
+        filas.forEach(function (tr) {
+            var texto = normalizarTexto(tr.textContent);
+            var coincide = !qn || texto.indexOf(qn) !== -1;
+            tr.hidden = !coincide;
+            tr.style.display = coincide ? "" : "none";
+            if (coincide) visibles += 1;
+        });
+
+        /* Mensaje de «sin coincidencias» y contador dinámico. */
+        var tbody = tabla.querySelector("tbody");
+        var vacio = tbody && tbody.querySelector("[data-admin-sin-filtro]");
+        if (!visibles && qn) {
+            if (!vacio && tbody) {
+                vacio = document.createElement("tr");
+                vacio.setAttribute("data-admin-sin-filtro", "1");
+                vacio.innerHTML = '<td colspan="4"><em>Ninguna persona coincide con «'
+                    + esc(q) + "».</em></td>";
+                tbody.appendChild(vacio);
+            } else if (vacio) {
+                vacio.hidden = false;
+                vacio.querySelector("td").innerHTML = '<em>Ninguna persona coincide con «'
+                    + esc(q) + "».</em>";
+            }
+        } else if (vacio) {
+            vacio.hidden = true;
+        }
+
+        var contador = document.querySelector(".rd-admin-contador");
+        if (contador) {
+            var total = filas.length;
+            contador.textContent = qn
+                ? visibles + " de " + total + (total === 1 ? " usuario" : " usuarios")
+                : total + (total === 1 ? " usuario registrado" : " usuarios registrados");
+        }
+    }
+
+    function abrirDropdown(drop, input) {
+        drop.hidden = false;
+        input.setAttribute("aria-expanded", "true");
+    }
+
+    function cerrarDropdown(drop, input) {
+        drop.hidden = true;
+        input.setAttribute("aria-expanded", "false");
+    }
+
+    function buscarSugerencias(q) {
+        var drop = document.querySelector("[data-admin-dropdown]");
+        if (!drop) return;
+        API.buscarPersonas(q).then(function (personas) {
+            var ya = {};
+            (ui.datos.usuarios || []).forEach(function (u) {
+                ya[String(u.LoginName || "").toLowerCase()] = true;
+            });
+            var lista = personas.slice(0, 8);
+            if (!lista.length) {
+                drop.innerHTML = '<div class="rd-admin-dd-estado">Sin coincidencias. '
+                    + "Si la persona nunca ha entrado al sitio, pídele que abra la intranet una vez.</div>";
+                return;
+            }
+            drop.innerHTML = lista.map(function (p) {
+                var agregado = ya[String(p.LoginName || "").toLowerCase()];
+                return '<button type="button" class="rd-admin-dd-item'
+                    + (agregado ? " is-agregado" : "") + '"'
+                    + ' data-admin-add-persona="' + esc(p.LoginName) + '"'
+                    + ' data-admin-add-titulo="' + esc(p.Title) + '"'
+                    + ' data-admin-add-email="' + esc(p.Email) + '"'
+                    + (agregado ? " disabled" : "") + ">"
+                    + avatarHtml(p.Title, p.Email, p.LoginName, 30)
+                    + '<span class="rd-admin-dd-txt">'
+                    + '<span class="rd-admin-dd-nombre">' + esc(p.Title) + "</span>"
+                    + '<span class="rd-admin-dd-mail">' + esc(p.Email) + "</span></span>"
+                    + (agregado ? '<span class="rd-admin-dd-tag">Ya agregado</span>' : "")
+                    + "</button>";
+            }).join("");
+            hidratarAvatares(drop);
+            var input = document.getElementById("rd-admin-agregar-input");
+            if (input) abrirDropdown(drop, input);
+        });
+    }
+
+    /* Sustituye las iniciales por la foto real cuando existe. Se hace después
+       de insertar el HTML porque `naturalWidth` necesita la imagen cargada. */
+    function hidratarAvatares(raiz) {
+        Array.prototype.forEach.call(raiz.querySelectorAll("img.rd-avatar-img"), function (img) {
+            if (img.__listo) return;
+            img.__listo = true;
+            var marcar = function (ok) {
+                img.classList.toggle("is-visible", !!ok);
+            };
+            img.addEventListener("load", function () {
+                /* SharePoint devuelve una silueta de ~10 px cuando no hay foto
+                   real: si es diminuta se descarta y quedan las iniciales. */
+                marcar(img.naturalWidth > 20);
+            });
+            img.addEventListener("error", function () { marcar(false); });
+            if (img.complete) marcar(img.naturalWidth > 20);
+        });
+    }
+
+    /* ------------------------------------------------------------------
+       Montaje del panel
+       ------------------------------------------------------------------ */
+
+    function abrir() {
+        var modal = document.getElementById("rd-admin-modal");
+        if (!modal) return;
+        modal.hidden = false;
+        document.body.style.overflow = "hidden";
+        ui.abierto = true;
+        cargar();
+    }
+
+    function cerrar() {
+        var modal = document.getElementById("rd-admin-modal");
+        if (!modal) return;
+        modal.hidden = true;
+        document.body.style.overflow = "";
+        ui.abierto = false;
+    }
+
+    function montar() {
+        var modal = document.getElementById("rd-admin-modal");
+        if (!modal || modal.__montado) return;
+        modal.__montado = true;
+
+        modal.addEventListener("click", function (ev) {
+            if (ev.target === modal || ev.target.closest("[data-admin-cerrar]")) cerrar();
+        });
+        document.addEventListener("keydown", function (ev) {
+            if (ev.key === "Escape" && ui.abierto) cerrar();
+        });
+
+        var tabs = document.getElementById("rd-admin-tabs");
+        if (tabs) {
+            tabs.innerHTML = pestanasHtml();
+            tabs.addEventListener("click", function (ev) {
+                var b = ev.target.closest("[data-admin-tab]");
+                if (!b) return;
+                ui.pestana = b.getAttribute("data-admin-tab");
+                Array.prototype.forEach.call(tabs.querySelectorAll("[data-admin-tab]"), function (x) {
+                    x.classList.toggle("is-activa", x === b);
+                });
+                pintar();
+            });
+        }
+
+        var cuerpo = document.getElementById("rd-admin-cuerpo");
+        if (cuerpo) enlazar(cuerpo);
+
+        /* Botón de acceso en el drawer, visible solo si el rol es Administrador. */
+        var btn = document.getElementById("rd-drawer-admin");
+        if (btn) btn.addEventListener("click", function () { cerrar(); abrir(); });
+    }
+
+    /* El acceso al panel se ofrece solo cuando el rol resuelto es
+       Administrador. No es una medida de seguridad —SharePoint decide al
+       escribir— sino de coherencia: no se muestra una puerta que va a dar 403. */
+    function reflejarAcceso() {
+        var btn = document.getElementById("rd-drawer-admin");
+        if (!btn) return;
+        var p = (window.RegistroDiario && window.RegistroDiario.permisos)
+            ? window.RegistroDiario.permisos() : null;
+        var esAdmin = !!p && String(p.rol || "").toLowerCase() === "administrador"
+            && !p.soloVista;
+        btn.hidden = !esAdmin;
+        /* La sección GESTIÓN solo se ve si queda algún botón activo. */
+        if (window.RegistroDiario && typeof window.RegistroDiario.reflejarGestion === "function") {
+            window.RegistroDiario.reflejarGestion();
+        }
+    }
+
+    function iniciar() {
+        API = window.SPApi;
+        if (!API || typeof API.getPanelAdmin !== "function") return;
+        montar();
+        reflejarAcceso();
+        /* El rol se resuelve de forma asíncrona: se reintenta un par de veces
+           hasta que esté cargado, sin bloquear nada. */
+        var intentos = 0;
+        var t = setInterval(function () {
+            intentos += 1;
+            reflejarAcceso();
+            var p = window.RegistroDiario && window.RegistroDiario.permisos
+                ? window.RegistroDiario.permisos() : null;
+            if ((p && p.cargado) || intentos > 30) clearInterval(t);
+        }, 400);
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", iniciar);
+    } else {
+        iniciar();
+    }
+
+    window.PanelAdmin = {
+        abrir: abrir,
+        cerrar: cerrar,
+        cargar: cargar,
+        estado: function () { return ui; }
+    };
+})();

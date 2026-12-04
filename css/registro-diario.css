@@ -1,0 +1,4859 @@
+﻿/* ============================================================
+   REGISTRO DIARIO DE BOMBEO — estilos de la vista
+   ------------------------------------------------------------
+   TODAS las reglas van prefijadas con `.rd-`. Esta hoja se carga
+   unicamente desde pages/Registro-Diario.aspx, de modo que no puede
+   alterar el mapa, los reportes ni el resto de la intranet.
+
+   Paleta: la corporativa del proyecto (ver AGENTS.md).
+     Primario teal #00AFAA · Secundario azul #00649E
+     Operativo #30903A · Standby #E8B900 · Down #BC3D17
+     Paneles #EDEDED · Bordes #BEA791
+   ============================================================ */
+
+.rd-body {
+    background: #F4F7F9;
+    font-family: "Segoe UI", Arial, sans-serif;
+    color: #101C26;
+}
+
+/* Bloqueo temporal del pull-to-refresh nativo SOLO mientras hay un envio de
+   cola en vuelo. Si el gesto recargara la pagina a media subida, la tarjeta
+   no alcanzaria a repintarse con el estado nuevo y haria falta un segundo
+   refresco manual. Fuera de ese momento el gesto nativo queda intacto. */
+.rd-body.is-sincronizando {
+    overscroll-behavior-y: contain;
+}
+
+/* ============================================================
+   CABECERA PROPIA DE LA APP
+   ------------------------------------------------------------
+   Sustituye al header institucional SOLO en esta pagina. Compacta,
+   pegajosa y con `env(safe-area-inset-top)` para el notch / isla
+   dinamica cuando corre como PWA instalada.
+   ============================================================ */
+
+.rd-app-head {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 52px;
+    padding: calc(8px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right))
+             8px calc(14px + env(safe-area-inset-left));
+    border-bottom: 1px solid #E2E8EC;
+    background: rgba(255, 255, 255, .96);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 1px 3px rgba(16, 28, 38, .06);
+}
+
+.rd-app-menu {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    flex: 0 0 auto;
+    padding: 0;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    background: #ffffff;
+    color: #334155;
+    font-size: 15px;
+    cursor: pointer;
+    transition: background .15s ease, border-color .15s ease;
+}
+.rd-app-menu:hover { background: #f8fafc; border-color: #94a3b8; }
+.rd-app-menu:focus-visible {
+    outline: 2px solid rgba(0, 175, 170, .5);
+    outline-offset: 2px;
+}
+/* FA5: solo pesos 400 y 900. */
+.rd-app-menu i { font-weight: 900; }
+
+/* Punto ambar cuando hay envios esperando en la cola local. */
+.rd-app-menu-punto {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    width: 13px;
+    height: 13px;
+    border: 2px solid #ffffff;
+    border-radius: 50%;
+    background: #f59e0b;
+    box-shadow: 0 0 0 1px rgba(245, 158, 11, .35);
+    animation: rd-latido 1.8s ease-in-out infinite;
+}
+.rd-app-menu-punto[hidden] { display: none; }
+@keyframes rd-latido {
+    0%, 100% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.18); opacity: .82; }
+}
+
+.rd-app-marca {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    margin-right: auto;
+}
+.rd-app-logo {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    flex: 0 0 auto;
+    border-radius: 9px;
+    background: linear-gradient(135deg, #00AFAA, #00649E);
+    color: #ffffff;
+    font-size: 13px;
+    box-shadow: 0 1px 3px rgba(0, 100, 158, .28);
+}
+.rd-app-logo i { font-weight: 900; }
+.rd-app-marca-txt {
+    font-size: .92rem;
+    font-weight: 700;
+    letter-spacing: .01em;
+    color: #101C26;
+    /* Los títulos de la cabecera son frases completas: se permite bajar a dos
+       líneas antes que recortarlas en tablet. `ellipsis` queda como último
+       recurso en pantallas muy angostas. */
+    line-height: 1.25;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Boton de refresco manual. Vive justo a la izquierda de la pill de conexion
+   y SOLO se muestra en la app instalada (PWA): en el navegador web la
+   compuerta de 60 s ya refresca sola y el boton sobraria.
+   El atributo `hidden` del HTML manda; el JS lo retira cuando detecta modo
+   standalone o iPadOS. El @media es un refuerzo para el caso en que el
+   navegador reporte standalone antes de que corra el script. */
+.rd-app-refrescar {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    flex: 0 0 auto;
+    padding: 0;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    background: #ffffff;
+    color: #334155;
+    cursor: pointer;
+    appearance: none;
+    -webkit-appearance: none;
+    transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+.rd-app-refrescar[hidden] { display: none; }
+.rd-app-refrescar.is-visible { display: inline-flex; }
+.rd-app-refrescar:hover { background: #f8fafc; border-color: #94a3b8; color: #0f172a; }
+.rd-app-refrescar:active { background: #f1f5f9; }
+.rd-app-refrescar:focus-visible {
+    outline: 2px solid rgba(0, 175, 170, .5);
+    outline-offset: 2px;
+}
+.rd-app-refrescar svg { display: block; flex: 0 0 auto; }
+/* Giro del icono mientras se refresca. */
+.rd-app-refrescar.is-girando svg { animation: rd-girar .7s linear infinite; }
+
+/* Pulsacion larga (3 s) = recarga forzada tipo Ctrl+F5.
+   El anillo de progreso se pinta con un conic-gradient sobre ::after, asi no
+   hay que inyectar SVG ni tocar el DOM durante la pulsacion. */
+.rd-app-refrescar.is-cargando-largo {
+    position: relative;
+    border-color: #00AFAA;
+    color: #00649E;
+    background: #E6F7F6;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+}
+.rd-app-refrescar.is-cargando-largo::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: 50%;
+    background: conic-gradient(#00AFAA var(--rd-progreso, 0%), transparent 0);
+    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+    mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+    pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+    .rd-app-refrescar.is-girando svg { animation: none; }
+}
+.rd-app-refrescar[disabled] { cursor: default; opacity: .7; }
+@keyframes rd-girar {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+/* Pill de conexion */
+.rd-conexion {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+    padding: 5px 11px;
+    border: 1px solid #86efac;
+    border-radius: 999px;
+    background: #ecfdf5;
+    color: #047857;
+    font-size: .72rem;
+    font-weight: 700;
+    line-height: 1;
+    white-space: nowrap;
+    transition: background .18s ease, border-color .18s ease, color .18s ease;
+}
+.rd-conexion-dot {
+    width: 8px;
+    height: 8px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: #10b981;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, .18);
+}
+.rd-conexion.is-offline {
+    border-color: #fcd34d;
+    background: #fffbeb;
+    color: #b45309;
+}
+.rd-conexion.is-offline .rd-conexion-dot {
+    background: #f59e0b;
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, .20);
+}
+
+/* Aviso fino de modo sin conexion */
+.rd-offline-aviso {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px calc(16px + env(safe-area-inset-right)) 7px calc(16px + env(safe-area-inset-left));
+    border-bottom: 1px solid #fde68a;
+    background: #fffbeb;
+    color: #92400e;
+    font-size: .74rem;
+    line-height: 1.35;
+}
+.rd-offline-aviso[hidden] { display: none; }
+.rd-offline-aviso i { font-weight: 900; flex: 0 0 auto; }
+
+/* Aviso de sesion de SharePoint caducada */
+.rd-sesion-aviso {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px calc(16px + env(safe-area-inset-right)) 8px calc(16px + env(safe-area-inset-left));
+    border-bottom: 1px solid #F0CFC3;
+    background: #FCEDE9;
+    color: #8E3418;
+    font-size: .76rem;
+    font-weight: 600;
+    line-height: 1.35;
+}
+.rd-sesion-aviso[hidden] { display: none; }
+.rd-sesion-aviso i { font-weight: 900; flex: 0 0 auto; }
+
+/* Botón MANUAL de reconexión. Es el único camino de vuelta al login: la app
+   nunca redirige sola para no perder la cola local ni el trabajo en curso. */
+.rd-sesion-aviso .rd-sesion-btn {
+    margin-left: auto;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border: 1px solid #8E3418;
+    border-radius: 8px;
+    background: #8E3418;
+    color: #fff;
+    font: inherit;
+    font-size: .74rem;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.rd-sesion-aviso .rd-sesion-btn:hover { background: #72280F; }
+.rd-sesion-aviso .rd-sesion-btn:focus-visible {
+    outline: 2px solid rgba(142, 52, 24, .5);
+    outline-offset: 2px;
+}
+@media (max-width: 640px) {
+    .rd-sesion-aviso { flex-wrap: wrap; }
+    .rd-sesion-aviso .rd-sesion-btn { margin-left: 0; }
+}
+
+/* ============================================================
+   MENÚ LATERAL (DRAWER)
+   ============================================================ */
+
+.rd-drawer-velo {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    background: rgba(15, 23, 42, .38);
+    opacity: 0;
+    transition: opacity .2s ease;
+}
+.rd-drawer-velo[hidden] { display: none; }
+.rd-drawer-velo.is-visible { opacity: 1; }
+
+/* ============================================================
+   DRAWER — rediseño Material 3 (v14.89)
+   Estructura: perfil compacto → navegación → sincronización → gestión.
+   Se reemplazaron los tres bloques apilados (TÉCNICO / CONEXIÓN / ROL) por
+   una sola tarjeta de perfil, y el botón único «Modo de captura» por una
+   lista de navegación con estado activo inequívoco.
+   Íconos: SVG inline (0 CDN, 0 Google Fonts).
+   ============================================================ */
+
+.rd-drawer {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 61;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: min(344px, 88vw);
+    padding: calc(10px + env(safe-area-inset-top)) 0 calc(10px + env(safe-area-inset-bottom));
+    border-right: 1px solid #E2E8EC;
+    background: #ffffff;
+    box-shadow: 4px 0 24px rgba(15, 23, 42, .16);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    transform: translateX(-102%);
+    transition: transform .24s cubic-bezier(.4, 0, .2, 1);
+}
+.rd-drawer.is-abierto { transform: translateX(0); }
+
+/* ---------- 1. Perfil ---------- */
+
+.rd-perfil {
+    display: flex;
+    align-items: flex-start;
+    gap: 11px;
+    padding: 12px 14px 14px;
+    border-bottom: 1px solid #EEF3F6;
+}
+
+/* Avatar 38x38. Fondo Teal suave + iniciales como respaldo. La foto
+   corporativa se superpone y, si falla (offline), `hidden` la retira: nunca
+   queda el ícono de imagen rota. */
+.rd-perfil-avatar {
+    position: relative;
+    flex: 0 0 auto;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    overflow: hidden;
+    background: #E6F6F5;
+    box-shadow: 0 0 0 1px rgba(0, 175, 170, .28) inset;
+}
+.rd-perfil-iniciales {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: .78rem;
+    font-weight: 700;
+    letter-spacing: .01em;
+    color: #007C78;
+    text-transform: uppercase;
+}
+.rd-perfil-foto {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 50%;
+}
+.rd-perfil-foto[hidden] { display: none; }
+
+.rd-perfil-txt {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 auto;
+    padding-top: 1px;
+}
+.rd-perfil-nombre {
+    font-size: .84rem;
+    font-weight: 700;
+    line-height: 1.25;
+    color: #101C26;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.rd-perfil-chips {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+/* Chip del rol real. Verde cuando puede escribir, ámbar en solo lectura. */
+.rd-chip-rol {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 9px;
+    border: 1px solid #dbe3e9;
+    border-radius: 999px;
+    background: #f7fafb;
+    color: #55636f;
+    font-size: .66rem;
+    font-weight: 700;
+    line-height: 1.6;
+    white-space: nowrap;
+}
+.rd-chip-rol.is-escritura {
+    border-color: #9BDBBD;
+    background: #ECFDF3;
+    color: #16653C;
+}
+.rd-chip-rol.is-solo-vista {
+    border-color: #E8D9A8;
+    background: #FEFAF0;
+    color: #8A6D00;
+}
+
+/* Chip de conexión: punto semántico + texto. */
+.rd-chip-conex {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 9px;
+    border: 1px solid #9BDBBD;
+    border-radius: 999px;
+    background: #ECFDF3;
+    color: #16653C;
+    font-size: .66rem;
+    font-weight: 700;
+    line-height: 1.6;
+    white-space: nowrap;
+}
+.rd-chip-conex-dot {
+    width: 6px;
+    height: 6px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: currentColor;
+}
+.rd-chip-conex.is-offline {
+    border-color: #E8D9A8;
+    background: #FEFAF0;
+    color: #8A6D00;
+}
+
+.rd-perfil-cerrar {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid #cbd5e1;
+    border-radius: 9px;
+    background: #fff;
+    color: #475569;
+    cursor: pointer;
+    transition: background .15s ease, border-color .15s ease;
+}
+.rd-perfil-cerrar:hover { background: #f8fafc; border-color: #94a3b8; }
+.rd-perfil-cerrar svg { display: block; }
+
+/* ---------- Grupos (Navegación / Sincronización / Gestión) ---------- */
+
+.rd-drawer-grupo {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 12px 10px;
+    border-bottom: 1px solid #F1F5F8;
+}
+.rd-drawer-grupo[hidden] { display: none; }
+.rd-drawer-grupo:last-of-type { border-bottom: 0; }
+
+.rd-drawer-etq {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0 0 6px;
+    padding: 0 6px;
+    font-size: .60rem;
+    font-weight: 700;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: #6b7c8a;
+}
+
+/* ---------- Ítems de navegación (misma familia visual) ---------- */
+
+.rd-nav-item {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    width: 100%;
+    min-height: 50px;
+    padding: 7px 10px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: #334155;
+    font-family: inherit;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background .15s ease, color .15s ease;
+}
+.rd-nav-item:hover { background: #F4F7F9; }
+.rd-nav-item:focus-visible {
+    outline: 2px solid #00AFAA;
+    outline-offset: -2px;
+}
+.rd-nav-ico {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    color: #5B6B7A;
+}
+.rd-nav-ico svg { display: block; }
+.rd-nav-txt {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+.rd-nav-tit {
+    font-size: .82rem;
+    font-weight: 700;
+    line-height: 1.25;
+    color: inherit;
+    /* Nombres de modo largos («Reporte Base Monitoreo») deben poder partirse
+       en dos líneas dentro del drawer sin desbordar la tarjeta. */
+    overflow-wrap: break-word;
+    word-break: break-word;
+}
+.rd-nav-sub {
+    font-size: .68rem;
+    font-weight: 500;
+    line-height: 1.3;
+    color: #7b8b99;
+}
+
+/* Estado activo: pill Teal muy suave + acento lateral + badge «Activo». */
+.rd-nav-activo { display: none; }
+.rd-nav-item.is-activo {
+    background: #EAF8F7;
+    box-shadow: inset 3px 0 0 0 #00AFAA;
+    color: #00746F;
+}
+.rd-nav-item.is-activo .rd-nav-ico { color: #00AFAA; }
+.rd-nav-item.is-activo .rd-nav-tit { color: #00746F; }
+.rd-nav-item.is-activo .rd-nav-sub { color: #3E8A87; }
+.rd-nav-item.is-activo .rd-nav-activo {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: #CDEDEB;
+    color: #00625E;
+    font-size: .60rem;
+    font-weight: 700;
+    letter-spacing: .03em;
+    text-transform: uppercase;
+}
+
+/* ---------- Sincronización ---------- */
+
+.rd-sync-grupo { gap: 6px; }
+
+/* Cola en 0: una sola tarjeta compacta, sin caja punteada ni botón. */
+.rd-sync-ok {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 11px;
+    border: 1px solid #CDEBD8;
+    border-radius: 10px;
+    background: #F3FCF7;
+}
+.rd-sync-ok[hidden] { display: none; }
+.rd-sync-ok-ico {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #2C7A34;
+}
+.rd-sync-ok-txt {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+.rd-sync-ok-txt strong {
+    font-size: .80rem;
+    font-weight: 700;
+    color: #1C5E27;
+    line-height: 1.25;
+}
+.rd-sync-ok-sub {
+    font-size: .68rem;
+    font-weight: 500;
+    color: #4B7A55;
+    line-height: 1.3;
+}
+
+/* Con pendientes: bloque expandido. */
+.rd-sync-pend {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.rd-sync-pend[hidden] { display: none; }
+
+.rd-cola-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: #EEF3F6;
+    color: #55636f;
+    font-size: .72rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    text-transform: none;
+    letter-spacing: 0;
+}
+.rd-cola-badge[hidden] { display: none; }
+.rd-cola-badge.is-pendiente {
+    background: #fef3c7;
+    color: #92400e;
+    box-shadow: 0 0 0 1px rgba(245, 158, 11, .35);
+}
+
+.rd-drawer-nota {
+    margin: 0;
+    padding: 0 2px;
+    font-size: .72rem;
+    line-height: 1.45;
+    color: #6b7c8a;
+}
+.rd-drawer-nota.is-alerta {
+    color: #8E3418;
+    font-weight: 600;
+}
+
+/* Lista de la cola */
+.rd-cola-lista {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.rd-cola-lista:empty { display: none; }
+.rd-cola-item {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 11px;
+    border: 1px solid #E2E8EC;
+    border-left: 3px solid #f59e0b;
+    border-radius: 10px;
+    background: #ffffff;
+}
+.rd-cola-item.is-error { border-left-color: #BC3D17; }
+.rd-cola-item.is-enviando { border-left-color: #00649E; }
+.rd-cola-item-top {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+}
+.rd-cola-bomba {
+    font-size: .86rem;
+    font-weight: 700;
+    color: #0f172a;
+    font-variant-numeric: tabular-nums;
+}
+.rd-cola-estado-op {
+    margin-left: auto;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #F1F5F9;
+    font-size: .66rem;
+    font-weight: 700;
+    color: #475569;
+}
+.rd-cola-meta {
+    font-size: .70rem;
+    color: #64748b;
+    line-height: 1.4;
+}
+.rd-cola-horas {
+    font-size: .72rem;
+    color: #334155;
+    font-variant-numeric: tabular-nums;
+}
+.rd-cola-horas b { font-weight: 700; }
+.rd-cola-pie {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.rd-cola-sync {
+    font-size: .66rem;
+    font-weight: 700;
+    color: #b45309;
+}
+.rd-cola-item.is-error .rd-cola-sync { color: #8E3418; }
+.rd-cola-item.is-enviando .rd-cola-sync { color: #00649E; }
+.rd-cola-descartar {
+    padding: 3px 9px;
+    border: 1px solid #cbd5e1;
+    border-radius: 7px;
+    background: #fff;
+    color: #8E3418;
+    font-family: inherit;
+    font-size: .66rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+.rd-cola-descartar:hover { background: #FCEDE9; border-color: #e8b4a4; }
+.rd-cola-reintentar {
+    margin-left: auto;
+    padding: 3px 9px;
+    border: 1px solid #7fc9c6;
+    border-radius: 7px;
+    background: #fff;
+    color: #00649E;
+    font-family: inherit;
+    font-size: .66rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+.rd-cola-reintentar:hover { background: #E6F7F6; border-color: #00AFAA; }
+
+/* Botón primario (Sincronizar ahora). */
+.rd-drawer-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 0 14px;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    background: #ffffff;
+    color: #334155;
+    font-family: inherit;
+    font-size: .80rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background .15s ease, border-color .15s ease;
+}
+.rd-drawer-btn:hover:not(:disabled) { background: #f8fafc; border-color: #94a3b8; }
+.rd-drawer-btn:disabled { opacity: .5; cursor: not-allowed; }
+.rd-drawer-btn-primario {
+    border-color: #00AFAA;
+    background: #00AFAA;
+    color: #ffffff;
+}
+.rd-drawer-btn-primario:hover:not(:disabled) { background: #009893; border-color: #009893; }
+.rd-btn-ico { display: inline-flex; align-items: center; }
+.rd-btn-ico svg { display: block; }
+
+/* ---------- Pie ---------- */
+
+.rd-drawer-pie {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px 2px;
+    border-top: 1px solid #e2e8ec;
+    font-size: .68rem;
+    font-weight: 600;
+    line-height: 1.2;
+    color: #7b8b99;
+    letter-spacing: .02em;
+}
+.rd-drawer-ver {
+    padding: 2px 7px;
+    border: 1px solid #dbe3e9;
+    border-radius: 999px;
+    background: #f7fafb;
+    color: #55636f;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.rd-drawer-chequeo {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.rd-drawer-chequeo.is-fresco { color: #2C7A34; }
+.rd-drawer-chequeo.is-viejo { color: #8A6D00; }
+.rd-drawer-chequeo.is-detenido { color: #b45309; }
+
+/* ============================================================
+   MODO MATRIZ (?modo=matriz) — v14.93
+   Panorámica de todos los tajos en 2 filas dentro del viewport.
+   Reglas clave:
+     · CERO scroll horizontal (ni en la página ni dentro de las tarjetas).
+     · Se aprovecha el alto disponible con `height: calc(100dvh - …)`.
+     · Los encabezados L1/L2/L3 son cabeceras NEUTRAS con punto de estado;
+       solo las bombas llevan bloque sólido vibrante.
+   ============================================================ */
+
+/* El body ya es la columna de la app. En matriz se fija el alto del main al
+   viewport menos la cabecera propia, para repartir el espacio entre las dos
+   filas de tajos y no dejar media pantalla vacía. */
+.rd-modo-matriz {
+    height: 100dvh;
+    overflow: hidden;
+}
+.rd-modo-matriz .rd-main {
+    /* 100dvh − cabecera propia − paddings de seguridad iOS */
+    height: calc(100dvh - 56px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    padding: 8px 10px 10px;
+    gap: 8px;
+    max-width: none;
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+
+.rd-matriz {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+    flex: 1 1 auto;
+    /* El alto lo fija el main; aquí solo se reparte. */
+    overflow: hidden;
+}
+.rd-matriz[hidden] { display: none; }
+
+/* ---------- Barra superior: título + filtros ---------- */
+
+.rd-matriz-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    flex: 0 0 auto;
+    padding: 6px 10px;
+    border: 1px solid #E2E8EC;
+    border-radius: 12px;
+    background: #ffffff;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, .05);
+}
+
+/* Cabecera ÚNICA: título, filtros MD3, píldoras de estado y hora comparten
+   la misma fila. Se reduce el gap y se permite que la píldora de estado no
+   crezca para que todo quepa en 1366 px sin scroll. */
+/* ---------- Barra de filtros DEL REPORTE BASE MONITOREO ----------
+   Misma anatomía que la barra de captura: etiqueta overline arriba y caja de
+   38 px debajo. El `.rd-campo` ya trae el `flex-direction: column` y el gap de
+   4 px, así que aquí solo se acotan anchos y se compacta el conjunto.
+   El prefijo `.rd-matriz-head` mantiene la especificidad por encima de las
+   reglas de `.rd-campo > .rd-select`, que se declaran más abajo. */
+.rd-matriz-head .rd-campo-panel { flex: 0 0 auto; }
+.rd-matriz-head .rd-campo-panel > .rd-select { min-width: 0; width: 148px; }
+.rd-matriz-head .rd-campo-panel > .rd-input  { min-width: 0; width: 142px; }
+
+/* Barra del panel: el subtítulo abre la fila, los 3 filtros van juntos y las
+   píldoras + la marca de actualización se alinean a la derecha. */
+.rd-matriz-head-unico {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 10px 12px;
+    row-gap: 8px;
+    padding: 4px 12px 9px;
+}
+
+/* Los dos grupos de la barra son TRANSPARENTES al layout en escritorio: sus
+   hijos participan del flex del header igual que antes de agruparlos. Esto
+   deja intacta la fila única de ≥ 1024 px y solo se convierten en grid/flex
+   reales dentro de los media queries de tablet y móvil vertical. */
+.rd-fil-fila,
+.rd-fil-resumen { display: contents; }
+.rd-matriz-head-unico .rd-matriz-sub-fila {
+    align-self: center;
+    margin-right: 2px;
+}
+.rd-matriz-head-unico .rd-matriz-filtros {
+    align-self: center;
+    margin-left: auto;
+}
+.rd-matriz-head-unico .rd-matriz-actualizado {
+    align-self: center;
+    margin-left: 0;
+}
+/* Chip «Limpiar»: mismo alto que la caja de control, para que la fila no
+   baile cuando aparece. */
+.rd-matriz-head-unico .rd-md3-limpiar {
+    align-self: flex-end;
+    height: 38px;
+    border-radius: 10px;
+}
+
+.rd-matriz-head-unico .rd-matriz-head-txt {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex: 0 1 auto;
+    min-width: 0;
+}
+.rd-matriz-head-unico .rd-matriz-sub { margin: 0; white-space: nowrap; }
+.rd-matriz-head-unico .rd-matriz-filtros { flex: 0 0 auto; }
+.rd-matriz-head-unico .rd-matriz-actualizado { margin-left: auto; }
+
+/* Entre 768 y 1240 px la fila única necesita comprimirse para no partirse:
+   se recortan los anchos de los controles y el aire de las píldoras. El alto
+   de la caja NO cambia: sigue siendo 38 px como en las vistas de captura. */
+@media (max-width: 1240px) {
+    .rd-matriz-head-unico { gap: 8px; padding: 8px 10px; }
+    .rd-matriz-head-unico .rd-campo-panel > .rd-select { width: 118px; }
+    .rd-matriz-head-unico .rd-campo-panel > .rd-input { width: 124px; }
+    .rd-matriz-head-unico .rd-matriz-chip { min-height: 28px; padding: 0 8px; font-size: .64rem; gap: 4px; }
+    .rd-matriz-head-unico .rd-matriz-chip-num { display: none; }
+    .rd-matriz-head-unico .rd-matriz-sub-fila { display: none; }
+    .rd-matriz-head-unico .rd-matriz-actualizado { font-size: .60rem; }
+}
+
+/* ============================================================
+   BARRA DE FILTROS EN VERTICAL (tablet y móvil)
+   ------------------------------------------------------------
+   En pantallas estrechas la fila única se rompía en tres columnas
+   apiladas a la izquierda: los controles quedaban uno debajo de otro
+   dejando tres cuartos de la tarjeta en blanco y empujando las
+   píldoras muy abajo (~280 px de alto).
+
+   Aquí los dos grupos pasan a layout real:
+     · Fila 1 → TAJO / BOMBA / FECHA en columnas iguales.
+     · Fila 2 → píldoras + Limpiar a la izquierda, «Actualizado» a la
+                derecha, separadas por una línea fina.
+   El escritorio (≥ 1024 px) no se toca: los grupos siguen en
+   `display: contents`.
+   ============================================================ */
+
+/* Tablet vertical: iPad 768x1024, Android 800x1280. */
+@media (min-width: 600px) and (max-width: 1023px) {
+    .rd-matriz-head-unico {
+        display: block;
+        padding: 10px 12px;
+    }
+    .rd-fil-fila {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+        width: 100%;
+    }
+    /* En grid la etiqueta y la caja se apilan; el ancho lo manda la columna. */
+    .rd-fil-fila .rd-campo-panel {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+        width: 100%;
+        flex: 1 1 auto;
+    }
+    .rd-fil-fila .rd-campo-panel > .rd-select,
+    .rd-fil-fila .rd-campo-panel > .rd-input {
+        width: 100%;
+        min-width: 0;
+    }
+    .rd-fil-resumen {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 10px;
+        padding-top: 10px;
+        border-top: 1px solid #f1f5f9;
+    }
+    /* Las píldoras recuperan su número: en vertical hay sitio de sobra. */
+    .rd-matriz-head-unico .rd-matriz-chip-num { display: inline; }
+    .rd-matriz-head-unico .rd-matriz-actualizado {
+        margin-left: auto;
+        align-self: center;
+        font-size: .60rem;
+    }
+    .rd-matriz-head-unico .rd-md3-limpiar {
+        align-self: center;
+        height: 30px;
+        order: 2;
+    }
+}
+
+/* Móvil vertical: 390x844 y similares. */
+@media (max-width: 599px) {
+    .rd-matriz-head-unico {
+        display: block;
+        padding: 9px 10px;
+    }
+    .rd-fil-fila {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        width: 100%;
+    }
+    .rd-fil-fila .rd-fil-fecha { grid-column: 1 / -1; }
+    .rd-fil-fila .rd-campo-panel {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 0;
+        width: 100%;
+        flex: 1 1 auto;
+    }
+    .rd-fil-fila .rd-campo-panel > .rd-select,
+    .rd-fil-fila .rd-campo-panel > .rd-input {
+        width: 100%;
+        min-width: 0;
+    }
+    .rd-fil-resumen {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 6px 8px;
+        margin-top: 9px;
+        padding-top: 9px;
+        border-top: 1px solid #f1f5f9;
+    }
+    .rd-matriz-head-unico .rd-matriz-filtros { flex: 1 1 auto; flex-wrap: wrap; gap: 4px; }
+    .rd-matriz-head-unico .rd-matriz-chip { min-height: 26px; padding: 0 7px; font-size: .62rem; }
+    .rd-matriz-head-unico .rd-matriz-chip-num { display: inline; }
+    .rd-matriz-head-unico .rd-matriz-actualizado {
+        margin-left: auto;
+        align-self: center;
+        font-size: .58rem;
+    }
+    .rd-matriz-head-unico .rd-md3-limpiar { align-self: center; height: 28px; }
+}
+
+/* Subtítulo en la fila única de filtros: sustituye al bloque de título, que
+   ya aparece en la barra superior de la app. */
+.rd-matriz-sub-fila {
+    display: block;
+    margin: 0;
+    flex: 0 0 auto;
+    font-size: .68rem;
+    font-weight: 600;
+    color: #6b7c8a;
+    white-space: nowrap;
+}
+.rd-matriz-head-txt { min-width: 0; }
+.rd-matriz-titulo {
+    margin: 0;
+    font-size: .88rem;
+    font-weight: 800;
+    letter-spacing: -.01em;
+    color: #0f172a;
+    line-height: 1.2;
+}
+.rd-matriz-sub {
+    margin: 1px 0 0;
+    font-size: .68rem;
+    font-weight: 500;
+    color: #6b7c8a;
+}
+
+.rd-matriz-filtros {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+/* ---------- Chip «Limpiar» de los filtros ----------
+   Ya no hay envoltorio MD3 con icono: los tres controles usan la caja
+   estándar (`.rd-select` / `.rd-input`) y este chip solo aparece cuando hay
+   algún filtro activo. */
+.rd-md3-limpiar {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 30px;
+    padding: 0 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 999px;
+    background: #f1f5f9;
+    color: #334155;
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background .15s ease, border-color .15s ease;
+}
+.rd-md3-limpiar[hidden] { display: none; }
+.rd-md3-limpiar:hover { background: #e2e8f0; border-color: #94a3b8; }
+.rd-md3-limpiar span[aria-hidden] { font-size: 13px; line-height: 1; color: #64748b; }
+.rd-matriz-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 28px;
+    padding: 0 11px;
+    border: 1px solid #E2E8EC;
+    border-radius: 999px;
+    background: #ffffff;
+    color: #475569;
+    font-family: inherit;
+    font-size: .70rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+.rd-matriz-chip:hover { background: #F4F7F9; border-color: #CBD5E1; }
+.rd-matriz-chip.is-activo {
+    border-color: #00AFAA;
+    background: #EAF8F7;
+    color: #00746F;
+}
+.rd-matriz-chip-dot {
+    width: 7px;
+    height: 7px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+}
+.rd-matriz-chip-num {
+    font-variant-numeric: tabular-nums;
+    opacity: .85;
+}
+
+/* Hora de la última lectura real. */
+.rd-matriz-actualizado {
+    font-size: .64rem;
+    font-weight: 700;
+    color: #6b7c8a;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.rd-matriz-actualizado.is-fresco { color: #30903A; }
+.rd-matriz-actualizado.is-viejo { color: #8A6D00; }
+
+/* ---------- Ajustes del drawer: interruptores ----------
+   Preferencias persistentes de la tablet (sonido y alertas visuales). Se
+   dibujan como un switch real para que el estado se lea de un vistazo. */
+.rd-ajuste-sonido {
+    align-items: center;
+}
+.rd-ajuste-estado {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    margin-left: auto;
+    padding-left: 8px;
+}
+.rd-ajuste-pista {
+    position: relative;
+    display: block;
+    width: 36px;
+    height: 20px;
+    border-radius: 999px;
+    background: #CBD5E1;
+    transition: background .18s ease;
+}
+.rd-ajuste-bola {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, .28);
+    transition: transform .18s ease;
+}
+.rd-ajuste-sonido[aria-pressed="true"] .rd-ajuste-pista {
+    background: #00AFAA;
+}
+.rd-ajuste-sonido[aria-pressed="true"] .rd-ajuste-bola {
+    transform: translateX(16px);
+}
+.rd-ajuste-sonido[aria-pressed="false"] .rd-nav-ico { color: #94a3b8; }
+.rd-ajuste-sonido[aria-pressed="false"] .rd-nav-tit { color: #64748b; }
+
+/* ---------- Reparto matriz / bitácora ----------
+   La matriz se queda con ~4/5 y la bitácora con ~1/5 (piso legible de
+   255 px). Ambas columnas son `minmax(0, …)` para que NUNCA desborden: sin
+   esto la grilla interna de la matriz empujaba el ancho de la página. */
+.rd-matriz-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, auto);
+    gap: 10px;
+    min-height: 0;
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+}
+.rd-matriz-panel {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+@media (min-width: 1024px) {
+    .rd-matriz-layout {
+        grid-template-columns: minmax(0, 4fr) minmax(255px, 1fr);
+        grid-template-rows: minmax(0, 1fr);
+        gap: 14px;
+        align-items: stretch;
+    }
+}
+
+/* ---------- Grilla panorámica de tajos ----------
+   El número de columnas lo calcula el JS (`--matriz-cols`) repartiendo las
+   unidades de ancho en 1–3 filas exactas, de modo que ningún tajo quede
+   recortado ni sobre hueco al final. Las FILAS se reparten el alto disponible
+   (`1fr`) para no dejar media pantalla en blanco. */
+.rd-matriz-grid {
+    display: grid;
+    grid-template-columns: repeat(var(--matriz-cols, 3), minmax(0, 1fr));
+    grid-auto-rows: minmax(0, 1fr);
+    gap: 8px;
+    align-content: start;
+    min-height: 0;
+    width: 100%;
+    flex: 1 1 auto;
+    /* NUNCA scroll: si algo no cabe se comprime, no se desborda. */
+    overflow: hidden;
+}
+
+.rd-matriz-tajo {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 7px 8px 8px;
+    border: 1px solid #E2E8EC;
+    border-radius: 12px;
+    background: #ffffff;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, .05);
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    transition: opacity .18s ease;
+}
+
+/* Tajos anchos (5+ líneas, como EWP): 2 columnas solo cuando la matriz
+   dispone de ancho de sobra (≥1200 px). Entre 1024 y 1199 la matriz va al
+   80 % y EWP ocupa la fila completa, que es la única forma de que sus seis
+   líneas quepan sin recortarse ni generar scroll horizontal. */
+@media (min-width: 1200px) {
+    .rd-matriz-tajo[data-ancho="2"] { grid-column: span 2; }
+}
+@media (min-width: 1024px) and (max-width: 1199px) {
+    .rd-matriz-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .rd-matriz-tajo[data-ancho="2"] { grid-column: 1 / -1; }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+    .rd-matriz-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .rd-matriz-tajo[data-ancho="2"] { grid-column: 1 / -1; }
+}
+/* Con un filtro activo, un tajo sin coincidencias se atenúa entero. */
+.rd-matriz-tajo.is-sin-coincidencias { opacity: .38; }
+
+.rd-matriz-tajo-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex: 0 0 auto;
+    padding-bottom: 5px;
+    border-bottom: 1px solid #EEF3F6;
+}
+.rd-matriz-tajo-nom {
+    margin: 0;
+    font-size: .68rem;
+    font-weight: 800;
+    letter-spacing: .04em;
+    color: #0f172a;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.rd-matriz-mini {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex: 0 0 auto;
+    font-size: .62rem;
+    font-weight: 700;
+    color: #55636f;
+    font-variant-numeric: tabular-nums;
+}
+.rd-matriz-punto {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex: 0 0 auto;
+    margin-left: 5px;
+}
+.rd-matriz-mini .rd-matriz-punto:first-child { margin-left: 0; }
+
+/* ---------- Estructura matricial: encabezados + celdas ----------
+   `--cols` lo pone el JS con el número real de líneas del tajo, así las
+   columnas se reparten el ancho EXACTO disponible sin desbordar. */
+.rd-matriz-matriz {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    min-width: 0;
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+}
+.rd-matriz-heads,
+.rd-matriz-cols {
+    display: grid;
+    grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr));
+    gap: 4px;
+    min-width: 0;
+}
+
+/* ---- ENCABEZADO DE LÍNEA (L1, L2, L3…): cabecera técnica NEUTRA ----
+   Antes tenía relleno sólido igual que las bombas y se confundía con un
+   equipo más. Ahora es fondo claro, punto de estado y borde inferior grueso
+   del color derivado: se lee como cabecera de columna. */
+.rd-matriz-heads {
+    flex: 0 0 auto;
+    padding-bottom: 5px;
+    margin-bottom: 5px;
+    border-bottom: 1px solid #cbd5e1;
+}
+.rd-matriz-lhead {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-width: 0;
+    padding: 2px 3px;
+    border-radius: 5px 5px 0 0;
+    background: #f1f5f9;
+    border-bottom: 3px solid #94a3b8;
+}
+.rd-matriz-ldot {
+    width: 5px;
+    height: 5px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+}
+.rd-matriz-lnom {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: .02em;
+    color: #334155;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* ---- CELDAS DE BOMBA: bloques sólidos de alto contraste ----
+   Solo las bombas llevan color de relleno. `flex: 1` con `max-height`
+   permite que crezcan para aprovechar el alto de la fila sin llegar nunca a
+   desbordar (lo que provocaría scroll interno o recorte). */
+.rd-matriz-cols {
+    align-items: stretch;
+    align-content: start;
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+}
+.rd-matriz-col {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.rd-matriz-celda {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    flex: 1 1 auto;
+    min-height: 30px;
+    max-height: 46px;
+    padding: 0 3px;
+    border: 0;
+    border-radius: 6px;
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 800;
+    letter-spacing: .015em;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: transform .14s ease, box-shadow .14s ease, opacity .18s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+.rd-matriz-celda:hover { transform: translateY(-1px); box-shadow: 0 3px 10px rgba(15, 23, 42, .2); }
+.rd-matriz-celda:active { transform: scale(.97); }
+.rd-matriz-celda:focus-visible {
+    outline: 2px solid #0f172a;
+    outline-offset: 1px;
+}
+
+/* Filtro activo: lo que no coincide se atenúa, lo que coincide se resalta. */
+.rd-matriz-celda.is-atenuada { opacity: .18; }
+.rd-matriz-celda.is-resaltada {
+    box-shadow: 0 0 0 2px #0f172a, 0 3px 10px rgba(15, 23, 42, .22);
+    transform: translateY(-1px);
+}
+
+/* Punto discreto de «envío en cola offline» en la esquina de la celda. */
+.rd-matriz-cola {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 0 0 1.5px rgba(15, 23, 42, .38);
+}
+
+/* Resaltado temporal al tocar un evento de la bitácora: la celda "late" tres
+   veces para que el ojo la encuentre entre decenas de bloques. */
+.rd-matriz-celda.is-flash {
+    animation: rdMatrizFlash .8s ease-in-out 3;
+    outline: 2px solid #0f172a;
+    outline-offset: 1px;
+}
+@keyframes rdMatrizFlash {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(15, 23, 42, 0); }
+    50% { box-shadow: 0 0 0 4px rgba(15, 23, 42, .32); }
+}
+
+/* ---------- Historial reciente dentro del detalle de la celda ---------- */
+.rd-matriz-hp {
+    margin: 0 0 10px;
+    padding: 8px 9px 9px;
+    border: 1px solid #EEF3F6;
+    border-radius: 10px;
+    background: #FBFDFE;
+}
+.rd-matriz-hp-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 5px;
+}
+.rd-matriz-hp-head h4 {
+    margin: 0;
+    font-size: .62rem;
+    font-weight: 800;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+    color: #526071;
+}
+
+/* Botón de cierre del detalle que filtra el historial por esta bomba. Va al
+   pie para no competir con el título del bloque de historial.
+   Estilo Material Design 3: fondo Teal suave, borde SÓLIDO (antes punteado,
+   que se leía como «zona de drop»), altura 38 px y hover suave. */
+.rd-matriz-pop-verhist {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    width: 100%;
+    height: 38px;
+    padding: 0 12px;
+    border: 1px solid #99e2df;
+    border-radius: 10px;
+    background: #e6f7f6;
+    color: #0f5e5b;
+    font-family: inherit;
+    font-size: .76rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background .15s ease, border-color .15s ease, box-shadow .15s ease;
+}
+.rd-matriz-pop-verhist:hover {
+    background: #d5f2f0;
+    border-color: #00AFAA;
+    box-shadow: 0 1px 3px rgba(0, 175, 170, .22);
+}
+.rd-matriz-pop-verhist:active { background: #c6ecea; }
+.rd-matriz-pop-verhist:focus-visible {
+    outline: 2px solid #00AFAA;
+    outline-offset: 2px;
+}
+
+/* ---------- Filtro activo del historial ----------
+   Cuando el historial está filtrado por una bomba, la píldora y el panel se
+   marcan para que nadie confunda «solo veo esta bomba» con «no hay más
+   eventos». */
+.rd-bit-chip.is-bomba {
+    border-style: solid;
+    border-color: #00AFAA;
+    background: #EAF8F7;
+    color: #00746F;
+}
+.rd-bit.is-filtrado {
+    box-shadow: 0 0 0 2px #00AFAA inset, 0 1px 3px rgba(15, 23, 42, .05);
+}
+.rd-bit.is-filtrado .rd-bit-titulo::after {
+    content: " · filtrado";
+    font-weight: 600;
+    color: #00746F;
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+.rd-matriz-hp-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    /* Scroll interno: seis eventos ya no caben sin empujar el pie del
+       popover. Se acota para que el botón «Ver esta bomba…» siga visible. */
+    max-height: 230px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
+/* Cada evento es una mini-tarjeta con el mismo lenguaje que el panel derecho:
+   fila 1 transición + hora, fila 2 causa/detalle, fila 3 responsable.
+   La marca de estado es una píldora corta al costado, no una tira completa. */
+.rd-matriz-hp-ev {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 7px 9px 7px 11px;
+    border: 1px solid #EEF3F6;
+    border-radius: 9px;
+    background: #FFFFFF;
+}
+.rd-matriz-hp-ev::before {
+    content: "";
+    position: absolute;
+    left: 3px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 3px;
+    height: 55%;
+    border-radius: 3px;
+    background: #CBD5E1;
+}
+.rd-matriz-hp-ev[data-estado="operativo"]::before { background: #30903A; }
+.rd-matriz-hp-ev[data-estado="standby"]::before   { background: #eab308; }
+.rd-matriz-hp-ev[data-estado="down"]::before      { background: #dc2626; }
+
+.rd-matriz-hp-f1 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.rd-matriz-hp-tx {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+}
+.rd-matriz-hp-prev {
+    font-size: .64rem;
+    font-weight: 600;
+    color: #64748b;
+}
+.rd-matriz-hp-arrow {
+    font-size: .66rem;
+    color: #94a3b8;
+}
+.rd-matriz-hp-pill {
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: .62rem;
+    font-weight: 800;
+    letter-spacing: .01em;
+    background: #E2E8F0;
+    color: #334155;
+}
+.rd-matriz-hp-pill[data-estado="operativo"] { background: #DCFCE7; color: #166534; }
+.rd-matriz-hp-pill[data-estado="standby"]   { background: #FEF3C7; color: #854D0E; }
+.rd-matriz-hp-pill[data-estado="down"]      { background: #FEE2E2; color: #991B1B; }
+
+.rd-matriz-hp-hora {
+    flex: 0 0 auto;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #64748b;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.rd-matriz-hp-causa {
+    font-size: .64rem;
+    font-weight: 700;
+    color: #334155;
+}
+.rd-matriz-hp-nota {
+    font-size: .62rem;
+    font-weight: 600;
+    color: #7b8794;
+    font-style: italic;
+}
+.rd-matriz-hp-obs {
+    font-size: .62rem;
+    font-weight: 500;
+    color: #7b8794;
+    overflow-wrap: anywhere;
+}
+.rd-matriz-hp-tec {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: #64748b;
+}
+.rd-matriz-hp-hora {
+    flex: 0 0 auto;
+    font-size: .60rem;
+    font-weight: 700;
+    color: #94a3b8;
+    white-space: nowrap;
+}
+.rd-matriz-hp-pill {
+    display: inline-flex;
+    padding: 0 5px;
+    border-radius: 999px;
+    font-size: .60rem;
+    font-weight: 800;
+}
+.rd-matriz-hp-pill[data-estado="down"] { background: #FEE2E2; color: #991B1B; }
+.rd-matriz-hp-pill[data-estado="standby"] { background: #FEF3C7; color: #854D0E; }
+.rd-matriz-hp-pill[data-estado="operativo"] { background: #DCFCE7; color: #166534; }
+.rd-matriz-hp-pill[data-estado="otro"] { background: #E2E8F0; color: #334155; }
+.rd-matriz-hp-vacia {
+    margin: 0;
+    font-size: .64rem;
+    color: #8A98A5;
+}
+
+.rd-matriz-vacia {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding: 26px 16px;
+    text-align: center;
+    font-size: .82rem;
+    color: #6b7c8a;
+}
+
+/* ---------- HISTORIAL DE ESTADOS (columna derecha) ----------
+   Responde a «qué cambió y por qué» sin salir de la vista. Es un panel con
+   scroll PROPIO: la página nunca desplaza, solo la lista. Lee los eventos
+   append-only de `BomBitacoraEstados` más los envíos pendientes de la cola
+   offline, así que nunca hay que esperar a un refresco para ver un cambio.
+
+   El alto se acota al viewport y la lista lleva `min-height` para que NUNCA
+   colapse: ese era el motivo de que el contador mostrara eventos y debajo no
+   se viera ninguna tarjeta. */
+.rd-bit {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    max-height: calc(100dvh - 135px);
+    border: 1px solid #E2E8EC;
+    border-radius: 12px;
+    background: #ffffff;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, .05);
+    overflow: hidden;
+}
+
+.rd-bit-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex: 0 0 auto;
+    padding: 7px 10px 6px;
+    border-bottom: 1px solid #EEF3F6;
+}
+.rd-bit-titulo {
+    margin: 0;
+    font-size: .72rem;
+    font-weight: 800;
+    letter-spacing: .03em;
+    text-transform: uppercase;
+    color: #0f172a;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.rd-bit-cuenta {
+    flex: 0 0 auto;
+    min-width: 22px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: #EEF3F6;
+    font-size: .64rem;
+    font-weight: 800;
+    color: #526071;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
+.rd-bit-filtros {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    padding: 6px 8px;
+    border-bottom: 1px solid #EEF3F6;
+}
+.rd-bit-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 22px;
+    padding: 0 8px;
+    border: 1px solid #E2E8EC;
+    border-radius: 999px;
+    background: #ffffff;
+    color: #526071;
+    font-family: inherit;
+    font-size: .64rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+.rd-bit-chip:hover { background: #F4F7F9; }
+.rd-bit-chip.is-activo {
+    border-color: #00AFAA;
+    background: #EAF8F7;
+    color: #00746F;
+}
+.rd-bit-dot {
+    width: 6px;
+    height: 6px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+}
+.rd-bit-chip.is-bomba {
+    border-style: dashed;
+    border-color: #CBD5E1;
+    color: #334155;
+}
+.rd-bit-chip.is-bomba[hidden] { display: none; }
+.rd-bit-x {
+    font-size: .82rem;
+    line-height: 1;
+    color: #8A98A5;
+}
+
+/* La lista es lo ÚNICO que desplaza. `min-height` evita el colapso a 0 px
+   cuando el panel comparte fila con la matriz. */
+.rd-bit-feed {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 160px;
+    flex: 1 1 auto;
+    padding: 8px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+}
+
+/* ---- Un evento del feed: 4 filas legibles de un vistazo ---- */
+.rd-bit-ev {
+    display: block;
+    position: relative;
+    width: 100%;
+    padding: 7px 8px 8px 11px;
+    border: 1px solid #E8EEF2;
+    border-radius: 8px;
+    background: #FBFDFE;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background .15s ease, border-color .15s ease, transform .15s ease;
+}
+/* La barra de estado ya NO recorre el borde izquierdo completo: se dibuja
+   como una píldora de 3 px que ocupa el 55 % central del alto. Una línea de
+   lado a lado pesaba demasiado en una lista de ocho tarjetas y competía con
+   el badge del estado. */
+.rd-bit-ev::before {
+    content: "";
+    position: absolute;
+    left: 3px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 3px;
+    height: 55%;
+    border-radius: 3px;
+    background: #94a3b8;
+}
+.rd-bit-ev:hover { background: #F4F9FB; transform: translateX(-1px); }
+.rd-bit-ev:focus-visible {
+    outline: 2px solid #0f172a;
+    outline-offset: 1px;
+}
+.rd-bit-ev[data-estado="down"]::before { background: #dc2626; }
+.rd-bit-ev[data-estado="standby"]::before { background: #eab308; }
+.rd-bit-ev[data-estado="operativo"]::before { background: #16a34a; }
+.rd-bit-ev.is-nuevo {
+    animation: rdBitEntra .55s ease;
+}
+@keyframes rdBitEntra {
+    from { background: #FFF8E1; box-shadow: 0 0 0 2px rgba(234, 179, 8, .45); }
+    to { background: #FBFDFE; box-shadow: none; }
+}
+
+.rd-bit-fila1 {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+}
+.rd-bit-eq {
+    min-width: 0;
+    font-size: .72rem;
+    font-weight: 800;
+    color: #0f172a;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.rd-bit-ubi {
+    font-weight: 600;
+    color: #6b7c8a;
+}
+.rd-bit-hora {
+    flex: 0 0 auto;
+    font-size: .64rem;
+    font-weight: 700;
+    color: #8A98A5;
+    white-space: nowrap;
+}
+.rd-bit-cola-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: 4px;
+    padding: 0 4px;
+    border-radius: 4px;
+    background: #FFF4D6;
+    color: #8A6D00;
+    font-size: .58rem;
+    font-weight: 800;
+    white-space: nowrap;
+}
+
+/* Fila 2: transición Operativo → Down */
+.rd-bit-fila2 {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 3px;
+    flex-wrap: wrap;
+    font-size: .64rem;
+    font-weight: 700;
+    color: #6b7c8a;
+}
+.rd-bit-prev { color: #8A98A5; }
+.rd-bit-arrow { color: #B6C2CC; }
+.rd-bit-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: .62rem;
+    font-weight: 800;
+}
+.rd-bit-pill[data-estado="down"] { background: #FEE2E2; color: #991B1B; }
+.rd-bit-pill[data-estado="standby"] { background: #FEF3C7; color: #854D0E; }
+.rd-bit-pill[data-estado="operativo"] { background: #DCFCE7; color: #166534; }
+.rd-bit-pill[data-estado="otro"] { background: #E2E8F0; color: #334155; }
+
+/* Fila 3: la CAUSA es el protagonista («por qué cambió»). Siempre visible:
+   cuando no hay motivo guardado se dice «Sin causa registrada» en cursiva. */
+.rd-bit-causa {
+    display: block;
+    margin: 5px 0 0;
+    padding: 3px 7px;
+    /* Sin barra vertical: la causa es TEXTO, no un estado. La marca de color
+       ya vive en la píldora corta del borde izquierdo de la tarjeta, y una
+       segunda línea vertical aquí dentro duplicaba la señal. */
+    border-radius: 6px;
+    background: #FDF3F0;
+    font-size: .72rem;
+    font-weight: 800;
+    letter-spacing: .01em;
+    color: #BC3D17;
+    line-height: 1.3;
+    text-align: left;
+    word-break: break-word;
+}
+.rd-bit-causa.is-vacia {
+    background: #F4F7F9;
+    color: #8A98A5;
+    font-weight: 600;
+    font-style: italic;
+}
+.rd-bit-ev[data-estado="standby"] .rd-bit-causa {
+    background: #FEFBEC;
+    color: #8A6D00;
+}
+.rd-bit-ev[data-estado="operativo"] .rd-bit-causa {
+    background: #F1F9F2;
+    color: #166534;
+}
+.rd-bit-obs {
+    display: block;
+    margin: 3px 0 0;
+    font-size: .66rem;
+    font-weight: 500;
+    color: #526071;
+    line-height: 1.35;
+    text-align: left;
+    word-break: break-word;
+}
+
+/* Fila 4: técnico, discreto. */
+.rd-bit-fila4 {
+    margin-top: 4px;
+    font-size: .62rem;
+    font-weight: 600;
+    color: #94a3b8;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.rd-bit-vacia {
+    margin: 0;
+    padding: 18px 10px;
+    text-align: center;
+    font-size: .70rem;
+    line-height: 1.4;
+    color: #8A98A5;
+}
+
+/* ---------- Alerta de cambio de estado (estilo SweetAlert nativo) ----------
+   No bloquea la interacción: el contenedor es `pointer-events: none` y solo
+   la tarjeta los recupera, de modo que tocar una celda de la matriz sigue
+   funcionando con la alerta visible. */
+.rd-alerta {
+    position: fixed;
+    top: calc(64px + env(safe-area-inset-top));
+    right: 16px;
+    /* 9999: por encima del modal de administración, del popover de bomba y
+       de la barra lateral. Un cambio de estado es lo más urgente de la
+       pantalla y no debe quedar nunca detrás de una capa. */
+    z-index: 9999;
+    width: min(340px, calc(100vw - 32px));
+    pointer-events: none;
+}
+.rd-alerta[hidden] { display: none; }
+
+.rd-alerta-caja {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 34px 12px 16px;
+    border-radius: 12px;
+    border-left: 5px solid #30903A;
+    background: #ffffff;
+    box-shadow: 0 16px 36px rgba(15, 23, 42, .18);
+    overflow: hidden;
+    pointer-events: auto;
+    cursor: pointer;
+    animation: rdAlertaEntra .26s cubic-bezier(.22, 1, .36, 1);
+}
+@keyframes rdAlertaEntra {
+    from { opacity: 0; transform: translateY(-10px) scale(.97); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.rd-alerta-caja[data-estado="down"] { border-left-color: #dc2626; }
+.rd-alerta-caja[data-estado="standby"] { border-left-color: #f59e0b; }
+.rd-alerta-caja[data-estado="operativo"] { border-left-color: #16a34a; }
+
+/* El borde izquierdo ya se pinta con `border-left`; este span queda como
+   refuerzo visual en navegadores que redondean mal el borde. */
+.rd-alerta-borde { display: none; }
+
+/* Badge del estado más crítico recibido. Pulsa solo cuando es Down. */
+.rd-alerta-ico {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: #DCFCE7;
+    color: #166534;
+    font-size: .86rem;
+    font-weight: 900;
+    line-height: 1;
+}
+.rd-alerta-caja[data-estado="down"] .rd-alerta-ico {
+    background: #FEE2E2;
+    color: #991B1B;
+    animation: rdAlertaPulso 1.4s ease-in-out infinite;
+}
+.rd-alerta-caja[data-estado="standby"] .rd-alerta-ico {
+    background: #FEF3C7;
+    color: #854D0E;
+}
+@keyframes rdAlertaPulso {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, .45); }
+    50% { box-shadow: 0 0 0 7px rgba(220, 38, 38, 0); }
+}
+
+.rd-alerta-txt { min-width: 0; flex: 1 1 auto; }
+.rd-alerta-tit {
+    display: block;
+    font-size: .80rem;
+    font-weight: 800;
+    letter-spacing: -.01em;
+    color: #0f172a;
+    line-height: 1.25;
+}
+.rd-alerta-eq {
+    margin: 2px 0 0;
+    font-size: .70rem;
+    font-weight: 700;
+    color: #526071;
+    font-variant-numeric: tabular-nums;
+    word-break: break-word;
+}
+.rd-alerta-det {
+    margin: 3px 0 0;
+    font-size: .68rem;
+    font-weight: 600;
+    color: #5b6777;
+    line-height: 1.35;
+    word-break: break-word;
+}
+.rd-alerta-det b { color: #BC3D17; font-weight: 800; }
+.rd-alerta-caja[data-estado="standby"] .rd-alerta-det b { color: #8A6D00; }
+
+.rd-alerta-cerrar {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #8A98A5;
+    font-family: inherit;
+    font-size: 1.05rem;
+    line-height: 1;
+    cursor: pointer;
+}
+.rd-alerta-cerrar:hover { background: #F4F7F9; color: #334155; }
+
+/* Barra de progreso del autocierre (6 s). */
+.rd-alerta-progreso {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 3px;
+    width: 100%;
+    background: #30903A;
+    transform-origin: left center;
+    animation: rdAlertaProg 6s linear forwards;
+}
+.rd-alerta-caja[data-estado="down"] .rd-alerta-progreso { background: #dc2626; }
+.rd-alerta-caja[data-estado="standby"] .rd-alerta-progreso { background: #f59e0b; }
+@keyframes rdAlertaProg {
+    from { transform: scaleX(1); }
+    to { transform: scaleX(0); }
+}
+
+/* En móvil se centra arriba para no tapar la matriz ni salirse del ancho. */
+@media (max-width: 640px) {
+    .rd-alerta {
+        left: 12px;
+        right: 12px;
+        top: calc(58px + env(safe-area-inset-top));
+        width: auto;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rd-alerta-caja { animation: none; }
+    .rd-alerta-caja[data-estado="down"] .rd-alerta-ico { animation: none; }
+    .rd-alerta-progreso { animation: none; }
+}
+
+/* ---------- Popover de detalle de celda ---------- */
+
+.rd-matriz-pop {
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    background: rgba(15, 23, 42, .38);
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
+}
+.rd-matriz-pop[hidden] { display: none; }
+
+.rd-matriz-pop-caja {
+    width: 100%;
+    max-width: 340px;
+    max-height: calc(100dvh - 36px);
+    overflow-y: auto;
+    padding: 14px 16px 16px;
+    border-radius: 14px;
+    background: #ffffff;
+    box-shadow: 0 18px 44px rgba(15, 23, 42, .28);
+}
+
+.rd-matriz-pop-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #EEF3F6;
+}
+.rd-matriz-pop-ico {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    border-radius: 10px;
+    font-size: .82rem;
+    font-weight: 800;
+    letter-spacing: .02em;
+    font-variant-numeric: tabular-nums;
+}
+.rd-matriz-pop-id { min-width: 0; flex: 1 1 auto; }
+.rd-matriz-pop-id h3 {
+    margin: 0;
+    font-size: .90rem;
+    font-weight: 800;
+    color: #0f172a;
+    line-height: 1.25;
+}
+.rd-matriz-pop-meta {
+    margin: 2px 0 0;
+    font-size: .72rem;
+    font-weight: 600;
+    color: #6b7c8a;
+}
+.rd-matriz-pop-cerrar {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid #CBD5E1;
+    border-radius: 8px;
+    background: #fff;
+    color: #475569;
+    cursor: pointer;
+}
+.rd-matriz-pop-cerrar:hover { background: #F4F7F9; }
+
+.rd-matriz-pop-datos {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin: 12px 0;
+}
+.rd-matriz-pop-datos > div {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+}
+.rd-matriz-pop-datos dt {
+    flex: 0 0 76px;
+    font-size: .70rem;
+    font-weight: 700;
+    letter-spacing: .03em;
+    text-transform: uppercase;
+    color: #8A98A5;
+}
+.rd-matriz-pop-datos dd {
+    margin: 0;
+    min-width: 0;
+    font-size: .80rem;
+    font-weight: 600;
+    color: #26333F;
+}
+.rd-matriz-pop-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: .70rem;
+    font-weight: 800;
+}
+
+/* Observaciones del último reporte: texto largo, sin forzar el ancho de la
+   columna de etiquetas. Se alinea arriba porque puede ocupar 2-3 líneas. */
+.rd-matriz-pop-datos > div.rd-matriz-pop-obs { align-items: flex-start; }
+.rd-matriz-pop-datos > div.rd-matriz-pop-obs dd {
+    font-weight: 500;
+    color: #526071;
+    overflow-wrap: anywhere;
+}
+
+/* ---------- Ajustes por alto de pantalla ----------
+   El objetivo es CERO scroll vertical en 768 px de alto. Se comprime el aire
+   y el alto de celda de forma progresiva; en pantallas altas se recupera el
+   confort sin llegar a desbordar. */
+@media (max-height: 800px) {
+    .rd-modo-matriz .rd-main {
+        height: calc(100dvh - 50px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+        padding: 6px 9px 8px;
+        gap: 6px;
+    }
+    .rd-matriz { gap: 6px; }
+    .rd-matriz-head { padding: 5px 9px; }
+    .rd-matriz-titulo { font-size: .82rem; }
+    .rd-matriz-sub { display: none; }
+    /* La fila única conserva el subtítulo: es lo que sustituye al título, que
+       vive en la barra superior de la app. */
+    .rd-matriz-head-unico .rd-matriz-sub { display: block; }
+    .rd-matriz-chip { min-height: 26px; font-size: .66rem; padding: 0 9px; }
+    .rd-matriz-grid { gap: 6px; }
+    .rd-matriz-tajo { padding: 6px 7px 7px; gap: 4px; }
+    .rd-matriz-tajo-nom { font-size: .64rem; }
+    .rd-matriz-celda { min-height: 22px; font-size: 12.5px; }
+    .rd-matriz-lnom { font-size: 10px; }
+    .rd-matriz-col { gap: 3px; }
+    .rd-matriz-heads { padding-bottom: 4px; margin-bottom: 4px; }
+    .rd-matriz-lhead { padding: 1px 2px; }
+    /* El historial compite por el mismo alto: se comprime sin perder las
+       4 filas de cada evento. */
+    .rd-bit-head { padding: 5px 8px 4px; }
+    .rd-bit-filtros { padding: 4px 6px; }
+    .rd-bit-feed { padding: 6px; gap: 5px; }
+    .rd-bit-ev { padding: 5px 7px 6px; }
+    .rd-bit-ev .rd-bit-causa { margin-top: 3px; font-size: .68rem; }
+}
+
+@media (max-height: 700px) {
+    .rd-matriz-celda { min-height: 19px; font-size: 11.5px; }
+    .rd-matriz-lnom { font-size: 9.5px; }
+    .rd-matriz-tajo { padding: 5px 6px 6px; }
+    .rd-matriz-col { gap: 2px; }
+    .rd-bit-ev .rd-bit-fila4 { display: none; }
+    .rd-bit-ev { padding: 4px 6px 5px; }
+    .rd-bit-titulo { font-size: .66rem; }
+}
+
+/* Tablet vertical y móvil: matriz arriba y historial debajo, en una columna.
+   Aquí sí se permite desplazamiento VERTICAL (la prioridad «sin scroll» es
+   escritorio y tablet horizontal); el desborde horizontal sigue prohibido. */
+@media (max-width: 1023px) {
+    .rd-modo-matriz .rd-main { overflow-y: auto; overflow-x: hidden; }
+    .rd-matriz-panel { overflow: visible; }
+    /* Al apilar, el main ya no se recorta al viewport: se desplaza entero para
+       que el historial (debajo de la matriz) sea alcanzable con scroll normal
+       en lugar de quedar cortado por el borde inferior. */
+    .rd-modo-matriz { height: auto; min-height: 100dvh; overflow: visible; }
+    .rd-modo-matriz .rd-main {
+        height: auto;
+        max-height: none;
+        overflow: visible;
+    }
+    .rd-matriz { overflow: visible; flex: 0 0 auto; }
+    .rd-matriz-layout {
+        grid-template-rows: auto auto;
+        overflow: visible;
+        flex: 0 0 auto;
+    }
+    /* Apilado: se despliegan TODAS las tarjetas completas. Nada de scroll
+       interno ni de recortar la lista a una altura fija. */
+    .rd-bit {
+        height: auto;
+        max-height: none;
+        margin-top: 2px;
+        overflow: visible;
+    }
+    .rd-bit-feed {
+        min-height: 0;
+        overflow: visible;
+        overflow-y: visible;
+    }
+}
+
+/* En móvil la matriz sí puede desplazarse en vertical: la prioridad del
+   «sin scroll» es tablet y escritorio. Nunca desborde horizontal. */
+@media (max-width: 640px) {
+    .rd-modo-matriz .rd-main { overflow: auto; }
+    .rd-matriz,
+    .rd-matriz-grid { overflow: visible; }
+    .rd-matriz-grid {
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        grid-auto-rows: auto;
+        gap: 8px;
+    }
+    .rd-matriz-tajo[data-ancho="2"] { grid-column: 1 / -1; }
+    .rd-matriz-head { flex-direction: column; align-items: stretch; }
+    .rd-matriz-filtros { justify-content: space-between; }
+    .rd-bit { height: auto; max-height: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rd-matriz-celda,
+    .rd-matriz-tajo { transition: none; }
+    .rd-matriz-celda:hover { transform: none; }
+    .rd-matriz-celda:active { transform: none; }
+}
+
+/* ---------- Cortina de cambio de modo ----------
+   Se muestra al pasar de «Estado en vivo» a «Horas operativas» (y al revés).
+   Es una capa translúcida con un indicador girando: da la señal de «estoy
+   cargando» sin tapar la app con un modal ni bloquear la interacción más de
+   lo necesario. Se retira sola en cuanto el repintado termina. */
+.rd-cortina {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(248, 251, 252, .72);
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .18s ease;
+}
+.rd-cortina.is-visible {
+    opacity: 1;
+    pointer-events: auto;
+}
+.rd-cortina[hidden] { display: none; }
+.rd-cortina-caja {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 18px 24px;
+    border-radius: 14px;
+    background: #ffffff;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, .16);
+    transform: translateY(6px) scale(.98);
+    transition: transform .2s cubic-bezier(.4, 0, .2, 1);
+}
+.rd-cortina.is-visible .rd-cortina-caja { transform: translateY(0) scale(1); }
+.rd-cortina-aro {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: 2.5px solid #D8ECEB;
+    border-top-color: #00AFAA;
+    animation: rd-cortina-giro .7s linear infinite;
+}
+.rd-cortina-txt {
+    font-size: .78rem;
+    font-weight: 700;
+    color: #101C26;
+    letter-spacing: .01em;
+}
+@keyframes rd-cortina-giro { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+    .rd-cortina-aro { animation-duration: 1.6s; }
+    .rd-cortina,
+    .rd-cortina-caja { transition: none; }
+}
+
+/* ---------- Tablet / móvil ---------- */
+
+@media (max-width: 560px) {
+    .rd-drawer { width: min(320px, 92vw); }
+    .rd-nav-item { min-height: 48px; padding: 6px 9px; }
+    .rd-nav-tit { font-size: .80rem; }
+    .rd-nav-sub { font-size: .66rem; }
+    .rd-perfil-nombre { font-size: .80rem; }
+}
+
+/* Aviso de solo lectura bajo la cabecera. Compacto y no intrusivo: es
+   contexto permanente, no un error que haya que cerrar. */
+.rd-permiso-aviso {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 8px 14px;
+    border-bottom: 1px solid #E8D9A8;
+    background: #FEFAF0;
+    color: #7A5F00;
+    font-size: .76rem;
+    font-weight: 600;
+    line-height: 1.35;
+}
+.rd-permiso-aviso[hidden] { display: none; }
+.rd-permiso-aviso i { font-weight: 900; flex: 0 0 auto; }
+/* Variante «boton de panico»: la pausa global se ve un punto mas seria. */
+.rd-permiso-aviso.is-global {
+    border-bottom-color: #F3C9BC;
+    background: #FDF3F0;
+    color: #9A3B1B;
+}
+
+/* Chip «Solo lectura» en la barra de contexto. */
+.rd-modo-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    align-self: center;
+    margin-left: auto;
+    padding: 3px 9px;
+    border: 1px solid #E8D9A8;
+    border-radius: 999px;
+    background: #FEFAF0;
+    color: #8A6D00;
+    font-size: .66rem;
+    font-weight: 700;
+    letter-spacing: .02em;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+.rd-modo-chip[hidden] { display: none; }
+.rd-modo-chip i { font-weight: 900; font-size: .62rem; }
+
+/* Aviso dentro del modal cuando se abre en solo lectura. */
+.rd-aviso-lectura {
+    /* El formulario es un grid de 3 columnas: sin esto el aviso se encoge a un
+       tercio del ancho y se apila en varias lineas, dejando hueco muerto al
+       costado derecho. */
+    grid-column: 1 / -1;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 10px;
+    padding: 8px 12px;
+    border: 1px solid #E8D9A8;
+    border-left: 3px solid #E8B900;
+    border-radius: 8px;
+    background: #FEFAF0;
+    color: #7A5F00;
+    font-size: .78rem;
+    font-weight: 600;
+    line-height: 1.4;
+}
+.rd-aviso-lectura i { font-weight: 900; flex: 0 0 auto; margin-top: 1px; }
+
+/* En solo lectura los campos se ven apagados pero legibles. */
+.rd-modal-caja.is-solo-lectura .rd-form input,
+.rd-modal-caja.is-solo-lectura .rd-form select,
+.rd-modal-caja.is-solo-lectura .rd-form textarea {
+    background: #f7fafb;
+    color: #4a5a67;
+    cursor: default;
+}
+.rd-modal-caja.is-solo-lectura .rd-estado-op { cursor: default; }
+.rd-modal-caja.is-solo-lectura .rd-obligatorio { display: none; }
+
+/* Item de cola en cuarentena: rojo suave, inconfundible. */
+.rd-cola-item.is-cuarentena {
+    border-color: #F3C9BC;
+    background: #FDF3F0;
+}
+.rd-cola-item.is-cuarentena .rd-cola-sync {
+    color: #9A3B1B;
+    font-weight: 800;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rd-app-menu-punto { animation: none; }
+    .rd-drawer { transition: none; }
+    .rd-drawer-velo { transition: none; }
+}
+
+/* ---------- Toast propio (funciona offline) ---------- */
+
+.rd-toast {
+    position: fixed;
+    left: 50%;
+    bottom: calc(18px + env(safe-area-inset-bottom));
+    /* Por encima del modal de administración (z-index 90). Con ambos en 90 el
+       modal gana por orden en el DOM y tapaba los mensajes: los errores de
+       guardado salían «por debajo del modal» y no se leían. */
+    z-index: 1200;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    max-width: min(440px, calc(100vw - 28px));
+    padding: 11px 16px;
+    border: 1px solid #D6DEE4;
+    border-radius: 12px;
+    background: #101C26;
+    color: #ffffff;
+    font-size: .8rem;
+    line-height: 1.4;
+    box-shadow: 0 6px 22px rgba(15, 23, 42, .28);
+    transform: translate(-50%, 0);
+    animation: rd-toast-in .22s ease-out;
+}
+.rd-toast[hidden] { display: none; }
+.rd-toast.is-error { background: #8E3418; border-color: #BC3D17; }
+.rd-toast.is-aviso { background: #92400e; border-color: #b45309; }
+.rd-toast i { font-weight: 900; flex: 0 0 auto; }
+
+/* Confirmacion de guardado: abajo a la derecha (no tapa el modal centrado),
+   con boton de cerrar y barra de progreso que indica cuanto le queda. */
+.rd-toast {
+    left: auto;
+    right: calc(18px + env(safe-area-inset-right));
+    bottom: calc(18px + env(safe-area-inset-bottom));
+    transform: none;
+    padding-right: 34px;
+    padding-bottom: 14px;
+    overflow: hidden;
+}
+.rd-toast.is-confirmacion {
+    border-color: #7FC9C6;
+    background: #0B3B4A;
+}
+.rd-toast-cerrar {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 22px;
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font-size: .72rem;
+    cursor: pointer;
+    opacity: .75;
+}
+.rd-toast-cerrar:hover { opacity: 1; background: rgba(255, 255, 255, .14); }
+.rd-toast-progreso {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 3px;
+    width: 100%;
+    background: #00AFAA;
+    transform-origin: left center;
+    animation: rd-toast-progreso linear forwards;
+}
+.rd-toast[hidden] .rd-toast-progreso { animation: none; }
+@keyframes rd-toast-progreso {
+    from { transform: scaleX(1); }
+    to { transform: scaleX(0); }
+}
+@keyframes rd-toast-in-der {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+.rd-toast { animation: rd-toast-in-der .22s ease-out; }
+
+/* Velo de progreso del guardado. Cubre SOLO la zona del modal y bloquea el
+   doble toque mientras SharePoint confirma. */
+.rd-guardando {
+    position: fixed;
+    inset: 0;
+    z-index: 1250;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(16, 28, 38, .34);
+    -webkit-backdrop-filter: blur(1.5px);
+    backdrop-filter: blur(1.5px);
+}
+.rd-guardando[hidden] { display: none; }
+.rd-guardando-caja {
+    display: inline-flex;
+    align-items: center;
+    gap: 11px;
+    padding: 13px 20px;
+    border-radius: 12px;
+    background: #ffffff;
+    color: #101C26;
+    font-size: .84rem;
+    font-weight: 600;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, .26);
+}
+.rd-guardando-spin {
+    width: 18px;
+    height: 18px;
+    border: 2.5px solid #CFE8E7;
+    border-top-color: #00AFAA;
+    border-radius: 50%;
+    animation: rd-girar .7s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+    .rd-guardando-spin { animation-duration: 2s; }
+    .rd-toast-progreso { animation: none; }
+}
+@keyframes rd-toast-in {
+    from { opacity: 0; transform: translate(-50%, 10px); }
+    to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+/* ---------- Modal inferior de instalación PWA ---------- */
+
+.rd-instalar-modal {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 80;
+    padding: 0 calc(12px + env(safe-area-inset-right))
+             calc(12px + env(safe-area-inset-bottom))
+             calc(12px + env(safe-area-inset-left));
+    pointer-events: none;
+    animation: rd-instalar-in .26s ease-out;
+}
+.rd-instalar-modal[hidden] { display: none; }
+@keyframes rd-instalar-in {
+    from { opacity: 0; transform: translateY(14px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+.rd-instalar-caja {
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px 14px;
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 13px 16px;
+    border: 1px solid #D6DEE4;
+    border-radius: 16px;
+    background: #ffffff;
+    box-shadow: 0 8px 30px rgba(15, 23, 42, .20);
+}
+.rd-instalar-icono img {
+    display: block;
+    width: 44px;
+    height: 44px;
+    border-radius: 11px;
+}
+.rd-instalar-txt {
+    flex: 1 1 200px;
+    min-width: 0;
+}
+.rd-instalar-txt strong {
+    display: block;
+    font-size: .9rem;
+    color: #101C26;
+}
+.rd-instalar-txt p {
+    margin: 2px 0 0;
+    font-size: .74rem;
+    line-height: 1.4;
+    color: #64748b;
+}
+.rd-instalar-acc {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+}
+.rd-instalar-no,
+.rd-instalar-si {
+    min-height: 36px;
+    padding: 0 15px;
+    border-radius: 10px;
+    font-family: inherit;
+    font-size: .78rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+.rd-instalar-no {
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #475569;
+}
+.rd-instalar-no:hover { background: #f8fafc; border-color: #94a3b8; }
+.rd-instalar-si {
+    border: 1px solid #00AFAA;
+    background: #00AFAA;
+    color: #ffffff;
+}
+.rd-instalar-si:hover { background: #009893; border-color: #009893; }
+
+.rd-main {
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 14px 20px 40px;
+}
+
+/* En campo el ancho util manda: nada de margenes laterales generosos. */
+@media (max-width: 900px) {
+    .rd-main { padding: 10px 12px 32px; }
+}
+@media (max-width: 560px) {
+    .rd-main { padding: 8px 10px 28px; }
+}
+
+/* ---------- Barra compacta de contexto ----------
+   Ya no lleva el titulo de la pagina (vive en la cabecera propia de la app)
+   ni los controles de zoom (ahora flotan dentro del canvas). Solo tajo,
+   fecha y avance: el minimo alto vertical posible. */
+
+.rd-barra {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 10px 18px;
+    padding: 12px 16px;
+    border: 1px solid #E2E8EC;
+    border-radius: 12px;
+    background: #FFFFFF;
+    box-shadow: 0 1px 3px rgba(16, 28, 38, .06);
+}
+
+/* Una sola línea: los tres campos a la izquierda, el avance a la derecha.
+   `nowrap` con `min-width: 0` en los campos evita que el navegador los
+   empuje a una segunda fila antes de tiempo; el avance nunca se comprime. */
+.rd-barra-campos {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: flex-end;
+    gap: 10px 12px;
+    min-width: 0;
+}
+
+.rd-campo {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+.rd-campo-etq {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #64748b;
+}
+/* CAJA DE CONTROL ÚNICA de toda la vista.
+   Los filtros del Reporte Base Monitoreo y los campos de captura (`TAJO`,
+   `FECHA OPERATIVA`, `TURNO`) comparten EXACTAMENTE esta anatomía: 38 px de
+   alto, radio 10, borde #cbd5e1, 13.5 px semibold y foco Teal. Un solo
+   lugar define el alto, así que no pueden volver a divergir. */
+.rd-select,
+.rd-input {
+    height: 38px;
+    padding: 0 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    background: #ffffff;
+    color: #0f172a;
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    box-sizing: border-box;
+}
+.rd-input[type="date"] {
+    /* El navegador dibuja UN solo icono de calendario, a la derecha. */
+    padding-right: 8px;
+}
+
+/* Anchos acotados: el tajo necesita algo más porque "Laguna Retención" es
+   largo; la fecha operativa va justa para no arrastrar al turno ni al
+   contador de bombas. */
+.rd-campo { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+/* Los campos de captura van en una fila `nowrap` con anchos acotados; los
+   del panel usan su propia regla (`.rd-matriz-head .rd-campo-panel`). Esta
+   declaración solo fija el ancho base de los tres campos de la barra. */
+.rd-campo > .rd-select { min-width: 0; width: 156px; }
+.rd-campo > .rd-input  { min-width: 0; width: 146px; }
+
+.rd-select:focus-visible,
+.rd-input:focus-visible {
+    outline: 2px solid rgba(0, 175, 170, .45);
+    outline-offset: 1px;
+    border-color: #00AFAA;
+}
+
+/* ---------- Selector compacto de turno ----------
+   Tres campos en UNA sola línea (tajo · fecha · turno) con el avance a la
+   derecha. Los anchos van acotados para que en tablet 1024×768 —que es el
+   caso real— no haya salto de línea ni desborde horizontal. */
+.rd-campo-turno .rd-select {
+    min-width: 104px;
+    width: 104px;
+}
+
+.rd-turno-caja {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.rd-turno-ref {
+    font-size: .62rem;
+    font-weight: 700;
+    letter-spacing: .03em;
+    color: #6b7c8a;
+    white-space: nowrap;
+    padding: 0 6px;
+    height: 20px;
+    display: inline-flex;
+    align-items: center;
+    border-radius: 6px;
+    background: #EEF3F6;
+}
+
+/* Avance de captura */
+.rd-avance {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 156px;
+    margin-left: auto;
+    align-items: flex-end;
+}
+.rd-avance-num {
+    font-size: 1.06rem;
+    font-weight: 700;
+    color: #00649E;
+    line-height: 1;
+}
+.rd-avance-etq {
+    font-size: .6rem;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: #6b7c8a;
+    white-space: nowrap;
+}
+.rd-avance-barra {
+    width: 100%;
+    height: 5px;
+    margin-top: 2px;
+    border-radius: 999px;
+    background: #E7EDF1;
+    overflow: hidden;
+}
+.rd-avance-fill {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: #00AFAA;
+    transition: width .25s ease;
+}
+.rd-avance-fill.is-completo { background: #30903A; }
+
+/* Breakpoints de la barra: primero se acortan los campos, y solo cuando ya
+   no caben de ninguna forma se permite bajar el avance a su propia fila.
+   `nowrap` se mantiene en todos los tamaños de tablet reales. */
+@media (max-width: 900px) {
+    .rd-campo > .rd-select { width: 132px; }
+    .rd-campo > .rd-input  { width: 132px; }
+    .rd-campo-turno .rd-select { width: 96px; }
+    .rd-avance { min-width: 132px; }
+    .rd-barra { gap: 10px 12px; padding: 10px 12px; }
+}
+@media (max-width: 640px) {
+    .rd-barra-campos { flex-wrap: wrap; }
+    .rd-avance { margin-left: 0; align-items: flex-start; width: 100%; }
+    /* Con una sola columna, Observaciones vuelve a ocupar el ancho completo
+       y la caja de totales queda debajo. */
+    .rd-form .rd-obs-campo { grid-column: 1 / -1; }
+}
+
+/* ---------- Estados ---------- */
+
+.rd-estado {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 16px;
+    padding: 14px 18px;
+    border: 1px solid #E2E8EC;
+    border-radius: 10px;
+    background: #fff;
+    font-size: .84rem;
+    color: #5d6f7d;
+}
+.rd-estado-error {
+    border-color: #F0CFC3;
+    background: #FCEDE9;
+    color: #8E3418;
+}
+.rd-estado-vacio {
+    border-style: dashed;
+    color: #6b7c8a;
+}
+
+/* ---------- Diagrama ---------- */
+
+.rd-diagrama {
+    margin-top: 16px;
+    padding: 14px 16px 8px;
+    border: 1px solid #E2E8EC;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(16, 28, 38, .06);
+}
+
+/* ---------- Barra superior del diagrama: leyenda + zoom ----------
+   Dos bloques claros: a la izquierda la leyenda (con dos grupos separados por
+   una línea vertical) y a la derecha los controles de zoom. */
+
+.rd-leyenda-barra {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 20px;
+    padding: 10px 14px;
+    margin-bottom: 10px;
+    border: 1px solid #E2E8EC;
+    border-radius: 10px;
+    background: #fff;
+}
+.rd-leyenda-bloque {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 16px;
+    min-width: 0;
+}
+.rd-leyenda-grupo {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+}
+.rd-leyenda-tit {
+    font-size: 12px;
+    font-weight: 700;
+    color: #334155;
+    white-space: nowrap;
+}
+.rd-leyenda-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: #475569;
+    white-space: nowrap;
+}
+.rd-leyenda-sep {
+    width: 1px;
+    height: 20px;
+    background: #cbd5e1;
+    flex: 0 0 auto;
+}
+.rd-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    display: inline-block;
+    flex: 0 0 auto;
+}
+.rd-dot-operativo { background: #10b981; }
+.rd-dot-standby   { background: #f59e0b; }
+.rd-dot-down      { background: #ef4444; }
+.rd-dot-proceso   { background: #64748b; }
+.rd-dot-sin       { background: #B0B8BF; }
+
+/* Badges de captura: pastillas, no "marcas" cuadradas. Se distinguen del
+   estado operativo porque son señales de distinta naturaleza. */
+.rd-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.rd-pill i { font-style: normal; line-height: 1; }
+.rd-pill-reportada {
+    background: #ecfdf5;
+    border: 1px solid #86efac;
+    color: #047857;
+}
+.rd-pill-cola {
+    background: #fffbeb;
+    border: 1px solid #fcd34d;
+    color: #b45309;
+}
+.rd-pill-pendiente {
+    background: #f8fafc;
+    border: 1px dashed #94a3b8;
+    color: #475569;
+}
+
+/* ---------- Controles de zoom FLOTANTES dentro del canvas ----------
+   Viven dentro de `.rd-lienzo`, en la esquina inferior derecha, para no
+   robar ni un pixel de altura util en tableta. Fondo translucido con blur
+   para que se lean sobre la cuadricula sin tapar los nodos. */
+
+.rd-zoom-float {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, .92);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+    box-shadow: 0 2px 8px rgba(15, 23, 42, .12);
+    transition: opacity .18s ease;
+}
+/* Al arrastrar el diagrama se desvanece para no estorbar la lectura. */
+.rd-lienzo.is-arrastrando .rd-zoom-float { opacity: .35; }
+
+.rd-zoom-float button {
+    appearance: none;
+    -webkit-appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    background: transparent;
+    color: #334155;
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+.rd-zoom-float button:hover {
+    background: #f1f5f9;
+    border-color: #cbd5e1;
+    color: #0f172a;
+}
+.rd-zoom-float button:active { background: #e2e8f0; }
+.rd-zoom-float button:focus-visible {
+    outline: 2px solid #00AFAA;
+    outline-offset: 1px;
+}
+/* FA5 solo tiene los pesos 400 y 900: sin esto el glifo sale en blanco. */
+.rd-zoom-float button i { font-weight: 900; font-size: 12px; }
+
+.rd-zoom-float .rd-zoom-centrar svg {
+    width: 17px;
+    height: 17px;
+    display: block;
+}
+
+.rd-zoom-float .rd-zoom-nivel {
+    min-width: 40px;
+    padding: 0 3px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #475569;
+    text-align: center;
+    user-select: none;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Marca de avance de captura (se conserva para usos puntuales) */
+.rd-check-marca {
+    position: relative;
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    background: #30903A;
+    display: inline-block;
+}
+.rd-check-marca::after {
+    content: "";
+    position: absolute;
+    left: 4px;
+    top: 1px;
+    width: 3px;
+    height: 6px;
+    border: solid #fff;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+}
+.rd-check-pendiente {
+    background: #fff;
+    border: 1.5px dashed #B7C6CF;
+}
+.rd-check-pendiente::after { content: none; }
+
+/* Lienzo del diagrama.
+   IMPORTANTE: `touch-action: pan-y` (no `none`) para no romper el
+   pull-to-refresh nativo del navegador/PWA. El arrastre horizontal con zoom
+   se gestiona con pointer events y `preventDefault` solo cuando el zoom es
+   mayor que 1. */
+.rd-lienzo {
+    position: relative;
+    border: 1px solid #E3EAEF;
+    border-radius: 10px;
+    background-color: #F8FAFB;
+    background-image:
+        linear-gradient(to right, rgba(148, 163, 184, .13) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, .13) 1px, transparent 1px);
+    background-size: 26px 26px;
+    overflow: hidden;
+    cursor: grab;
+    touch-action: pan-y;
+    overscroll-behavior-x: contain;
+}
+.rd-lienzo.is-arrastrando { cursor: grabbing; touch-action: none; }
+.rd-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    transform-origin: 0 0;
+    transition: transform .12s ease-out;
+}
+.rd-lienzo.is-arrastrando .rd-svg { transition: none; }
+
+/* ---------- Elementos del SVG ----------
+   Grafo de flujo dirigido: sin carriles ni contenedores, solo guías de nivel,
+   tuberías curvas con color por línea, nodos de bomba y bloques de
+   sumidero/destino. */
+
+.rd-svg .rd-nivel-pastilla { fill: #FFFFFF; stroke: #DDE6EC; stroke-width: 1; }
+.rd-svg .rd-nivel-etq {
+    font: 700 10.5px "Segoe UI", Arial, sans-serif;
+    fill: #334155;
+    letter-spacing: .03em;
+}
+.rd-svg .rd-nivel-linea {
+    stroke: #DCE5EB;
+    stroke-width: 1;
+    stroke-dasharray: 4 7;
+}
+
+/* Tubería: halo tenue y línea principal con el color de la línea. El color lo
+   pone el JS en `stroke`; aquí solo el trazo y el flujo animado. */
+.rd-svg .rd-tramo-halo {
+    fill: none;
+    stroke-linecap: round;
+}
+.rd-svg .rd-tuberia {
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+/* Capa de flujo sobre la tubería. El color lo pone el JS en `stroke`
+   (semántico: verde/ámbar/rojo). El MOVIMIENTO depende del estado derivado de
+   la línea:
+     · `is-flujo`    -> Operativo (100 % de las bombas operativas): agua
+                        circulando de Sumidero hacia Destino Final.
+     · `is-standby`  -> disponible en espera: punteado suave INMÓVIL.
+     · `is-down`     -> fuera de servicio: discontinuo de alerta INMÓVIL.
+     · `is-proceso` / `is-sin` -> gris neutro sin animación.
+   Solo se anima el `stroke-dashoffset` (compositable en GPU), apto para
+   tablets de campo. `prefers-reduced-motion` lo deja estático. */
+.rd-svg .rd-flujo {
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.rd-svg .rd-flujo.is-flujo {
+    stroke-dasharray: 8 6;
+    animation: rd-flow 1.4s linear infinite;
+}
+.rd-svg .rd-flujo.is-standby {
+    stroke-dasharray: 5 9;
+    stroke-opacity: 0.85;
+}
+.rd-svg .rd-flujo.is-down {
+    stroke-dasharray: 3 7;
+    stroke-opacity: 0.95;
+}
+.rd-svg .rd-flujo.is-proceso,
+.rd-svg .rd-flujo.is-sin {
+    stroke-dasharray: 2 8;
+    stroke-opacity: 0.6;
+}
+
+@keyframes rd-flow {
+    to { stroke-dashoffset: -28; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .rd-svg .rd-flujo.is-flujo { animation: none; }
+}
+
+/* Pastilla con el identificador de línea sobre el punto medio del tramo.
+   El color lo pone el JS en `fill`/`stroke` según el estado derivado de la
+   línea, así que aquí NO se fija color: solo la tipografía y el trazo. */
+.rd-svg .rd-etq-tramo rect {
+    stroke-width: 1;
+}
+.rd-svg .rd-etq-tramo text {
+    font: 700 9px "Segoe UI", Arial, sans-serif;
+}
+
+/* Sumidero y destino */
+.rd-svg .rd-sup-caja { fill: #FFFFFF; stroke: #CBD6DE; stroke-width: 1.4; }
+.rd-svg .rd-sup-nombre {
+    font: 700 10.5px "Segoe UI", Arial, sans-serif;
+    fill: #0f172a;
+}
+.rd-svg .rd-sup-grupo {
+    font: 600 7.5px "Segoe UI", Arial, sans-serif;
+    fill: #64748b;
+    letter-spacing: .1px;
+}
+.rd-svg .rd-sup-sub {
+    font: 600 8.5px "Segoe UI", Arial, sans-serif;
+    fill: #7b8b98;
+}
+
+/* ---------- Tarjeta de bomba ---------- */
+
+.rd-svg .rd-bomba { cursor: pointer; }
+.rd-svg .rd-bomba .rd-tarjeta {
+    fill: #FFFFFF;
+    stroke: #CBD6DE;
+    stroke-width: 1.4;
+    transition: stroke .15s ease, filter .15s ease;
+}
+.rd-svg .rd-bomba:hover .rd-tarjeta,
+.rd-svg .rd-bomba:focus-visible .rd-tarjeta {
+    stroke: #00AFAA;
+    stroke-width: 2;
+    filter: drop-shadow(0 4px 10px rgba(15, 23, 42, .14));
+}
+.rd-svg .rd-bomba:focus-visible { outline: none; }
+.rd-svg .rd-tarjeta-barra { rx: 2; }
+.rd-svg .rd-tarjeta-codigo {
+    font: 700 13px "Segoe UI", Arial, sans-serif;
+    fill: #0f172a;
+}
+.rd-svg .rd-tarjeta-linea {
+    font: 600 9.5px "Segoe UI", Arial, sans-serif;
+    fill: #64748b;
+}
+.rd-svg .rd-tarjeta-linea.is-compartida {
+    font: 700 8.5px "Segoe UI", Arial, sans-serif;
+    fill: #4f46e5;
+}
+.rd-svg .rd-tarjeta-nivel {
+    font: 600 9px "Segoe UI", Arial, sans-serif;
+    fill: #64748b;
+}
+.rd-svg .rd-tarjeta-estado-txt {
+    font: 700 9.5px "Segoe UI", Arial, sans-serif;
+}
+.rd-svg .rd-tarjeta-fuente {
+    font: 600 8.5px "Segoe UI", Arial, sans-serif;
+    fill: #8b9aa6;
+}
+.rd-svg .rd-captura-txt {
+    font: 700 9px "Segoe UI", Arial, sans-serif;
+}
+/* ---------- Tablet: leyenda compacta ---------- */
+@media (max-width: 1024px) {
+    .rd-leyenda-barra { padding: 8px 12px; gap: 10px 16px; }
+    .rd-leyenda-bloque { gap: 10px 14px; }
+    .rd-leyenda-grupo { gap: 10px; }
+    .rd-zoom button { min-width: 34px; min-height: 34px; padding: 0 9px; }
+}
+
+/* ---------- Celular ---------- */
+@media (max-width: 560px) {
+    .rd-leyenda-barra { padding: 8px 10px; gap: 8px 12px; }
+    .rd-leyenda-bloque { gap: 8px 12px; }
+    .rd-leyenda-grupo { gap: 8px 10px; }
+    .rd-leyenda-sep { height: 16px; }
+    .rd-leyenda-item,
+    .rd-pill { font-size: 11px; }
+    .rd-lienzo { border-radius: 8px; }
+    .rd-zoom { margin-left: auto; width: 100%; justify-content: flex-end; }
+}
+/* ============================================================
+   VENTANA DE REGISTRO POR BOMBA
+   Dos bloques: visor 3D del conjunto (izquierda) y formulario
+   (derecha). En tableta horizontal van lado a lado dentro de
+   100dvh; en vertical se apilan. El formulario usa cuadricula de
+   3 columnas para no obligar a hacer scroll.
+   ============================================================ */
+
+.rd-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 1080;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+    background: rgba(16, 28, 38, .55);
+    backdrop-filter: blur(2px);
+}
+.rd-modal[hidden] { display: none; }
+
+.rd-modal-caja {
+    display: flex;
+    flex-direction: column;
+    position: relative;          /* ancla la capa de confirmación de salida */
+    width: 100%;
+    max-width: 1180px;
+    max-height: calc(100dvh - 28px);
+    border-radius: 14px;
+    background: #fff;
+    box-shadow: 0 22px 60px rgba(16, 28, 38, .38);
+    overflow: hidden;
+}
+
+/* ---------- Cabecera del modal ---------- */
+
+.rd-modal-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px 16px 10px;
+    border-bottom: 1px solid #EEF3F6;
+    background: #FBFCFD;
+    flex: 0 0 auto;
+}
+.rd-modal-head-txt { min-width: 0; }
+.rd-modal-titulo {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    color: #101C26;
+}
+.rd-modal-meta {
+    margin: 3px 0 0;
+    font-size: .72rem;
+    color: #6b7c8a;
+}
+.rd-modal-cerrar {
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
+    margin-left: auto;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: #6b7c8a;
+    font-size: .95rem;
+    cursor: pointer;
+}
+.rd-modal-cerrar:hover { background: #F2F7FA; color: #00649E; }
+
+/* ---------- Cuerpo: visor + formulario ---------- */
+
+.rd-modal-cuerpo {
+    flex: 1 1 auto;
+    display: flex;
+    min-height: 0;
+    overflow: hidden;
+}
+
+/* Columna del visor 3D */
+.rd-visor {
+    position: relative;
+    flex: 0 0 46%;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: radial-gradient(circle at 50% 42%, #16263a 0%, #0b1320 62%, #070c14 100%);
+}
+.rd-visor-canvas {
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 240px;
+    cursor: grab;
+}
+.rd-visor-canvas:active { cursor: grabbing; }
+.rd-visor-canvas canvas { display: block; width: 100% !important; height: 100% !important; }
+
+/* Pildoras de enfoque 3D */
+.rd-visor-nav {
+    flex: 0 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 8px 10px;
+    border-top: 1px solid rgba(148, 163, 184, .18);
+    background: rgba(2, 8, 16, .55);
+}
+.rd-visor-pill {
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 5px 10px;
+    background: rgba(15, 23, 42, .8);
+    color: #cbd5e1;
+    font-size: .68rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.rd-visor-pill:hover { background: #1e293b; color: #fff; }
+.rd-visor-pill.is-activo {
+    background: #00AFAA;
+    border-color: #33c4c0;
+    color: #fff;
+}
+
+/* Ficha del componente enfocado */
+.rd-visor-ficha {
+    flex: 0 0 auto;
+    padding: 7px 10px;
+    background: rgba(2, 8, 16, .72);
+    border-top: 1px solid rgba(148, 163, 184, .18);
+}
+.rd-visor-ficha b {
+    display: block;
+    font-size: .66rem;
+    font-weight: 700;
+    letter-spacing: .03em;
+    text-transform: uppercase;
+    color: #7dd3fc;
+}
+.rd-visor-ficha span {
+    display: block;
+    margin-top: 1px;
+    font-size: .66rem;
+    line-height: 1.35;
+    color: #94a3b8;
+}
+.rd-visor-estado {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: calc(100% - 16px);
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: rgba(2, 8, 16, .86);
+    border: 1px solid #334155;
+    color: #e2e8f0;
+    font-size: .66rem;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    backdrop-filter: blur(4px);
+}
+.rd-visor-estado i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #B0B8BF;
+}
+.rd-visor-estado.is-operativo i { background: #30903A; }
+.rd-visor-estado.is-standby   i { background: #E8B900; }
+.rd-visor-estado.is-down      i { background: #BC3D17; }
+
+/* Aviso de equipo compartido */
+.rd-aviso-compartida {
+    margin: 0;
+    padding: 7px 16px;
+    background: #EEF1FB;
+    border-bottom: 1px solid #D9DEF5;
+    color: #4A4E8C;
+    font-size: .7rem;
+    font-weight: 600;
+    flex: 0 0 auto;
+}
+
+/* Columna del formulario */
+.rd-form-col {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: #fff;
+}
+.rd-form {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 12px 16px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px 12px;
+    align-content: start;
+}
+.rd-form .rd-campo-ancho { grid-column: 1 / -1; }
+/* El rótulo se aplica a CUALQUIER elemento con la clase, no solo a <label>.
+   El desnivel de la caja de totales venía de que su rótulo era un <span>
+   con `display: inline` y sin el margen inferior: medía 21 px en vez de 15
+   y empujaba el control 7 px hacia abajo. */
+.rd-form .rd-etq,
+.rd-form label.rd-etq {
+    display: block;
+    margin: 0 0 4px;
+    font-size: .68rem;
+    font-weight: 700;
+    letter-spacing: .02em;
+    text-transform: uppercase;
+    color: #55636f;
+}
+.rd-form .rd-obligatorio { color: #BC3D17; }
+.rd-form input,
+.rd-form select,
+.rd-form textarea {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid #CBD6DE;
+    border-radius: 8px;
+    background: #fff;
+    color: #101C26;
+    font-size: .84rem;
+    font-family: inherit;
+    box-sizing: border-box;
+}
+/* Alturas fijas e idénticas: un <select> y un <textarea rows="1"> deben
+   medir exactamente lo mismo para que la fila de 3 columnas quede nivelada
+   por el borde inferior. `resize: none` evita que el técnico descuadre la
+   rejilla con el tirador nativo. */
+.rd-form select,
+.rd-form input:not([type="checkbox"]):not([type="radio"]),
+.rd-form textarea.rd-obs {
+    height: 38px;
+    line-height: 20px;
+    /* `display: block` es imprescindible: como inline-block, el textarea se
+       alinea por línea base y queda 6 px más arriba que la caja de totales
+       de su misma fila. Ese era el «bajón» visible. */
+    display: block;
+}
+.rd-form textarea {
+    min-height: 38px;
+    resize: vertical;
+}
+.rd-form textarea.rd-obs {
+    min-height: 38px;
+    max-height: 38px;
+    resize: none;
+    overflow-y: auto;
+    white-space: pre;
+    overflow-x: hidden;
+    /* `display: block` elimina el hueco de línea base que deja un
+       inline-block bajo un rótulo. Sin esto el textarea quedaba 6 px más
+       arriba que la caja de totales y la fila se veía desnivelada. */
+    display: block;
+}
+.rd-form input:focus-visible,
+.rd-form select:focus-visible,
+.rd-form textarea:focus-visible {
+    outline: 2px solid #00AFAA;
+    outline-offset: 1px;
+    border-color: #00AFAA;
+}
+.rd-form input.is-error,
+.rd-form select.is-error,
+.rd-form textarea.is-error {
+    border-color: #BC3D17;
+    background: #FDF4F1;
+}
+.rd-msg-error {
+    display: block;
+    margin-top: 3px;
+    font-size: .68rem;
+    font-weight: 600;
+    color: #BC3D17;
+}
+.rd-msg-error:empty { display: none; }
+
+/* Barra de distribucion de horas: se lee de un golpe */
+.rd-horas-barra {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 9px;
+    border: 1px solid #E3EAEF;
+    border-radius: 8px;
+    background: #F7FAFB;
+}
+.rd-horas-barra .rd-horas-track {
+    flex: 1 1 auto;
+    display: flex;
+    height: 7px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: #E3EAEF;
+}
+.rd-horas-barra .rd-horas-track span { display: block; height: 100%; transition: width .2s ease; }
+.rd-horas-barra .rd-h-op   { background: #30903A; }
+.rd-horas-barra .rd-h-sb   { background: #E8B900; }
+.rd-horas-barra .rd-h-dn   { background: #BC3D17; }
+.rd-horas-barra .rd-horas-txt {
+    flex: 0 0 auto;
+    font-size: .7rem;
+    font-weight: 700;
+    color: #3B4750;
+}
+
+.rd-total-horas {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    padding: 7px 10px;
+    border: 1px solid #E3EAEF;
+    border-radius: 8px;
+    background: #F7FAFB;
+    font-size: .72rem;
+    color: #55636f;
+}
+
+/* Caja de totales COMPACTA: comparte fila con Turno y Observaciones, así que
+   debe medir exactamente lo mismo que un input (38 px) para que la rejilla
+   quede nivelada. Por eso el relleno va en vertical centrado, no en baseline. */
+.rd-form .rd-total-horas {
+    grid-column: auto;
+    height: 38px;
+    align-items: center;
+    padding: 0 10px;
+    gap: 6px;
+    box-sizing: border-box;
+    white-space: nowrap;
+    overflow: hidden;
+}
+.rd-form .rd-total-horas > span:first-child {
+    font-size: .66rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    color: #6b7c8a;
+}
+.rd-form .rd-total-hint {
+    margin-left: auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Caja de Turno: lista deshabilitada, misma apariencia que los demás
+   select pero con fondo suave para indicar que no se edita aquí (el turno
+   se cambia en la barra superior). */
+.rd-form select.rd-turno-input {
+    background: #F7FAFB;
+    color: #101C26;
+    font-weight: 600;
+    cursor: default;
+    opacity: 1;
+}
+.rd-form select.rd-turno-input:focus-visible { outline: none; border-color: #CBD6DE; }
+
+/* Observaciones ocupa DOS columnas de la rejilla de 3; la caja de totales
+   cierra la fila. Con `min-width: 0` el textarea no empuja la rejilla. */
+.rd-form .rd-obs-campo { grid-column: span 2; min-width: 0; }
+
+/* La columna del total necesita un rótulo REAL, no uno oculto: el rótulo
+   fantasma mide lo mismo (15 px) que el de Observaciones y el de cualquier
+   otro campo, así la caja arranca exactamente a la misma altura. Con
+   `visibility: hidden` medía 21 px y empujaba la caja 6 px hacia abajo. */
+.rd-form .rd-total-campo {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    min-width: 0;
+}
+.rd-total-horas b { font-size: .98rem; color: #00649E; }
+.rd-total-horas.is-ok { border-color: #B6D9BA; background: #EAF5EB; }
+.rd-total-horas.is-ok b { color: #2C7A34; }
+.rd-total-horas.is-error { border-color: #E9BFB3; background: #FCEDE9; }
+.rd-total-horas.is-error b { color: #A2401F; }
+.rd-total-hint { margin-left: auto; font-size: .66rem; color: #6b7c8a; }
+.rd-total-horas.is-error .rd-total-hint { color: #A2401F; font-weight: 700; }
+
+/* Estados como botones de opción.
+   Tres estados visuales claros:
+     1. Sin selección (registro nuevo o desmarcado): los 3 en PASTEL suave.
+     2. Uno seleccionado: ese en color NATURAL INTENSO; los otros 2 en GRIS.
+     3. Toggle: volver a pulsar el activo lo desmarca y vuelve todo a pastel.
+   La clase `.is-activo` la pone el JS en el grupo; `input:checked` marca cuál. */
+.rd-estados-grupo {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+}
+.rd-estado-op {
+    position: relative;
+    display: block;
+    /* Ahora es un <button>: hay que neutralizar el estilo nativo del
+       navegador (borde, fondo, padding, tipografía) para que solo se vea
+       el <span> interior con el color del estado. */
+    appearance: none;
+    -webkit-appearance: none;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-family: inherit;
+    text-align: center;
+    cursor: pointer;
+}
+/* El radio real queda oculto pero accesible por teclado. */
+.rd-estado-op input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+}
+
+/* --- Estado 1: pastel (por defecto, sin selección) --- */
+.rd-estado-op span {
+    display: block;
+    padding: 8px 6px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    text-align: center;
+    font-size: .78rem;
+    font-weight: 700;
+    line-height: 1.2;
+    transition: background .16s ease, border-color .16s ease,
+                color .16s ease, box-shadow .16s ease, transform .12s ease;
+}
+
+.rd-estado-op.is-operativo span {
+    background: #F0FAF1;
+    border-color: #C3E6C6;
+    color: #2C7A34;
+}
+.rd-estado-op.is-standby span {
+    background: #FEFAE8;
+    border-color: #EFDFA0;
+    color: #8A6D00;
+}
+.rd-estado-op.is-down span {
+    background: #FDF0EC;
+    border-color: #EDC9BE;
+    color: #A2401F;
+}
+
+.rd-estado-op input:focus-visible + span {
+    outline: 2px solid #00AFAA;
+    outline-offset: 2px;
+}
+.rd-estado-op:focus-visible span {
+    outline: 2px solid #00AFAA;
+    outline-offset: 2px;
+    border-radius: 8px;
+}
+
+/* --- Estado 2a: el botón marcado toma su color natural INTENSO --- */
+.rd-estados-grupo.is-activo .rd-estado-op.is-operativo.is-marcado span {
+    background: #16a34a;
+    border-color: #15803d;
+    color: #ffffff;
+    box-shadow: 0 2px 7px rgba(22, 163, 74, .32);
+    transform: translateY(-1px);
+}
+.rd-estados-grupo.is-activo .rd-estado-op.is-standby.is-marcado span {
+    background: #d97706;
+    border-color: #b45309;
+    color: #ffffff;
+    box-shadow: 0 2px 7px rgba(217, 119, 6, .32);
+    transform: translateY(-1px);
+}
+.rd-estados-grupo.is-activo .rd-estado-op.is-down.is-marcado span {
+    background: #dc2626;
+    border-color: #b91c1c;
+    color: #ffffff;
+    box-shadow: 0 2px 7px rgba(220, 38, 38, .30);
+    transform: translateY(-1px);
+}
+
+/* --- Estado 2b: los NO marcados quedan grisáceos, sin tinte de color --- */
+.rd-estados-grupo.is-activo .rd-estado-op:not(.is-marcado) span {
+    background: #f1f5f9;
+    border-color: #cbd5e1;
+    color: #64748b;
+    box-shadow: none;
+    transform: none;
+}
+.rd-estados-grupo.is-activo .rd-estado-op:not(.is-marcado):hover span {
+    background: #e8eef4;
+    border-color: #94a3b8;
+    color: #475569;
+}
+
+/* Sin selección, el hover solo realza el pastel propio. */
+.rd-estados-grupo:not(.is-activo) .rd-estado-op:hover span {
+    box-shadow: 0 1px 4px rgba(15, 23, 42, .10);
+}
+.rd-estado-op:active span { transform: translateY(1px); }
+
+/* Validación: el grupo completo se resalta cuando falta elegir estado. */
+.rd-estados-grupo.is-error .rd-estado-op span {
+    border-color: #E9BFB3;
+    box-shadow: 0 0 0 2px rgba(188, 61, 23, .14);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rd-estado-op span { transition: none; }
+    .rd-estado-op:active span { transform: none; }
+    .rd-estados-grupo.is-activo .rd-estado-op.is-marcado span { transform: none; }
+}
+
+/* --- Barra de último estado reportado + aviso de transición --- */
+.rd-estado-ctx {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 7px 10px;
+    border: 1px solid #E2E8EC;
+    border-radius: 8px;
+    background: #F8FAFC;
+}
+.rd-estado-ctx-prev {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: .68rem;
+    font-weight: 600;
+    color: #55636f;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.rd-estado-ctx-prev b {
+    font-weight: 700;
+    color: #0f172a;
+}
+.rd-estado-ctx-prev i {
+    width: 8px;
+    height: 8px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: #B0B8BF;
+}
+.rd-estado-ctx-prev i.is-operativo { background: #30903A; }
+.rd-estado-ctx-prev i.is-standby   { background: #E8B900; }
+.rd-estado-ctx-prev i.is-down      { background: #BC3D17; }
+.rd-estado-ctx-prev i.is-sin       { background: #B0B8BF; }
+
+.rd-estado-ctx-msg {
+    font-size: .72rem;
+    font-weight: 600;
+    line-height: 1.35;
+    color: #64748b;
+}
+.rd-estado-ctx-msg.is-cambio {
+    color: #8E3418;
+    font-weight: 700;
+}
+.rd-estado-ctx-msg.is-igual {
+    color: #2C7A34;
+    font-weight: 700;
+}
+
+/* Origen y motivo del estado vigente en la franja «Último estado reportado».
+   Discretos a propósito: informan sin competir con el estado en negrita. */
+.rd-estado-ctx-origen,
+.rd-estado-ctx-motivo {
+    font-weight: 600;
+    color: #6B7C8A;
+}
+.rd-estado-ctx-motivo { font-style: italic; }
+.rd-estado-ctx-msg.is-nuevo {
+    color: #00649E;
+    font-weight: 700;
+}
+
+
+/* Aviso de registro existente */
+.rd-aviso-existente {
+    grid-column: 1 / -1;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border: 1px solid #F0DFA8;
+    border-radius: 8px;
+    background: #FDF8E8;
+    color: #7A6210;
+    font-size: .7rem;
+    font-weight: 600;
+}
+.rd-aviso-existente i { margin-top: 2px; }
+
+/* Pie con acciones */
+.rd-modal-pie {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 10px 16px;
+    border-top: 1px solid #EEF3F6;
+    background: #FBFCFD;
+}
+.rd-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    font-size: .8rem;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+}
+.rd-btn:disabled { opacity: .55; cursor: not-allowed; }
+.rd-btn-primario { background: #00AFAA; color: #fff; }
+.rd-btn-primario:hover:not(:disabled) { background: #009893; }
+.rd-btn-secundario { border-color: #CBD6DE; background: #fff; color: #3B4750; }
+.rd-btn-secundario:hover:not(:disabled) { border-color: #00AFAA; background: #F2F7FA; }
+.rd-btn-peligro { border-color: #BC3D17; background: #BC3D17; color: #fff; }
+.rd-btn-peligro:hover:not(:disabled) { background: #A2401F; border-color: #A2401F; }
+
+/* ---------- Confirmación de salida con cambios sin guardar ----------
+   Capa encima del modal de la bomba. Mismo lenguaje visual: tarjeta blanca,
+   radio grande y dos salidas donde la segura es la primaria. */
+
+.rd-confirma {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(15, 23, 42, .48);
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
+    animation: rd-confirma-in .16s ease-out;
+}
+@keyframes rd-confirma-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+.rd-confirma-caja {
+    width: min(420px, 100%);
+    padding: 18px 20px 16px;
+    border: 1px solid #E2E8EC;
+    border-radius: 14px;
+    background: #ffffff;
+    box-shadow: 0 12px 36px rgba(15, 23, 42, .28);
+}
+.rd-confirma-tit {
+    margin: 0 0 8px;
+    font-size: .98rem;
+    font-weight: 700;
+    color: #0f172a;
+}
+.rd-confirma-txt {
+    margin: 0 0 16px;
+    font-size: .82rem;
+    line-height: 1.5;
+    color: #55636f;
+}
+.rd-confirma-txt b { color: #0f172a; font-variant-numeric: tabular-nums; }
+.rd-confirma-pie {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+}
+.rd-confirma-pie .rd-btn { min-height: 36px; }
+.rd-confirma-pie [data-rd-seguir] {
+    border-color: #00AFAA;
+    background: #00AFAA;
+    color: #ffffff;
+}
+.rd-confirma-pie [data-rd-seguir]:hover { background: #009893; border-color: #009893; }
+
+@media (max-width: 560px) {
+    .rd-confirma-caja { padding: 15px 15px 13px; }
+    .rd-confirma-pie { flex-direction: column-reverse; }
+    .rd-confirma-pie .rd-btn { width: 100%; justify-content: center; }
+}
+
+/* ---------- Tableta horizontal y escritorio bajo ----------
+   Caben las dos columnas dentro del alto de pantalla. */
+@media (max-width: 1180px) and (orientation: landscape),
+       (min-width: 900px) and (max-height: 820px) {
+    .rd-modal { padding: 8px; }
+    .rd-modal-caja { max-height: calc(100dvh - 16px); }
+    .rd-modal-head { padding: 8px 12px 7px; }
+    .rd-modal-titulo { font-size: .92rem; }
+    .rd-modal-meta { font-size: .68rem; }
+    .rd-visor { flex: 0 0 44%; }
+    .rd-visor-canvas { min-height: 150px; }
+    .rd-visor-nav { padding: 5px 8px; gap: 4px; }
+    .rd-visor-pill { padding: 4px 8px; font-size: .64rem; }
+    .rd-visor-ficha { padding: 5px 8px; }
+    .rd-visor-ficha span { display: none; }
+    .rd-form { padding: 8px 12px; gap: 6px 10px; }
+    .rd-form label.rd-etq { margin-bottom: 2px; font-size: .64rem; }
+    .rd-form input,
+    .rd-form select,
+    .rd-form textarea { padding: 6px 8px; font-size: .8rem; }
+    /* La caja de totales comparte fila con Turno y Observaciones. En tablet
+       el textarea sube a 40 px, así que la caja y su `max-height` deben ir
+       al mismo valor o la fila queda 2 px desnivelada. */
+    .rd-form .rd-total-horas { padding: 0 8px; height: 40px; min-height: 40px; }
+    .rd-form textarea { min-height: 40px; }
+    .rd-form textarea.rd-obs { min-height: 40px; max-height: 40px; }
+    .rd-estado-op span { padding: 6px 4px; font-size: .74rem; }
+    .rd-total-horas { padding: 5px 9px; }
+    .rd-horas-barra { padding: 4px 8px; }
+    .rd-modal-pie { padding: 7px 12px; }
+    .rd-btn { padding: 7px 12px; font-size: .78rem; }
+}
+
+/* ---------- Tableta vertical ----------
+   Bloque 3D arriba con altura compacta y formulario debajo. */
+@media (max-width: 1024px) and (orientation: portrait),
+       (max-width: 860px) {
+    .rd-modal { padding: 0; }
+    .rd-modal-caja {
+        max-width: 100%;
+        max-height: 100dvh;
+        height: 100dvh;
+        border-radius: 0;
+    }
+    .rd-modal-cuerpo { flex-direction: column; }
+    .rd-visor {
+        flex: 0 0 auto;
+        height: 34dvh;
+        min-height: 170px;
+    }
+    .rd-visor-canvas { min-height: 0; }
+    .rd-visor-ficha { display: none; }
+    .rd-form-col { flex: 1 1 auto; min-height: 0; }
+    .rd-form {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        padding: 8px 10px;
+        gap: 6px 8px;
+    }
+    .rd-form input,
+    .rd-form select,
+    .rd-form textarea { padding: 7px 8px; font-size: .82rem; }
+    .rd-form textarea { min-height: 38px; }
+    .rd-modal-pie { padding: 8px 10px; }
+}
+
+/* ---------- Celular ----------
+   Una columna: los campos de horas y motivos se apilan. */
+@media (max-width: 560px) {
+    .rd-visor { height: 28dvh; min-height: 140px; }
+    .rd-form {
+        grid-template-columns: minmax(0, 1fr);
+        overflow-y: auto;
+    }
+    .rd-estados-grupo { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .rd-visually-only-mobile { display: none; }
+}
+
+/* ============================================================
+   PWA — areas seguras y modo instalado
+   ------------------------------------------------------------
+   Cuando la vista se abre como app instalada (display-mode:
+   standalone) no hay barra del navegador: hay que respetar el notch,
+   la isla dinamica y la barra de gestos del dispositivo.
+
+   IMPORTANTE: NO se aplica `overscroll-behavior: none|contain` sobre
+   html ni body. El gesto nativo de pull-to-refresh debe seguir
+   funcionando: el tecnico refresca sosteniendo y deslizando hacia abajo.
+   ============================================================ */
+
+.rd-main {
+    padding-left: max(14px, env(safe-area-inset-left));
+    padding-right: max(14px, env(safe-area-inset-right));
+    padding-bottom: max(40px, env(safe-area-inset-bottom));
+}
+
+@media (display-mode: standalone), (display-mode: minimal-ui) {
+    /* En modo app no hay cabecera institucional que ocultar: ya no
+       existe en esta pagina. Solo se ajusta el aire inferior. */
+    .rd-main {
+        padding-bottom: max(36px, env(safe-area-inset-bottom));
+    }
+}
+
+/* ---------- Ajustes finos de la cabecera propia y el drawer ---------- */
+
+@media (max-width: 560px) {
+    .rd-app-head { gap: 9px; min-height: 48px; }
+    .rd-app-marca-txt { font-size: .86rem; }
+    .rd-conexion { padding: 4px 9px; font-size: .68rem; }
+    .rd-app-menu { width: 36px; height: 36px; }
+    /* El título es una frase completa: en tablet/telefono se permite 2 líneas
+       con tipografía algo menor en vez de recortarlo. */
+    .rd-app-marca-txt { font-size: .78rem; line-height: 1.2; }
+    .rd-instalar-caja { padding: 11px 13px; border-radius: 14px; }
+    .rd-instalar-txt { flex: 1 1 100%; }
+    .rd-instalar-acc { width: 100%; justify-content: flex-end; }
+    .rd-zoom-float { right: 7px; bottom: 7px; }
+    .rd-zoom-float button { width: 34px; height: 34px; }
+}
+
+
+/* ---------- Aviso de cambio de permisos en vivo ----------
+   Se muestra 1.2 s antes de la recarga forzosa. Va fijo arriba y centrado,
+   por encima de todo (incluido el modal de administración), para que el
+   cambio de rol no pase inadvertido mientras la app se reconstruye. */
+.rd-aviso-permisos {
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    transform: translate(-50%, -14px);
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    max-width: calc(100vw - 24px);
+    padding: 10px 16px;
+    border: 1px solid #B9CDE0;
+    border-left: 4px solid #00649E;
+    border-radius: 10px;
+    background: #fff;
+    box-shadow: 0 10px 30px rgba(16, 28, 38, .26);
+    color: #12303f;
+    font-size: .82rem;
+    font-weight: 600;
+    line-height: 1.35;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .2s ease, transform .2s ease;
+}
+.rd-aviso-permisos.is-visible {
+    opacity: 1;
+    transform: translate(-50%, 0);
+}
+.rd-aviso-permisos i {
+    flex: 0 0 auto;
+    font-weight: 900;
+    color: #00649E;
+}
+@keyframes rd-pulso-permiso {
+    0%, 100% { border-left-color: #00649E; }
+    50%      { border-left-color: #00AFAA; }
+}
+.rd-aviso-permisos.is-visible { animation: rd-pulso-permiso 1s ease-in-out infinite; }
+
+@media (max-width: 600px) {
+    .rd-aviso-permisos { font-size: .76rem; padding: 9px 12px; }
+}
+
+/* ============================================================
+   MODO «REPORTAR ESTADO DE BOMBA» (v14.71)
+   ------------------------------------------------------------
+   En este modo la barra oculta fecha, turno y contador de reportadas:
+   es un reporte en vivo, no un cierre de turno. Se muestra en su lugar
+   un resumen compacto del tajo.
+   ============================================================ */
+
+/* `[data-rd-solo-horas]` lo oculta el JS; `[hidden]` es el respaldo CSS
+   para que no haya parpadeo antes de que arranque el script. */
+[data-rd-solo-horas][hidden] { display: none !important; }
+
+.rd-resumen-vivo {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 6px 12px;
+    border: 1px solid #BEA791;
+    border-radius: 9px;
+    background: #fff;
+    font-size: .78rem;
+    font-weight: 600;
+    color: #24333D;
+}
+.rd-resumen-vivo span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.rd-resumen-vivo .rd-dot { font-size: .62rem; }
+.rd-resumen-vivo .rd-rv-op { color: #24702C; }
+.rd-resumen-vivo .rd-rv-sb { color: #8A6D00; }
+.rd-resumen-vivo .rd-rv-dn { color: #8E3418; }
+
+/* Caja del modal rápido: compacta y centrada, sin panel 3D. */
+.rd-modal-caja-estado {
+    width: min(460px, 94vw);
+    max-width: 460px;
+}
+
+/* Badge del estado VIGENTE en la cabecera.
+   Antes el estado se pintaba como texto suelto entre el título y la «×»,
+   sin fondo ni alineación. Ahora es un pill con punto de color, pegado a la
+   derecha junto al botón de cerrar. `margin-left:auto` lo empuja, y el orden
+   del DOM (badge → ×) lo deja a la izquierda de la «×» con separación
+   armónica. */
+.rd-modal-caja-estado .rd-modal-head { align-items: center; }
+.rd-modal-estado {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+    margin-left: auto;
+    margin-right: 2px;
+    padding: 5px 11px;
+    border: 1px solid #D8DEE3;
+    border-radius: 999px;
+    background: #F4F7F9;
+    color: #4B5B66;
+    font-size: .70rem;
+    font-weight: 700;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+/* Punto indicador: hereda el color del texto de cada variante. */
+.rd-modal-estado::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+    flex: 0 0 auto;
+}
+.rd-modal-estado.is-operativo {
+    border-color: #A9D6AE; background: #EAF6EC; color: #24702C;
+}
+.rd-modal-estado.is-standby {
+    border-color: #EBD98A; background: #FDF7DF; color: #8A6D00;
+}
+.rd-modal-estado.is-down {
+    border-color: #E8B4A4; background: #FCEDE9; color: #8E3418;
+}
+
+.rd-cuerpo-estado {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px;
+}
+
+/* Etiquetas del modal rápido con la MISMA tipografía del modal de horas
+   (`.rd-form .rd-etq`), que allí solo aplica porque van dentro de `.rd-form`.
+   Aquí el cuerpo es `.rd-cuerpo-estado`, así que hay que replicarla. */
+.rd-cuerpo-estado .rd-etq,
+.rd-campo-estado .rd-etq {
+    display: block;
+    margin: 0 0 4px;
+    font-size: .68rem;
+    font-weight: 700;
+    letter-spacing: .02em;
+    text-transform: uppercase;
+    color: #55636f;
+}
+
+.rd-estado-botones {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 9px;
+}
+.rd-eb {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 74px;
+    padding: 10px 6px;
+    border: 2px solid #D8DEE3;
+    border-radius: 11px;
+    background: #fff;
+    font-family: inherit;
+    font-size: .80rem;
+    font-weight: 700;
+    color: #3A4A55;
+    cursor: pointer;
+    /* `appearance:none` quita el bisel nativo de Edge/Chrome en móvil. */
+    -webkit-appearance: none;
+    appearance: none;
+    transition: border-color .14s ease, background .14s ease, color .14s ease,
+                box-shadow .14s ease, transform .1s ease;
+}
+.rd-eb i { font-size: 1.15rem; }
+.rd-eb:hover { transform: translateY(-1px); }
+.rd-eb.is-activo { transform: translateY(0); }
+
+/* El foco usa el color SEMÁNTICO de cada botón, nunca el outline negro
+   del navegador (`outline: none` + box-shadow del mismo tono). */
+.rd-eb:focus { outline: none; }
+.rd-eb:focus-visible { outline: none; }
+
+.rd-eb.is-operativo:hover,
+.rd-eb.is-operativo:focus-visible {
+    border-color: #30903A;
+    box-shadow: 0 0 0 3px rgba(48, 144, 58, .14);
+}
+.rd-eb.is-standby:hover,
+.rd-eb.is-standby:focus-visible {
+    border-color: #E8B900;
+    box-shadow: 0 0 0 3px rgba(232, 185, 0, .18);
+}
+.rd-eb.is-down:hover,
+.rd-eb.is-down:focus-visible {
+    border-color: #BC3D17;
+    box-shadow: 0 0 0 3px rgba(188, 61, 23, .14);
+}
+
+.rd-eb.is-operativo.is-activo {
+    border-color: #30903A;
+    background: #EAF6EC;
+    color: #24702C;
+    box-shadow: 0 0 0 3px rgba(48, 144, 58, .16);
+}
+.rd-eb.is-standby.is-activo {
+    border-color: #E8B900;
+    background: #FDF7DF;
+    color: #8A6D00;
+    box-shadow: 0 0 0 3px rgba(232, 185, 0, .20);
+}
+.rd-eb.is-down.is-activo {
+    border-color: #BC3D17;
+    background: #FCEDE9;
+    color: #8E3418;
+    box-shadow: 0 0 0 3px rgba(188, 61, 23, .16);
+}
+
+.rd-campo-estado { display: flex; flex-direction: column; gap: 4px; }
+.rd-obs-estado {
+    display: block;
+    width: 100%;
+    min-height: 54px;
+    padding: 8px 10px;
+    border: 1px solid #CBD5E1;
+    border-radius: 9px;
+    background: #fff;
+    font-family: inherit;
+    font-size: .82rem;
+    resize: vertical;
+}
+.rd-obs-estado:focus {
+    outline: none;
+    border-color: #00AFAA;
+    box-shadow: 0 0 0 3px rgba(0, 175, 170, .16);
+}
+
+.rd-estado-en-cola,
+.rd-aviso-consulta {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 9px 11px;
+    border: 1px solid #F0DCA8;
+    border-radius: 9px;
+    background: #FFF9E8;
+    font-size: .76rem;
+    line-height: 1.4;
+    color: #7A5F00;
+}
+.rd-aviso-consulta {
+    border-color: #D8DEE3; background: #F4F7F9; color: #4B5B66;
+}
+
+/* La tarjeta de la bomba en modo estado muestra la hora del último cambio. */
+.rd-modo-estado .rd-bomba-hora {
+    display: block;
+    font-size: .60rem;
+    font-weight: 600;
+    color: #6C7C87;
+}
+
+/* Cola: los ítems de estado llevan un matiz distinto para no confundirlos
+   con los cierres de horas. */
+.rd-cola-item.is-estado { border-left-color: #00649E; }
+.rd-cola-item.is-estado .rd-cola-sync { color: #00649E; }
+
+/* ------------------------------------------------------------------
+   Pie del modal rápido: botones con la identidad de la app
+   ------------------------------------------------------------------
+   Los botones heredan `.rd-btn .rd-btn-secundario` / `.rd-btn-primario`,
+   el MISMO par que usa el modal de horas y `confirmar.css`. Aquí solo se
+   afina el tamaño para esta caja compacta.
+
+   `appearance: none` es obligatorio: sin él, Edge en modo tableta pinta el
+   bisel nativo (`outset`) por encima del `border` y del `background`, que es
+   exactamente el «fondo gris plano con borde cuadrado» que se veía.
+   ------------------------------------------------------------------ */
+.rd-modal-caja-estado .rd-modal-pie {
+    gap: 10px;
+    padding: 11px 14px;
+}
+.rd-modal-caja-estado .rd-btn {
+    -webkit-appearance: none;
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 9px 18px;
+    border-radius: 9px;
+    font-family: inherit;
+    font-size: .82rem;
+    font-weight: 600;
+    line-height: 1.2;
+    cursor: pointer;
+    transition: background .14s ease, border-color .14s ease,
+                color .14s ease, box-shadow .14s ease;
+}
+.rd-modal-caja-estado .rd-btn:focus { outline: none; }
+
+/* Cancelar: blanco, borde suave Stone y texto gris oscuro. */
+.rd-modal-caja-estado .rd-btn-secundario {
+    border: 1px solid #d0d7de;
+    background: #ffffff;
+    color: #3f4b57;
+}
+.rd-modal-caja-estado .rd-btn-secundario:hover:not(:disabled) {
+    border-color: #BEA791;
+    background: #F7FAFC;
+    color: #24333D;
+}
+.rd-modal-caja-estado .rd-btn-secundario:focus-visible {
+    border-color: #00AFAA;
+    box-shadow: 0 0 0 3px rgba(0, 175, 170, .20);
+}
+
+/* Enviar estado: Teal corporativo, texto e icono en blanco. */
+.rd-modal-caja-estado .rd-btn-primario {
+    border: none;
+    background: #00AFAA;
+    color: #ffffff;
+}
+.rd-modal-caja-estado .rd-btn-primario:hover:not(:disabled) {
+    background: #009893;
+    color: #ffffff;
+}
+.rd-modal-caja-estado .rd-btn-primario:focus-visible {
+    background: #009893;
+    box-shadow: 0 0 0 3px rgba(0, 175, 170, .32);
+}
+.rd-modal-caja-estado .rd-btn-primario:disabled {
+    background: #7FD3D0;
+    color: #F2FFFE;
+    opacity: 1;
+    cursor: not-allowed;
+}
+.rd-modal-caja-estado .rd-btn-primario i { color: inherit; }
+
+@media (max-width: 380px) {
+    .rd-estado-botones { gap: 7px; }
+    .rd-eb { min-height: 68px; font-size: .74rem; }
+    .rd-eb i { font-size: 1.02rem; }
+}
+
+/* En tablet apaisada el modal rápido no debe ocupar más de la cuenta. */
+@media (orientation: landscape) and (max-height: 820px) {
+    .rd-modal-caja-estado .rd-cuerpo-estado { padding: 12px; gap: 10px; }
+    .rd-eb { min-height: 64px; }
+}
+
+/* ============================================================
+   SKELETON SCREENS UNIVERSALES (estilo Facebook) — v15.10
+   ------------------------------------------------------------
+   Clase base reutilizable en TODA la app. Se usa mientras llegan los datos
+   iniciales (carga en frío, sin caché previo). Con caché hidratada nunca se
+   llega a ver: el dato real se pinta en el primer frame.
+
+   Reglas de diseño:
+     · El esqueleto ocupa EXACTAMENTE el mismo alto que el contenido real,
+       para que el reemplazo sea atómico y no produzca salto de layout.
+     · Ningún texto ni número falso: solo cajas grises.
+     · Respeta `prefers-reduced-motion`.
+   ============================================================ */
+
+.rd-skeleton {
+    display: block;
+    border-radius: 6px;
+    background-color: #e2e8f0;
+    background-image: linear-gradient(90deg,
+        #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
+    background-size: 200% 100%;
+    animation: rd-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes rd-shimmer {
+    from { background-position: 200% 0; }
+    to   { background-position: -200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rd-skeleton { animation: none; background-image: none; }
+}
+
+/* ---------- Esqueleto del REPORTE BASE MONITOREO ---------- */
+.rd-esq-tajo { pointer-events: none; }
+.rd-esq-tajo .rd-matriz-tajo-head { border-bottom-color: #eef3f6; }
+.rd-esq-titulo { width: 68px; height: 11px; }
+.rd-esq-mini   { width: 44px; height: 9px; }
+.rd-esq-lhead  { height: 18px; border-radius: 5px 5px 0 0; }
+.rd-esq-celda  { flex: 1 1 auto; min-height: 30px; max-height: 46px; border-radius: 6px; }
+
+/* Píldoras de estado: la cajita ocupa el hueco del número, no un «0». */
+.rd-matriz-chip-num:empty {
+    display: inline-block;
+    width: 14px;
+    height: 11px;
+    border-radius: 4px;
+    background-color: #e2e8f0;
+    background-image: linear-gradient(90deg,
+        #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
+    background-size: 200% 100%;
+    animation: rd-shimmer 1.4s ease-in-out infinite;
+    vertical-align: middle;
+}
+@media (prefers-reduced-motion: reduce) {
+    .rd-matriz-chip-num:empty { animation: none; background-image: none; }
+}
+
+/* ---------- Esqueleto del HISTORIAL DE ESTADOS ---------- */
+.rd-esq-ev {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 7px 8px 8px;
+    border-left: 5px solid #e2e8f0;
+    border-radius: 8px;
+    background: #f8fafb;
+}
+
+/* ---------- Esqueleto del DIAGRAMA HIDRÁULICO ----------
+   Misma silueta que el grafo real: caja de sumidero a la izquierda, tres
+   columnas de tarjetas de bomba con su píldora de estado y caja de destino a
+   la derecha. Se pinta dentro de `.rd-lienzo` para no mover la página. */
+.rd-esq-diagrama {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 26px 20px 20px;
+    pointer-events: none;
+}
+.rd-esq-diagrama[hidden] { display: none; }
+.rd-esq-nodo {
+    flex: 0 0 auto;
+    width: 132px;
+    height: 46px;
+    border-radius: 10px;
+}
+.rd-esq-cols {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+/* Con 5 o 6 líneas (EWP) el hueco por tarjeta se reduce: así las cajitas
+   caben completas y el esqueleto nunca genera scroll horizontal. */
+.rd-esq-cols[data-cols="4"] { gap: 12px; }
+.rd-esq-cols[data-cols="5"],
+.rd-esq-cols[data-cols="6"] { gap: 8px; }
+.rd-esq-bomba {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 168px;
+    padding: 9px 10px 10px;
+    border: 1px solid #eef3f6;
+    border-radius: 10px;
+    background: #ffffff;
+}
+.rd-esq-cols[data-cols="5"] .rd-esq-bomba,
+.rd-esq-cols[data-cols="6"] .rd-esq-bomba { padding: 7px 6px 8px; gap: 5px; }
+.rd-esq-bomba-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.rd-esq-pill { width: 56px; height: 12px; border-radius: 999px; }
+.rd-esq-linea { width: 100%; height: 10px; }
+.rd-esq-linea.is-corta { width: 62%; }
+
+/* ============================================================
+   GATING POR MODO EN EL PRIMER PINTADO
+   ------------------------------------------------------------
+   `?modo=` se resuelve de forma SÍNCRONA en el <head> y se deja en
+   `<html data-modo="…">`. Estas reglas ocultan desde el frame 0 los controles
+   que no pertenecen al modo, así no aparecen y luego desaparecen.
+   Cuando el JS arranca, las clases del <body> siguen afinando el detalle.
+   ============================================================ */
+
+/* REPORTE BASE MONITOREO: la barra de captura (tajo / fecha / turno / avance) no
+   aplica; el panel tiene sus propios filtros. */
+html[data-modo="matriz"] .rd-barra { display: none; }
+html[data-modo="matriz"] [data-rd-diagrama] { display: none; }
+html[data-modo="matriz"] [data-rd-solo-horas] { display: none; }
+
+/* REPORTAR ESTADO: no hay fecha ni turno que elegir. */
+html[data-modo="estado"] [data-rd-solo-horas] { display: none; }
+
+/* El aviso de vacío del diagrama jamás se muestra en el Reporte Base Monitoreo:
+   ese mensaje habla de las líneas del tajo activo, no de la panorámica. */
+html[data-modo="matriz"] [data-rd-vacio] { display: none; }
+
+/* Mientras `estado.cargando` sea true el JS marca `data-rd-cargando-listo` en
+   el <html> al terminar. Antes de eso, ni mensajes de vacío ni de error. */
+html:not([data-rd-cargando-listo]) [data-rd-vacio],
+html:not([data-rd-cargando-listo]) [data-rd-error] { display: none; }
+
+/* ---------- Motivo OBLIGATORIO en Standby / Down ----------
+   El modal rápido de estado no deja enviar un Standby o un Down sin causa.
+   El selector y su etiqueta se marcan en rojo y el foco se lleva al control,
+   de modo que corregirlo sea evidente y de un solo toque. */
+.rd-campo-estado.is-error .rd-etq,
+.rd-etq.is-error { color: #BC3D17; }
+
+.rd-select.is-error,
+.rd-campo-estado.is-error .rd-select {
+    border-color: #BC3D17;
+    box-shadow: 0 0 0 3px rgba(188, 61, 23, .14);
+    background-color: #FEF6F3;
+}
+
+.rd-select.is-error:focus-visible,
+.rd-campo-estado.is-error .rd-select:focus-visible {
+    outline: 2px solid rgba(188, 61, 23, .45);
+    outline-offset: 1px;
+    border-color: #BC3D17;
+}
+
+/* Respaldo de `[hidden]` para los bloques de estado de la vista.
+   Al pasar el banner de carga a marcador invisible hubo que dejar de usar el
+   `display:flex` de `.rd-estado`, porque ese `display` gana al atributo
+   `hidden` del navegador y el bloque vacío ocupaba alto. Con esta regla,
+   ocultar siempre oculta. */
+.rd-estado[hidden] { display: none !important; }
+
+/* El banner de carga ya no existe como caja visible: no debe ocupar NUNCA
+   espacio, ni siquiera si algún CSS antiguo le da `display:flex`. */
+.rd-estado-cargando { display: none !important; }
+
+/* El bloque del diagrama se oculta con su propio atributo `hidden`: la clase
+   fija `margin` y `padding`, así que hace falta el respaldo explícito. */
+.rd-diagrama[hidden] { display: none !important; }
+
+/* Alto reservado del lienzo mientras el diagrama real no existe: el SVG vacío
+   mide 0 y las cajitas skeleton se verían aplastadas contra el borde. */
+.rd-lienzo.is-esqueleto {
+    min-height: 340px;
+}
+@media (max-height: 760px) {
+    .rd-lienzo.is-esqueleto { min-height: 260px; }
+}
+
+/* Contador del historial sin dato todavía: en lugar de un «0» (que se leería
+   como «no hubo cambios») se dibuja una cajita skeleton del tamaño del
+   número. El JS lo rellena en cuanto la primera lectura termina. */
+.rd-bit-cuenta:empty {
+    width: 22px;
+    color: transparent;
+    background-color: #e2e8f0;
+    background-image: linear-gradient(90deg,
+        #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
+    background-size: 200% 100%;
+    animation: rd-shimmer 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+    .rd-bit-cuenta:empty { animation: none; background-image: none; }
+}
+
+/* ---------- Chip de CORTE HISTÓRICO (filtro FECHA activo) ----------
+   Aparece junto a los filtros cuando se consulta un día pasado. Su función es
+   doble: dejar claro que lo que se ve NO es el estado de hoy y recordar que
+   el refresco de 15 s y las alertas están en pausa hasta limpiar el filtro. */
+.rd-corte-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    align-self: flex-end;
+    height: 38px;
+    padding: 0 11px;
+    border: 1px solid #763F84;
+    border-radius: 10px;
+    background: #F5EDF8;
+    color: #5B2D66;
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: .01em;
+    white-space: nowrap;
+}
+.rd-corte-chip[hidden] { display: none; }
+.rd-corte-chip > svg { flex: 0 0 auto; color: #763F84; }
+
+/* En pantallas estrechas el chip no debe empujar la fila a dos líneas. */
+@media (max-width: 1240px) {
+    .rd-corte-chip { font-size: 10.5px; padding: 0 8px; gap: 4px; }
+}
+
+/* ---------- Celda SIN DATO en corte histórico ----------
+   Con una fecha filtrada, una bomba que no tiene ningún registro hasta ese
+   día se queda en gris. NO se hereda el estado de hoy: eso haría creer que
+   el día consultado tuvo datos que en realidad no existen. */
+.rd-matriz-celda[data-rd-matriz-sin-dato="1"] {
+    background: #e2e8f0 !important;
+    color: #64748b !important;
+    border: 1px dashed #c0ccd6;
+}
+.rd-matriz-celda[data-rd-matriz-sin-dato="1"]:hover {
+    background: #d6dee6 !important;
+}
+
+/* ---------- Celda con ÚLTIMO ESTADO REPORTADO fuera de la ventana ----------
+   Cuando la bomba no tiene captura dentro de la ventana del panel (desde
+   diciembre) pero sí un reporte anterior, se muestra ESE estado —el panel debe
+   leerse de un vistazo y un hueco gris no dice nada—. Se distingue con un
+   contorno punteado sutil para no hacerlo pasar por un dato del día. */
+.rd-matriz-celda[data-rd-matriz-historico="1"] {
+    border: 1px dashed rgba(15, 23, 42, .38);
+    filter: saturate(.72);
+}
+.rd-matriz-celda[data-rd-matriz-historico="1"]:hover { filter: saturate(1); }
+
+/* ---------- Cierre de turno dentro del Historial de estados ----------
+   El feed mezcla dos tipos de captura: el cambio de estado en vivo y el
+   cierre de horas (`BomRegistrosForm`). El cierre se distingue por la fila de
+   horas, para que se lea de un vistazo sin confundirlo con una transición. */
+.rd-bit-horas {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 5px;
+}
+
+.rd-bit-turno {
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: #EEF3F6;
+    color: #526071;
+    font-size: .60rem;
+    font-weight: 800;
+    letter-spacing: .02em;
+    text-transform: uppercase;
+}
+
+.rd-bit-h {
+    padding: 1px 6px;
+    border-radius: 6px;
+    font-size: .62rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.rd-bit-h.rs-op { background: #DCFCE7; color: #166534; }
+.rd-bit-h.rs-sb { background: #FEF3C7; color: #854D0E; }
+.rd-bit-h.rs-dn { background: #FEE2E2; color: #991B1B; }
+
+/* El cierre de horas no lleva borde de estado tan marcado como un cambio:
+   es contexto, no una alarma. */
+.rd-bit-ev[data-tipo="horas"] { border-left-color: #94a3b8; }
+
+/* MOTIVO QUE NO APLICA
+   Cuando el turno ya quedó cubierto por otro estado (Op 12 h, Sb 12 h…), el
+   motivo del estado ausente se deshabilita: pedirlo obligaria a inventar una
+   causa de algo que no ocurrio. La celda se atenua y el selector se ve
+   claramente inactivo, sin desaparecer (asi el tecnico entiende POR QUE no
+   puede escribir ahi). */
+.rd-campo-estado.is-inhabilitado,
+[data-rd-motivo-cell].is-inhabilitado { opacity: .45; }
+
+[data-rd-motivo-cell].is-inhabilitado .rd-etq { color: #94a3b8; }
+
+[data-rd-motivo-cell] select[disabled] {
+    background: #f1f5f9;
+    color: #94a3b8;
+    cursor: not-allowed;
+    border-color: #e2e8f0;
+}
+
+/* ============================================================
+   «NO REPORTADO» — fecha histórica sin registros
+   ------------------------------------------------------------
+   Celdas, píldoras y tarjetas del diagrama usan el MISMO gris muy claro
+   tirando a blanco. No debe confundirse con:
+     · el gris de un estado desconocido en vivo (`#e2e8f0`), ni
+     · el ámbar/rojo/verde de un estado real.
+   ============================================================ */
+.rd-matriz-celda[data-rd-matriz-noreportado="1"] {
+    background: #f8fafc !important;
+    color: #94a3b8 !important;
+    border: 1px solid #e2e8f0;
+    font-weight: 600;
+}
+.rd-matriz-celda[data-rd-matriz-noreportado="1"]:hover {
+    background: #eef2f7 !important;
+    border-color: #cbd5e1;
+}
+
+/* Encabezado de línea totalmente neutro cuando ninguna de sus bombas tiene
+   dato ese día: el punto gris evita sugerir un estado que no existió. */
+.rd-matriz-lhead[data-sin-dato="1"] { background: #f8fafc; }
+.rd-matriz-lhead[data-sin-dato="1"] .rd-matriz-lnom { color: #94a3b8; }
+
+/* Tarjeta del diagrama (modos horas y estado) sin registro en la fecha. */
+.rd-tarjeta.is-noreportado { fill: #f8fafc; stroke: #e2e8f0; }
+
+/* Píldora «No reportado» de la barra de resumen. */
+.rd-matriz-chip.is-noreportado {
+    border-style: dashed;
+    border-color: #cbd5e1;
+    color: #64748b;
+}
+.rd-matriz-chip.is-noreportado.is-activo {
+    border-style: solid;
+    border-color: #94a3b8;
+    background: #f1f5f9;
+    color: #334155;
+}

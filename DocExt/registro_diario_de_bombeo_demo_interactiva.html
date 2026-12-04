@@ -1,0 +1,1502 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Registro diario de bombeo • Intranet</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    /* Estilos aislados bajo el prefijo .rdb-app */
+    .rdb-app {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+
+    /* Cuadrícula técnica sutil sobre fondo claro para el diagrama */
+    .rdb-grid-bg {
+      background-color: #f8fafc;
+      background-image:
+        linear-gradient(to right, rgba(148, 163, 184, 0.14) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+      background-size: 28px 28px;
+    }
+
+    /* Animación sutil de flujo en tuberías SVG */
+    @keyframes rdb-flow {
+      to {
+        stroke-dashoffset: -28;
+      }
+    }
+    .rdb-pipe-flow {
+      stroke-dasharray: 8 6;
+      animation: rdb-flow 1.4s linear infinite;
+    }
+    .rdb-pipe-flow-down {
+      stroke-dasharray: 4 6;
+      animation: none;
+    }
+
+    /* Interacción de nodos de bomba en el SVG */
+    .rdb-pump-node {
+      cursor: pointer;
+      transition: transform 0.18s ease, filter 0.18s ease;
+    }
+    .rdb-pump-node:hover {
+      filter: drop-shadow(0 8px 16px rgba(15, 23, 42, 0.14));
+    }
+    .rdb-pump-node:hover .rdb-node-card {
+      stroke: #0284c7;
+      stroke-width: 2.2;
+    }
+
+    /* Fondo estudio técnico oscuro para el visor 3D */
+    .rdb-3d-stage {
+      background: radial-gradient(circle at 50% 42%, #16263a 0%, #0b1320 65%, #070c14 100%);
+    }
+
+    /* Scrollbar discreto */
+    .rdb-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .rdb-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .rdb-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    .rdb-scroll::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+
+    /* Toast animation */
+    @keyframes rdb-toast-in {
+      from { opacity: 0; transform: translateY(12px) scale(0.96); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .rdb-toast {
+      animation: rdb-toast-in 0.25s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="rdb-app bg-slate-100 text-slate-800 min-h-screen flex flex-col overflow-x-hidden">
+
+  <!-- ==================== 1. ENCABEZADO COMPACTO Y BARRA DE CONTEXTO ==================== -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-[1600px] mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <!-- Título e identidad -->
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v3m0 12v3M4.93 4.93l2.12 2.12m9.9 9.9l2.12 2.12M3 12h3m12 0h3M4.93 19.07l2.12-2.12m9.9-9.9l2.12-2.12" />
+            <circle cx="12" cy="12" r="4" />
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 leading-tight truncate">Registro diario de bombeo</h1>
+          <p class="text-[11px] sm:text-xs text-slate-500 truncate">Vista independiente • Conexión simulada a <span class="font-medium text-slate-700">BomRegistrosForm</span></p>
+        </div>
+      </div>
+
+      <!-- Controles de Contexto: Tajo y Fecha -->
+      <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+        <!-- Selector de Tajo -->
+        <div class="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5">
+          <label for="select-tajo" class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Tajo</label>
+          <select id="select-tajo" class="bg-transparent text-sm font-semibold text-slate-900 focus:outline-none cursor-pointer pr-1">
+            <option value="EWP">EWP</option>
+            <option value="TABACO">Tabaco</option>
+          </select>
+        </div>
+
+        <!-- Selector de Fecha (Colombia) -->
+        <div class="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5">
+          <label for="input-fecha" class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Fecha</label>
+          <input id="input-fecha" type="date" value="2026-11-30" class="bg-transparent text-sm font-semibold text-slate-900 focus:outline-none cursor-pointer" />
+          <span class="hidden md:inline text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-600" title="Zona horaria America/Bogota">COT</span>
+        </div>
+
+        <!-- Avance de captura (Equipos únicos) -->
+        <div class="flex items-center gap-2.5 bg-sky-50/80 border border-sky-200/80 rounded-xl px-3 py-1.5">
+          <div class="flex flex-col">
+            <span id="progress-label" class="text-xs font-bold text-sky-900 leading-tight">2 de 6 bombas reportadas</span>
+            <div class="w-28 sm:w-32 h-1.5 bg-sky-200/80 rounded-full overflow-hidden mt-1">
+              <div id="progress-bar" class="h-full bg-sky-600 rounded-full transition-all duration-300" style="width: 33%;"></div>
+            </div>
+          </div>
+          <span id="progress-pct" class="text-xs font-bold text-sky-700">33%</span>
+        </div>
+
+        <!-- Técnico autenticado -->
+        <div class="hidden lg:flex items-center gap-2 pl-2 border-l border-slate-200">
+          <div class="w-8 h-8 rounded-full bg-slate-800 text-white text-xs font-bold flex items-center justify-center">ZD</div>
+          <div class="leading-tight">
+            <p class="text-xs font-semibold text-slate-800">Zuleta, Dilson</p>
+            <p class="text-[11px] text-slate-500">Hambings sas</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== 2. DIAGRAMA OPERATIVO INTERACTIVO (SVG) ==================== -->
+  <main class="flex-1 flex flex-col max-w-[1600px] w-full mx-auto p-3 sm:p-5 gap-3">
+    <!-- Barra de leyenda y controles del diagrama -->
+    <div class="flex flex-wrap items-center justify-between gap-2 bg-white rounded-2xl border border-slate-200 px-3.5 py-2.5 shadow-sm">
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+        <span class="font-semibold text-slate-700">Estado operativo:</span>
+        <span class="inline-flex items-center gap-1.5 text-slate-600"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>Operativa</span>
+        <span class="inline-flex items-center gap-1.5 text-slate-600"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>Standby</span>
+        <span class="inline-flex items-center gap-1.5 text-slate-600"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>Down</span>
+        <span class="hidden sm:inline text-slate-300">|</span>
+        <span class="font-semibold text-slate-700">Captura:</span>
+        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 font-medium">✓ Reportada</span>
+        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-50 border border-dashed border-slate-300 text-slate-600 font-medium">○ Pendiente</span>
+      </div>
+
+      <div class="flex items-center gap-1.5">
+        <span id="diagram-hint" class="hidden xl:inline text-xs text-slate-400 mr-2">Haz clic en cualquier bomba para abrir el visor 3D y registrar</span>
+        <button id="btn-zoom-out" type="button" class="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition" title="Alejar">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 12H4" /></svg>
+        </button>
+        <button id="btn-zoom-reset" type="button" class="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition" title="Ajustar vista">
+          Ajustar
+        </button>
+        <button id="btn-zoom-in" type="button" class="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition" title="Acercar">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" /></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Contenedor del Diagrama SVG con Pan & Zoom -->
+    <section class="relative flex-1 min-h-[500px] sm:min-h-[580px] rounded-2xl border border-slate-200 rdb-grid-bg overflow-hidden shadow-sm select-none">
+      <!-- Etiqueta de contexto del tajo -->
+      <div class="absolute top-3 left-3 z-10 pointer-events-none flex items-center gap-2">
+        <span id="tajo-badge" class="px-3 py-1 rounded-xl bg-white/95 backdrop-blur border border-slate-200 text-xs font-bold text-slate-800 shadow-sm">
+          Tajo EWP • Unión explícita L5/L6
+        </span>
+        <span id="date-mode-badge" class="px-2.5 py-1 rounded-xl bg-sky-50/95 border border-sky-200 text-[11px] font-semibold text-sky-800 shadow-sm">
+          Fecha actual: 2026-11-30
+        </span>
+      </div>
+
+      <!-- Lienzo interactivo -->
+      <div id="diagram-viewport" class="w-full h-full cursor-grab active:cursor-grabbing overflow-hidden">
+        <svg id="operational-svg" class="w-full h-full" viewBox="0 0 1240 600" preserveAspectRatio="xMidYMid meet">
+          <!-- Renderizado dinámico por JS -->
+        </svg>
+      </div>
+
+      <!-- Nota inferior de ayuda táctil -->
+      <div class="absolute bottom-3 right-3 z-10 pointer-events-none hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/90 backdrop-blur border border-slate-200 text-[11px] text-slate-500 shadow-sm">
+        <span>Arrastra para mover • Rueda para zoom • Clic en bomba para registrar</span>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== 3. MODAL DIVIDIDA: VISOR 3D + FORMULARIO ==================== -->
+  <div id="pump-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/65 backdrop-blur-sm p-2 sm:p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-6xl max-h-[95vh] flex flex-col lg:flex-row overflow-hidden">
+
+      <!-- COLUMNA IZQUIERDA: VISOR 3D INTERACTIVO (~52% en PC) -->
+      <div id="viewer-column" class="relative w-full lg:w-[52%] rdb-3d-stage flex flex-col shrink-0">
+        <!-- Cabecera flotante del visor 3D -->
+        <div class="absolute top-3 left-3 right-3 z-10 flex items-center justify-between gap-2 pointer-events-none">
+          <div class="flex items-center gap-2 pointer-events-auto">
+            <span id="viewer-status-pill" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900/80 border border-slate-700 text-xs font-semibold text-white backdrop-blur">
+              <span id="viewer-status-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+              <span id="viewer-status-text">Operativa</span>
+            </span>
+            <button id="btn-reassemble" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-sky-200 text-xs font-semibold backdrop-blur transition" title="Repetir animación de ensamblaje">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+              Reensamblar
+            </button>
+          </div>
+
+          <!-- Botón colapsar 3D en móvil -->
+          <button id="btn-toggle-3d-mobile" type="button" class="lg:hidden pointer-events-auto px-2.5 py-1 rounded-full bg-slate-900/80 border border-slate-700 text-slate-200 text-xs font-medium backdrop-blur">
+            Ocultar 3D
+          </button>
+        </div>
+
+        <!-- Contenedor Canvas Three.js -->
+        <div id="three-container" class="w-full h-[250px] sm:h-[320px] lg:h-full lg:min-h-[560px] relative cursor-grab active:cursor-grabbing"></div>
+
+        <!-- Ficha técnica del componente enfocado + Píldoras de navegación 3D -->
+        <div id="viewer-controls-bar" class="absolute bottom-3 left-3 right-3 z-10 flex flex-col gap-2 pointer-events-none">
+          <div class="flex items-center justify-between gap-2">
+            <div class="px-3 py-1.5 rounded-xl bg-slate-950/75 border border-slate-700/80 backdrop-blur max-w-xs">
+              <p id="focus-title" class="text-[11px] font-bold text-sky-300 uppercase tracking-wider">Bomba centrífuga</p>
+              <p id="focus-desc" class="text-[11px] text-slate-300 leading-snug">Voluta centrífuga, bridas de succión/descarga y caja de rodamientos.</p>
+            </div>
+            <span class="hidden sm:inline text-[10px] text-slate-400 bg-slate-950/60 px-2 py-1 rounded-lg border border-slate-800">Arrastra para rotar 360°</span>
+          </div>
+
+          <!-- Píldoras flotantes de navegación 3D -->
+          <div class="flex flex-wrap items-center gap-1.5 pointer-events-auto">
+            <button type="button" data-focus="pump" class="rdb-3d-pill px-3 py-1.5 rounded-xl text-xs font-semibold transition border bg-sky-500 text-white border-sky-400 shadow-sm">
+              Bomba
+            </button>
+            <button type="button" data-focus="motor" class="rdb-3d-pill px-3 py-1.5 rounded-xl text-xs font-semibold transition border bg-slate-900/80 text-slate-200 border-slate-700 hover:bg-slate-800">
+              Motor
+            </button>
+            <button type="button" data-focus="valves" class="rdb-3d-pill px-3 py-1.5 rounded-xl text-xs font-semibold transition border bg-slate-900/80 text-slate-200 border-slate-700 hover:bg-slate-800">
+              Tren de válvulas
+            </button>
+            <button type="button" data-focus="full" class="rdb-3d-pill px-3 py-1.5 rounded-xl text-xs font-semibold transition border bg-slate-900/80 text-slate-200 border-slate-700 hover:bg-slate-800">
+              Vista completa
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- COLUMNA DERECHA: FORMULARIO DE CAPTURA (~48% en PC) -->
+      <div class="w-full lg:w-[48%] flex flex-col max-h-[65vh] lg:max-h-[95vh] bg-white">
+        <!-- Cabecera fija del formulario -->
+        <div class="px-4 sm:px-6 py-4 border-b border-slate-200 bg-slate-50/70 shrink-0">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <h2 id="form-pump-code" class="text-lg font-bold text-slate-900">Bomba 5000231</h2>
+                <span id="form-mode-badge" class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-100 text-sky-800">Nuevo registro</span>
+              </div>
+              <p id="form-context-meta" class="text-xs text-slate-600 mt-1">
+                Tajo EWP • Líneas L5 / L6 (Compartida) • Nivel -20 • 2026-11-30
+              </p>
+            </div>
+            <button id="btn-close-modal" type="button" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition" title="Cerrar">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+            </button>
+          </div>
+          <!-- Aviso bomba compartida si aplica -->
+          <div id="shared-pump-notice" class="hidden mt-2.5 px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-800 font-medium">
+            Equipo compartido entre <strong>L5 y L6</strong>: este registro único se asociará a ambos recorridos sin duplicarse.
+          </div>
+        </div>
+
+        <!-- Cuerpo scrollable del formulario -->
+        <form id="pump-form" class="flex-1 overflow-y-auto rdb-scroll px-4 sm:px-6 py-4 space-y-4" novalidate>
+          <!-- Estado de la bomba -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1.5">Estado de la bomba <span class="text-rose-500">*</span></label>
+            <div class="grid grid-cols-3 gap-2">
+              <label class="cursor-pointer">
+                <input type="radio" name="estado" value="Operativa" class="peer sr-only" />
+                <div class="py-2.5 px-3 rounded-xl border border-slate-200 text-center text-xs font-semibold text-slate-600 peer-checked:bg-emerald-50 peer-checked:border-emerald-500 peer-checked:text-emerald-800 transition">
+                  ● Operativa
+                </div>
+              </label>
+              <label class="cursor-pointer">
+                <input type="radio" name="estado" value="Standby" class="peer sr-only" />
+                <div class="py-2.5 px-3 rounded-xl border border-slate-200 text-center text-xs font-semibold text-slate-600 peer-checked:bg-amber-50 peer-checked:border-amber-500 peer-checked:text-amber-800 transition">
+                  ● Standby
+                </div>
+              </label>
+              <label class="cursor-pointer">
+                <input type="radio" name="estado" value="Down" class="peer sr-only" />
+                <div class="py-2.5 px-3 rounded-xl border border-slate-200 text-center text-xs font-semibold text-slate-600 peer-checked:bg-rose-50 peer-checked:border-rose-500 peer-checked:text-rose-800 transition">
+                  ● Down
+                </div>
+              </label>
+            </div>
+            <p id="err-estado" class="hidden text-xs text-rose-600 mt-1 font-medium"></p>
+          </div>
+
+          <!-- Barra en vivo de suma de horas -->
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <div class="flex items-center justify-between text-xs mb-1.5">
+              <span class="font-semibold text-slate-700">Distribución de horas (Período 24 h)</span>
+              <span id="hours-summary-text" class="font-bold text-slate-800">Total: 0.0 / 24 h</span>
+            </div>
+            <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden flex">
+              <div id="bar-op" class="h-full bg-emerald-500 transition-all duration-200" style="width: 0%"></div>
+              <div id="bar-stby" class="h-full bg-amber-400 transition-all duration-200" style="width: 0%"></div>
+              <div id="bar-down" class="h-full bg-rose-500 transition-all duration-200" style="width: 0%"></div>
+            </div>
+            <p id="hours-delta-text" class="text-[11px] text-slate-500 mt-1.5">Faltan 24.0 h para completar el período.</p>
+          </div>
+
+          <!-- Campos de horas -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <!-- Horas Operación -->
+            <div>
+              <label for="input-h-op" class="block text-xs font-semibold text-slate-700 mb-1">Horas operación <span class="text-rose-500">*</span></label>
+              <input id="input-h-op" type="number" step="0.5" min="0" max="24" placeholder="0 a 24" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-sky-500" />
+              <p id="err-h-op" class="hidden text-[11px] text-rose-600 mt-1 font-medium"></p>
+            </div>
+
+            <!-- Horas Standby -->
+            <div>
+              <label for="input-h-stby" class="block text-xs font-semibold text-slate-700 mb-1">Horas standby <span class="text-rose-500">*</span></label>
+              <input id="input-h-stby" type="number" step="0.5" min="0" max="24" placeholder="0 a 24" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500" />
+              <p id="err-h-stby" class="hidden text-[11px] text-rose-600 mt-1 font-medium"></p>
+            </div>
+
+            <!-- Horas Down -->
+            <div>
+              <label for="input-h-down" class="block text-xs font-semibold text-slate-700 mb-1">Horas Down <span class="text-rose-500">*</span></label>
+              <input id="input-h-down" type="number" step="0.5" min="0" max="24" placeholder="0 a 24" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500" />
+              <p id="err-h-down" class="hidden text-[11px] text-rose-600 mt-1 font-medium"></p>
+            </div>
+          </div>
+          <p id="err-total" class="hidden text-xs text-rose-600 font-semibold bg-rose-50 border border-rose-200 rounded-xl px-3 py-2"></p>
+
+          <!-- Motivo Standby (condicional) -->
+          <div id="wrap-motivo-stby" class="hidden">
+            <label for="select-motivo-stby" class="block text-xs font-semibold text-amber-800 mb-1">Motivo de standby <span class="text-rose-500">*</span></label>
+            <select id="select-motivo-stby" class="w-full px-3 py-2 rounded-xl border border-amber-300 bg-amber-50/40 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+              <option value="">Selecciona un motivo de standby...</option>
+              <option value="STBY-01">STBY-01 • Nivel bajo en sumidero</option>
+              <option value="STBY-02">STBY-02 • Relevo operativo / respaldo</option>
+              <option value="STBY-03">STBY-03 • Espera de energía / maniobra</option>
+              <option value="STBY-04">STBY-04 • Reubicación de tubería</option>
+            </select>
+            <p id="err-motivo-stby" class="hidden text-[11px] text-rose-600 mt-1 font-medium"></p>
+          </div>
+
+          <!-- Motivo Down (condicional) -->
+          <div id="wrap-motivo-down" class="hidden">
+            <label for="select-motivo-down" class="block text-xs font-semibold text-rose-800 mb-1">Motivo Down <span class="text-rose-500">*</span></label>
+            <select id="select-motivo-down" class="w-full px-3 py-2 rounded-xl border border-rose-300 bg-rose-50/40 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500">
+              <option value="">Selecciona un motivo Down...</option>
+              <option value="DWN-01">DWN-01 • Falla sello mecánico</option>
+              <option value="DWN-02">DWN-02 • Falla motor eléctrico</option>
+              <option value="DWN-03">DWN-03 • Obstrucción en succión / tren de válvulas</option>
+              <option value="DWN-04">DWN-04 • Mantenimiento preventivo programado</option>
+            </select>
+            <p id="err-motivo-down" class="hidden text-[11px] text-rose-600 mt-1 font-medium"></p>
+          </div>
+
+          <!-- Observaciones -->
+          <div>
+            <label for="input-obs" class="block text-xs font-semibold text-slate-700 mb-1">Observaciones</label>
+            <textarea id="input-obs" rows="2" placeholder="Notas técnicas opcionales del turno..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"></textarea>
+          </div>
+
+          <!-- Trazabilidad si existe registro -->
+          <div id="record-trace" class="hidden text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"></div>
+        </form>
+
+        <!-- Footer de acciones del formulario -->
+        <div class="px-4 sm:px-6 py-3.5 border-t border-slate-200 bg-slate-50/70 flex items-center justify-end gap-2.5 shrink-0">
+          <button id="btn-cancel-form" type="button" class="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-sm font-semibold text-slate-700 transition">
+            Cancelar
+          </button>
+          <button id="btn-save-form" type="button" class="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-sm font-semibold text-white shadow-sm transition inline-flex items-center gap-2">
+            <span id="save-btn-text">Guardar registro</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 4. MODAL DE CONFIRMACIÓN (CAMBIOS SIN GUARDAR) ==================== -->
+  <div id="confirm-dialog" class="fixed inset-0 z-[60] hidden items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-5">
+      <h3 class="text-base font-bold text-slate-900">Tienes cambios sin guardar</h3>
+      <p id="confirm-dialog-msg" class="text-sm text-slate-600 mt-1.5">Si continúas, se descartarán los datos editados en el formulario actual.</p>
+      <div class="mt-5 flex items-center justify-end gap-2">
+        <button id="btn-confirm-stay" type="button" class="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-700">
+          Seguir editando
+        </button>
+        <button id="btn-confirm-discard" type="button" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-sm font-semibold text-white">
+          Descartar cambios
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 5. CONTENEDOR DE NOTIFICACIONES TOAST ==================== -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-[70] flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ==================== LÓGICA DE APLICACIÓN + THREE.JS ==================== -->
+  <script>
+    (function () {
+      'use strict';
+
+      /* -------------------------------------------------------------------------
+       * 1. DATOS DE TOPOLOGÍA POR TAJO (DINÁMICO) Y REGISTROS SIMULADOS SHAREPOINT
+       * ------------------------------------------------------------------------- */
+      const TOPOLOGIES = {
+        EWP: {
+          name: 'EWP',
+          subtitle: 'Tajo EWP • Unión explícita L5/L6',
+          levels: [
+            { id: 'sumidero', label: 'Sumidero / Origen', x: 185 },
+            { id: 'n-20', label: 'Nivel -20', x: 520 },
+            { id: 'n+40', label: 'Nivel +40', x: 820 },
+            { id: 'destino', label: 'Destino Final', x: 1095 }
+          ],
+          pumps: [
+            // Línea L4 independiente (comparte destino pero NO está unida a L5/L6)
+            { code: '5000215', lines: ['L4'], level: 'Nivel -20', x: 520, y: 155, refStatus: 'Operativa', shared: false },
+            { code: '5000288', lines: ['L4'], level: 'Nivel +40', x: 820, y: 155, refStatus: 'Operativa', shared: false },
+            // Unión explícita L5 / L6
+            { code: '5000221', lines: ['L5'], level: 'Sumidero', x: 255, y: 315, refStatus: 'Operativa', shared: false },
+            { code: '5000247', lines: ['L6'], level: 'Sumidero', x: 255, y: 465, refStatus: 'Standby', shared: false },
+            { code: '5000231', lines: ['L5', 'L6'], level: 'Nivel -20', x: 520, y: 390, refStatus: 'Down', shared: true },
+            { code: '5000294', lines: ['L5', 'L6'], level: 'Nivel +40', x: 820, y: 390, refStatus: 'Operativa', shared: true }
+          ],
+          pipes: [
+            // L4
+            { from: { x: 118, y: 155 }, to: { x: 430, y: 155 }, label: 'L4', color: '#0284c7' },
+            { from: { x: 610, y: 155 }, to: { x: 730, y: 155 }, label: 'L4', color: '#0284c7' },
+            { from: { x: 910, y: 155 }, to: { x: 1025, y: 245 }, label: 'L4', color: '#0284c7', curve: true },
+            // L5 -> unión -20
+            { from: { x: 118, y: 315 }, to: { x: 165, y: 315 }, label: 'L5', color: '#0ea5e9' },
+            { from: { x: 345, y: 315 }, to: { x: 430, y: 375 }, label: 'L5', color: '#0ea5e9', curve: true },
+            // L6 -> unión -20
+            { from: { x: 118, y: 465 }, to: { x: 165, y: 465 }, label: 'L6', color: '#6366f1' },
+            { from: { x: 345, y: 465 }, to: { x: 430, y: 405 }, label: 'L6', color: '#6366f1', curve: true },
+            // Continuación compartida L5/L6
+            { from: { x: 610, y: 390 }, to: { x: 730, y: 390 }, label: 'L5 / L6', color: '#4f46e5', thick: true },
+            { from: { x: 910, y: 390 }, to: { x: 1025, y: 315 }, label: 'L5 / L6', color: '#4f46e5', curve: true, thick: true }
+          ],
+          sumideroY: [155, 390],
+          destino: { name: 'Laguna de Retención', x: 1095, y: 280 }
+        },
+        TABACO: {
+          name: 'Tabaco',
+          subtitle: 'Tajo Tabaco • 3 líneas independientes en serie',
+          levels: [
+            { id: 'n-110', label: 'Nivel -110', x: 255 },
+            { id: 'n-40', label: 'Nivel -40', x: 545 },
+            { id: 'n+30', label: 'Nivel +30', x: 835 },
+            { id: 'destino', label: 'Destino Final', x: 1095 }
+          ],
+          pumps: [
+            // L1
+            { code: '5000301', lines: ['L1'], level: 'Nivel -110', x: 255, y: 155, refStatus: 'Operativa', shared: false },
+            { code: '5000304', lines: ['L1'], level: 'Nivel -40', x: 545, y: 155, refStatus: 'Operativa', shared: false },
+            { code: '5000307', lines: ['L1'], level: 'Nivel +30', x: 835, y: 155, refStatus: 'Operativa', shared: false },
+            // L2
+            { code: '5000302', lines: ['L2'], level: 'Nivel -110', x: 255, y: 315, refStatus: 'Standby', shared: false },
+            { code: '5000305', lines: ['L2'], level: 'Nivel -40', x: 545, y: 315, refStatus: 'Standby', shared: false },
+            { code: '5000308', lines: ['L2'], level: 'Nivel +30', x: 835, y: 315, refStatus: 'Operativa', shared: false },
+            // L3
+            { code: '5000303', lines: ['L3'], level: 'Nivel -110', x: 255, y: 475, refStatus: 'Operativa', shared: false },
+            { code: '5000306', lines: ['L3'], level: 'Nivel -40', x: 545, y: 475, refStatus: 'Down', shared: false },
+            { code: '5000309', lines: ['L3'], level: 'Nivel +30', x: 835, y: 475, refStatus: 'Operativa', shared: false }
+          ],
+          pipes: [
+            // L1
+            { from: { x: 112, y: 155 }, to: { x: 165, y: 155 }, label: 'L1', color: '#0284c7' },
+            { from: { x: 345, y: 155 }, to: { x: 455, y: 155 }, label: 'L1', color: '#0284c7' },
+            { from: { x: 635, y: 155 }, to: { x: 745, y: 155 }, label: 'L1', color: '#0284c7' },
+            { from: { x: 925, y: 155 }, to: { x: 1025, y: 275 }, label: 'L1', color: '#0284c7', curve: true },
+            // L2
+            { from: { x: 112, y: 315 }, to: { x: 165, y: 315 }, label: 'L2', color: '#0ea5e9' },
+            { from: { x: 345, y: 315 }, to: { x: 455, y: 315 }, label: 'L2', color: '#0ea5e9' },
+            { from: { x: 635, y: 315 }, to: { x: 745, y: 315 }, label: 'L2', color: '#0ea5e9' },
+            { from: { x: 925, y: 315 }, to: { x: 1025, y: 315 }, label: 'L2', color: '#0ea5e9' },
+            // L3
+            { from: { x: 112, y: 475 }, to: { x: 165, y: 475 }, label: 'L3', color: '#0891b2' },
+            { from: { x: 345, y: 475 }, to: { x: 455, y: 475 }, label: 'L3', color: '#0891b2' },
+            { from: { x: 635, y: 475 }, to: { x: 745, y: 475 }, label: 'L3', color: '#0891b2' },
+            { from: { x: 925, y: 475 }, to: { x: 1025, y: 355 }, label: 'L3', color: '#0891b2', curve: true }
+          ],
+          sumideroY: [315],
+          destino: { name: 'Embalse Tabaco', x: 1095, y: 315 }
+        }
+      };
+
+      // Base de datos simulada de BomRegistrosForm (clave: `${tajo}|${fecha}|${code}`)
+      const recordsDB = {
+        // Hoy (2026-11-30) en EWP: 2 reportadas (una Operativa y una Down)
+        'EWP|2026-11-30|5000221': {
+          estado: 'Operativa', hOp: 24, hStby: 0, motivoStby: '', hDown: 0, motivoDown: '',
+          obs: 'Operación continua sin novedades.',
+          idEnvio: 'ENV-20261130-EWP-01', updatedBy: 'Zuleta, Dilson', updatedAt: '2026-11-30 08:15 COT'
+        },
+        'EWP|2026-11-30|5000231': {
+          estado: 'Down', hOp: 14, hStby: 0, motivoStby: '', hDown: 10, motivoDown: 'DWN-01',
+          obs: 'Parada por fuga en sello mecánico a las 14:00. En intervención.',
+          idEnvio: 'ENV-20261130-EWP-02', updatedBy: 'Zuleta, Dilson', updatedAt: '2026-11-30 09:40 COT'
+        },
+        // Ayer (2026-11-29) en EWP: histórico pre-cargado
+        'EWP|2026-11-29|5000215': {
+          estado: 'Operativa', hOp: 22, hStby: 2, motivoStby: 'STBY-01', hDown: 0, motivoDown: '',
+          obs: 'Nivel bajo en sumidero durante 2 h.',
+          idEnvio: 'ENV-20261129-EWP-01', updatedBy: 'Zuleta, Dilson', updatedAt: '2026-11-29 17:30 COT'
+        },
+        'EWP|2026-11-29|5000288': {
+          estado: 'Operativa', hOp: 24, hStby: 0, motivoStby: '', hDown: 0, motivoDown: '',
+          obs: '', idEnvio: 'ENV-20261129-EWP-01', updatedBy: 'Zuleta, Dilson', updatedAt: '2026-11-29 17:32 COT'
+        },
+        'EWP|2026-11-29|5000221': {
+          estado: 'Operativa', hOp: 24, hStby: 0, motivoStby: '', hDown: 0, motivoDown: '',
+          obs: '', idEnvio: 'ENV-20261129-EWP-01', updatedBy: 'Zuleta, Dilson', updatedAt: '2026-11-29 17:35 COT'
+        },
+        'EWP|2026-11-29|5000247': {
+          estado: 'Standby', hOp: 8, hStby: 16, motivoStby: 'STBY-02', hDown: 0, motivoDown: '',
+          obs: 'Equipo en respaldo operativo.',
+          idEnvio: 'ENV-20261129-EWP-01', updatedBy: 'Zuleta, Dilson', updatedAt: '2026-11-29 17:37 COT'
+        },
+        'EWP|2026-11-29|5000231': {
+          estado: 'Operativa', hOp: 24, hStby: 0, motivoStby: '', hDown: 0, motivoDown: '',
+          obs: 'Estación compartida L5/L6 estable.',
+          idEnvio: 'ENV-20261129-EWP-01', updatedBy: 'Zuleta, Dilson', updatedAt: '2026-11-29 17:40 COT'
+        },
+        // Hoy en Tabaco: 1 reportada
+        'TABACO|2026-11-30|5000304': {
+          estado: 'Operativa', hOp: 20, hStby: 4, motivoStby: 'STBY-03', hDown: 0, motivoDown: '',
+          obs: 'Maniobra eléctrica programada de 4 h.',
+          idEnvio: 'ENV-20261130-TAB-01', updatedBy: 'Zuleta, Dilson', updatedAt: '2026-11-30 07:50 COT'
+        }
+      };
+
+      /* -------------------------------------------------------------------------
+       * 2. ESTADO DE LA APLICACIÓN
+       * ------------------------------------------------------------------------- */
+      const state = {
+        tajo: 'EWP',
+        fecha: '2026-11-30',
+        activePump: null,
+        isDirty: false,
+        isSaving: false,
+        zoom: 1,
+        panX: 0,
+        panY: 0,
+        pendingAction: null
+      };
+
+      // Referencias DOM
+      const selectTajo = document.getElementById('select-tajo');
+      const inputFecha = document.getElementById('input-fecha');
+      const progressLabel = document.getElementById('progress-label');
+      const progressBar = document.getElementById('progress-bar');
+      const progressPct = document.getElementById('progress-pct');
+      const tajoBadge = document.getElementById('tajo-badge');
+      const dateModeBadge = document.getElementById('date-mode-badge');
+      const svgEl = document.getElementById('operational-svg');
+      const viewportEl = document.getElementById('diagram-viewport');
+
+      const modalEl = document.getElementById('pump-modal');
+      const formEl = document.getElementById('pump-form');
+      const inputHOp = document.getElementById('input-h-op');
+      const inputHStby = document.getElementById('input-h-stby');
+      const inputHDown = document.getElementById('input-h-down');
+      const selectMotivoStby = document.getElementById('select-motivo-stby');
+      const selectMotivoDown = document.getElementById('select-motivo-down');
+      const wrapMotivoStby = document.getElementById('wrap-motivo-stby');
+      const wrapMotivoDown = document.getElementById('wrap-motivo-down');
+      const inputObs = document.getElementById('input-obs');
+      const btnSave = document.getElementById('btn-save-form');
+      const saveBtnText = document.getElementById('save-btn-text');
+
+      const confirmDialog = document.getElementById('confirm-dialog');
+
+      const STATUS_COLORS = {
+        Operativa: { bg: '#ecfdf5', border: '#10b981', dot: '#10b981', text: '#065f46', hex3d: 0x10b981 },
+        Standby:   { bg: '#fffbeb', border: '#f59e0b', dot: '#f59e0b', text: '#92400e', hex3d: 0xf59e0b },
+        Down:      { bg: '#fff1f2', border: '#f43f5e', dot: '#f43f5e', text: '#9f1239', hex3d: 0xf43f5e }
+      };
+
+      /* -------------------------------------------------------------------------
+       * 3. RENDERIZADO DEL DIAGRAMA SVG OPERATIVO
+       * ------------------------------------------------------------------------- */
+      function getRecord(tajo, fecha, code) {
+        return recordsDB[`${tajo}|${fecha}|${code}`] || null;
+      }
+
+      function updateProgress() {
+        const topo = TOPOLOGIES[state.tajo];
+        const totalUnique = topo.pumps.length;
+        let reported = 0;
+        topo.pumps.forEach((p) => {
+          if (getRecord(state.tajo, state.fecha, p.code)) reported++;
+        });
+        const pct = totalUnique ? Math.round((reported / totalUnique) * 100) : 0;
+        progressLabel.textContent = `${reported} de ${totalUnique} bombas reportadas`;
+        progressBar.style.width = `${pct}%`;
+        progressPct.textContent = `${pct}%`;
+      }
+
+      function applySvgTransform() {
+        const g = document.getElementById('svg-pan-zoom-group');
+        if (g) {
+          g.setAttribute('transform', `translate(${state.panX}, ${state.panY}) scale(${state.zoom})`);
+        }
+      }
+
+      function renderDiagram() {
+        const topo = TOPOLOGIES[state.tajo];
+        tajoBadge.textContent = topo.subtitle;
+        dateModeBadge.textContent = state.fecha === '2026-11-30'
+          ? `Fecha actual: ${state.fecha}`
+          : `Consulta histórica: ${state.fecha}`;
+
+        updateProgress();
+
+        let html = `
+          <defs>
+            <marker id="arrow-flow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#64748b" />
+            </marker>
+            <linearGradient id="water-grad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.35" />
+              <stop offset="100%" stop-color="#0284c7" stop-opacity="0.65" />
+            </linearGradient>
+            <linearGradient id="lagoon-grad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.28" />
+              <stop offset="100%" stop-color="#0369a1" stop-opacity="0.55" />
+            </linearGradient>
+          </defs>
+          <g id="svg-pan-zoom-group" transform="translate(${state.panX}, ${state.panY}) scale(${state.zoom})">
+        `;
+
+        // Bandas verticales de niveles
+        topo.levels.forEach((lvl) => {
+          html += `
+            <line x1="${lvl.x}" y1="64" x2="${lvl.x}" y2="565" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="4 6" />
+            <rect x="${lvl.x - 68}" y="24" width="136" height="28" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2" />
+            <text x="${lvl.x}" y="42" text-anchor="middle" font-size="11.5" font-weight="700" fill="#334155">${lvl.label}</text>
+          `;
+        });
+
+        // Ilustración Sumidero(s) a la izquierda
+        topo.sumideroY.forEach((sy, idx) => {
+          html += `
+            <g transform="translate(26, ${sy - 46})">
+              <rect x="0" y="0" width="90" height="92" rx="16" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+              <path d="M 12 46 Q 26 38 40 46 T 68 46 L 78 46 L 78 76 Q 78 82 72 82 L 18 82 Q 12 82 12 76 Z" fill="url(#water-grad)" />
+              <path d="M 14 48 Q 28 41 42 48 T 76 48" fill="none" stroke="#0284c7" stroke-width="2" stroke-linecap="round" />
+              <path d="M 18 60 Q 32 54 46 60 T 72 60" fill="none" stroke="#0369a1" stroke-width="1.5" stroke-opacity="0.7" stroke-linecap="round" />
+              <text x="45" y="25" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f172a">Sumidero</text>
+              ${topo.sumideroY.length > 1 ? `<text x="45" y="37" text-anchor="middle" font-size="9" font-weight="600" fill="#64748b">${idx === 0 ? 'Sector L4' : 'Sector L5/L6'}</text>` : ''}
+            </g>
+          `;
+        });
+
+        // Ilustración Destino (Laguna de Retención / Embalse) a la derecha
+        html += `
+          <g transform="translate(${topo.destino.x - 68}, ${topo.destino.y - 68})">
+            <rect x="0" y="0" width="136" height="136" rx="20" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+            <ellipse cx="68" cy="78" rx="48" ry="26" fill="url(#lagoon-grad)" stroke="#0284c7" stroke-width="1.5" />
+            <path d="M 36 74 Q 52 68 68 74 T 100 74" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" stroke-opacity="0.85" />
+            <path d="M 44 85 Q 58 80 72 85 T 94 85" fill="none" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round" stroke-opacity="0.7" />
+            <text x="68" y="28" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">${topo.destino.name}</text>
+            <text x="68" y="42" text-anchor="middle" font-size="9.5" font-weight="500" fill="#64748b">Descarga final</text>
+          </g>
+        `;
+
+        // Tuberías y flechas de flujo
+        topo.pipes.forEach((pipe) => {
+          const sw = pipe.thick ? 5 : 3.5;
+          let d;
+          if (pipe.curve) {
+            const mx = (pipe.from.x + pipe.to.x) / 2;
+            d = `M ${pipe.from.x} ${pipe.from.y} C ${mx} ${pipe.from.y}, ${mx} ${pipe.to.y}, ${pipe.to.x} ${pipe.to.y}`;
+          } else {
+            d = `M ${pipe.from.x} ${pipe.from.y} L ${pipe.to.x} ${pipe.to.y}`;
+          }
+          html += `
+            <path d="${d}" fill="none" stroke="${pipe.color}" stroke-opacity="0.22" stroke-width="${sw + 4}" stroke-linecap="round" />
+            <path d="${d}" fill="none" stroke="${pipe.color}" stroke-width="${sw}" stroke-linecap="round" class="rdb-pipe-flow" marker-end="url(#arrow-flow)" />
+          `;
+          // Etiqueta de línea en el punto medio
+          const lx = (pipe.from.x + pipe.to.x) / 2;
+          const ly = (pipe.from.y + pipe.to.y) / 2 - 12;
+          html += `
+            <rect x="${lx - 22}" y="${ly - 10}" width="44" height="16" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" />
+            <text x="${lx}" y="${ly + 1}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${pipe.color}">${pipe.label}</text>
+          `;
+        });
+
+        // Nodos de Bombas
+        topo.pumps.forEach((p) => {
+          const rec = getRecord(state.tajo, state.fecha, p.code);
+          const status = rec ? rec.estado : p.refStatus;
+          const stCol = STATUS_COLORS[status] || STATUS_COLORS.Operativa;
+          const isReported = !!rec;
+          const linesLabel = p.shared ? `${p.lines.join(' / ')} • Compartida` : `Línea ${p.lines[0]}`;
+          const sourceLabel = isReported ? 'Registro del día' : 'Vigente ref.';
+
+          html += `
+            <g class="rdb-pump-node" data-pump-code="${p.code}" transform="translate(${p.x - 90}, ${p.y - 52})">
+              <!-- Tarjeta principal -->
+              <rect class="rdb-node-card" x="0" y="0" width="180" height="104" rx="16" fill="#ffffff" stroke="${isReported ? '#94a3b8' : '#cbd5e1'}" stroke-width="1.6" />
+              <!-- Barra lateral semántica -->
+              <rect x="0" y="14" width="5" height="76" rx="2.5" fill="${stCol.dot}" />
+
+              <!-- Ícono técnico de bomba -->
+              <g transform="translate(15, 14)">
+                <rect x="0" y="0" width="30" height="30" rx="8" fill="${stCol.bg}" stroke="${stCol.border}" stroke-width="1" />
+                <circle cx="15" cy="16" r="7" fill="none" stroke="${stCol.text}" stroke-width="1.8" />
+                <path d="M 15 9 L 22 9 L 22 13" fill="none" stroke="${stCol.text}" stroke-width="1.8" stroke-linecap="round" />
+                <circle cx="15" cy="16" r="2.2" fill="${stCol.text}" />
+              </g>
+
+              <!-- Código y línea -->
+              <text x="53" y="27" font-size="13.5" font-weight="700" fill="#0f172a">${p.code}</text>
+              <text x="53" y="42" font-size="10" font-weight="600" fill="${p.shared ? '#4f46e5' : '#64748b'}">${linesLabel}</text>
+
+              <!-- Estado operativo -->
+              <g transform="translate(15, 54)">
+                <rect x="0" y="0" width="150" height="20" rx="6" fill="${stCol.bg}" />
+                <circle cx="9" cy="10" r="3.5" fill="${stCol.dot}" />
+                <text x="18" y="13.5" font-size="10" font-weight="700" fill="${stCol.text}">${status}</text>
+                <text x="144" y="13.5" text-anchor="end" font-size="9" font-weight="500" fill="#64748b">${sourceLabel}</text>
+              </g>
+
+              <!-- Badge independiente de captura -->
+              <g transform="translate(15, 80)">
+                <text x="0" y="12" font-size="9.5" font-weight="600" fill="#64748b">${p.level}</text>
+                ${isReported
+                  ? `<rect x="78" y="0" width="72" height="17" rx="8.5" fill="#ecfdf5" stroke="#34d399" stroke-width="1" />
+                     <text x="114" y="11.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#047857">✓ Reportada</text>`
+                  : `<rect x="78" y="0" width="72" height="17" rx="8.5" fill="#f8fafc" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3 2" />
+                     <text x="114" y="11.5" text-anchor="middle" font-size="9.5" font-weight="600" fill="#475569">○ Pendiente</text>`
+                }
+              </g>
+            </g>
+          `;
+        });
+
+        html += `</g>`;
+        svgEl.innerHTML = html;
+
+        // Asociar evento de clic a cada bomba
+        svgEl.querySelectorAll('.rdb-pump-node').forEach((node) => {
+          node.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const code = node.getAttribute('data-pump-code');
+            openPumpModal(code);
+          });
+        });
+      }
+
+      /* -------------------------------------------------------------------------
+       * 4. PAN & ZOOM DEL DIAGRAMA SVG
+       * ------------------------------------------------------------------------- */
+      let isPanning = false;
+      let startPan = { x: 0, y: 0 };
+
+      viewportEl.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('.rdb-pump-node')) return;
+        isPanning = true;
+        startPan = { x: e.clientX - state.panX, y: e.clientY - state.panY };
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (!isPanning) return;
+        state.panX = e.clientX - startPan.x;
+        state.panY = e.clientY - startPan.y;
+        applySvgTransform();
+      });
+      window.addEventListener('pointerup', () => { isPanning = false; });
+
+      viewportEl.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 0.1 : -0.1;
+        state.zoom = Math.min(1.8, Math.max(0.65, +(state.zoom + delta).toFixed(2)));
+        applySvgTransform();
+      }, { passive: false });
+
+      document.getElementById('btn-zoom-in').addEventListener('click', () => {
+        state.zoom = Math.min(1.8, +(state.zoom + 0.15).toFixed(2));
+        applySvgTransform();
+      });
+      document.getElementById('btn-zoom-out').addEventListener('click', () => {
+        state.zoom = Math.max(0.65, +(state.zoom - 0.15).toFixed(2));
+        applySvgTransform();
+      });
+      document.getElementById('btn-zoom-reset').addEventListener('click', () => {
+        state.zoom = 1;
+        state.panX = 0;
+        state.panY = 0;
+        applySvgTransform();
+      });
+
+      /* -------------------------------------------------------------------------
+       * 5. VISOR 3D INTERACTIVO (THREE.JS) + ANIMACIÓN "IRON MAN"
+       * ------------------------------------------------------------------------- */
+      const threeContainer = document.getElementById('three-container');
+      let scene, camera, renderer, animFrameId;
+      let assemblyRoot, skidBase, pumpBody, motorUnit, valveTrain, pulseRing;
+      let is3DInitialized = false;
+
+      // Control de cámara orbital suave
+      const camTarget = new THREE.Vector3(0, 0.75, 0);
+      const camDesiredTarget = new THREE.Vector3(0, 0.75, 0);
+      let spherical = { theta: 0.65, phi: 1.18, radius: 5.2 };
+      let desiredSpherical = { theta: 0.65, phi: 1.18, radius: 5.2 };
+      let isDragging3D = false;
+      let prevPointer3D = { x: 0, y: 0 };
+
+      // Estado de animación Iron Man
+      let assemblyProgress = 1;
+      let assemblyStartTime = 0;
+      const ASSEMBLY_DURATION = 900; // ms
+      let pulseTime = 0;
+
+      const FOCUS_PRESETS = {
+        pump: {
+          title: 'Bomba centrífuga (Prioridad)',
+          desc: 'Voluta espiral, bridas de succión/descarga, caja de rodamientos y eje principal.',
+          target: new THREE.Vector3(-0.2, 0.85, 0),
+          spherical: { theta: 0.55, phi: 1.18, radius: 4.1 }
+        },
+        motor: {
+          title: 'Motor eléctrico y acople',
+          desc: 'Carcasa aleteada de refrigeración, caja de bornes superior y guarda-acople amarillo.',
+          target: new THREE.Vector3(-1.85, 0.95, 0),
+          spherical: { theta: -0.75, phi: 1.12, radius: 4.3 }
+        },
+        valves: {
+          title: 'Tren de válvulas y descarga',
+          desc: 'Válvula de compuerta con volante rojo, válvula cheque, codos 90° y manómetro.',
+          target: new THREE.Vector3(1.55, 1.35, 0),
+          spherical: { theta: 0.85, phi: 1.12, radius: 4.5 }
+        },
+        full: {
+          title: 'Vista completa del conjunto',
+          desc: 'Patín estructural, bomba centrífuga, motor eléctrico y tren de válvulas ensamblados.',
+          target: new THREE.Vector3(0, 0.95, 0),
+          spherical: { theta: 0.68, phi: 1.15, radius: 6.8 }
+        }
+      };
+
+      function init3DViewer() {
+        if (is3DInitialized) return;
+        is3DInitialized = true;
+
+        scene = new THREE.Scene();
+        camera = new THREE.PerspectiveCamera(42, threeContainer.clientWidth / (threeContainer.clientHeight || 1), 0.1, 100);
+
+        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setSize(threeContainer.clientWidth, threeContainer.clientHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        threeContainer.appendChild(renderer.domElement);
+
+        // Iluminación metálica PBR de estudio técnico
+        const ambient = new THREE.AmbientLight(0xdbeafe, 0.55);
+        scene.add(ambient);
+
+        const keyLight = new THREE.DirectionalLight(0xffffff, 1.15);
+        keyLight.position.set(5, 8, 6);
+        keyLight.castShadow = true;
+        scene.add(keyLight);
+
+        const rimCyan = new THREE.DirectionalLight(0x38bdf8, 0.85);
+        rimCyan.position.set(-6, 4, -5);
+        scene.add(rimCyan);
+
+        const fillAmber = new THREE.PointLight(0xf59e0b, 0.45, 14);
+        fillAmber.position.set(3, 2, -4);
+        scene.add(fillAmber);
+
+        // Rejilla holográfica en el piso
+        const grid = new THREE.GridHelper(16, 24, 0x38bdf8, 0x1e293b);
+        grid.position.y = -0.02;
+        grid.material.opacity = 0.35;
+        grid.material.transparent = true;
+        scene.add(grid);
+
+        // Materiales industriales
+        const matSteelDark = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.72, roughness: 0.38 });
+        const matPumpBlue  = new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.55, roughness: 0.32 });
+        const matChrome    = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.18 });
+        const matMotor     = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, metalness: 0.6, roughness: 0.35 });
+        const matYellow    = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.35, roughness: 0.4 });
+        const matPipe      = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.78, roughness: 0.28 });
+        const matRedValve  = new THREE.MeshStandardMaterial({ color: 0xe11d48, metalness: 0.4, roughness: 0.35 });
+
+        assemblyRoot = new THREE.Group();
+        scene.add(assemblyRoot);
+
+        // 1. SKID BASE (Patín estructural)
+        skidBase = new THREE.Group();
+        const beamGeo = new THREE.BoxGeometry(5.2, 0.18, 0.22);
+        const beamFront = new THREE.Mesh(beamGeo, matSteelDark);
+        beamFront.position.set(-0.2, 0.09, 0.75);
+        const beamBack = new THREE.Mesh(beamGeo, matSteelDark);
+        beamBack.position.set(-0.2, 0.09, -0.75);
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(4.9, 0.08, 1.55), matSteelDark);
+        deck.position.set(-0.2, 0.2, 0);
+        skidBase.add(beamFront, beamBack, deck);
+
+        // Pernos de anclaje
+        const boltGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.08, 6);
+        [[-2.4, 0.75], [2.0, 0.75], [-2.4, -0.75], [2.0, -0.75]].forEach(([bx, bz]) => {
+          const b = new THREE.Mesh(boltGeo, matChrome);
+          b.position.set(bx, 0.24, bz);
+          skidBase.add(b);
+        });
+        assemblyRoot.add(skidBase);
+
+        // 2. PUMP BODY (PRIORIDAD CENTRAL: Bomba centrífuga)
+        pumpBody = new THREE.Group();
+        // Pedestal de bomba
+        const pumpPedestal = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.45, 0.75), matPumpBlue);
+        pumpPedestal.position.set(-0.2, 0.46, 0);
+        // Carcasa espiral / voluta
+        const volute = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.46, 28), matPumpBlue);
+        volute.rotation.z = Math.PI / 2;
+        volute.position.set(0.28, 0.96, 0);
+        // Tapa frontal con pernos perimetrales
+        const cover = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.08, 24), matChrome);
+        cover.rotation.z = Math.PI / 2;
+        cover.position.set(0.53, 0.96, 0);
+        for (let i = 0; i < 8; i++) {
+          const ang = (i / 8) * Math.PI * 2;
+          const pb = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.12, 6), matSteelDark);
+          pb.rotation.z = Math.PI / 2;
+          pb.position.set(0.54, 0.96 + Math.cos(ang) * 0.48, Math.sin(ang) * 0.48);
+          pumpBody.add(pb);
+        }
+        // Caja de rodamientos y eje
+        const bearingBox = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 0.78, 20), matPumpBlue);
+        bearingBox.rotation.z = Math.PI / 2;
+        bearingBox.position.set(-0.32, 0.96, 0);
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.55, 16), matChrome);
+        shaft.rotation.z = Math.PI / 2;
+        shaft.position.set(-0.85, 0.96, 0);
+        // Brida de descarga superior
+        const dischargeNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.45, 20), matPumpBlue);
+        dischargeNozzle.position.set(0.28, 1.52, 0);
+        const dischargeFlange = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.07, 20), matChrome);
+        dischargeFlange.position.set(0.28, 1.75, 0);
+        // Brida de succión frontal
+        const suctionNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.42, 20), matPumpBlue);
+        suctionNozzle.rotation.z = Math.PI / 2;
+        suctionNozzle.position.set(0.74, 0.96, 0);
+
+        pumpBody.add(pumpPedestal, volute, cover, bearingBox, shaft, dischargeNozzle, dischargeFlange, suctionNozzle);
+        assemblyRoot.add(pumpBody);
+
+        // 3. MOTOR UNIT (Motor eléctrico + guarda-acople amarillo)
+        motorUnit = new THREE.Group();
+        const motorBase = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.32, 0.85), matMotor);
+        motorBase.position.set(-1.85, 0.4, 0);
+        const motorBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 1.25, 24), matMotor);
+        motorBarrel.rotation.z = Math.PI / 2;
+        motorBarrel.position.set(-1.85, 0.96, 0);
+        // Aletas de refrigeración
+        for (let i = 0; i < 10; i++) {
+          const ang = (i / 10) * Math.PI * 2;
+          const fin = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.04, 0.08), matMotor);
+          fin.position.set(-1.85, 0.96 + Math.cos(ang) * 0.49, Math.sin(ang) * 0.49);
+          fin.rotation.x = -ang;
+          motorUnit.add(fin);
+        }
+        // Tapa ventilador trasera y caja de bornes superior
+        const fanCap = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.48, 0.26, 20), matSteelDark);
+        fanCap.rotation.z = Math.PI / 2;
+        fanCap.position.set(-2.55, 0.96, 0);
+        const termBox = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.26, 0.34), matSteelDark);
+        termBox.position.set(-1.75, 1.54, 0);
+        // Guarda-acople de seguridad amarillo
+        const guard = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.48, 16, 1, false, 0, Math.PI), matYellow);
+        guard.rotation.z = Math.PI / 2;
+        guard.rotation.x = -Math.PI / 2;
+        guard.position.set(-0.96, 0.96, 0);
+        const guardBase = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.4, 0.48), matYellow);
+        guardBase.position.set(-0.96, 0.76, 0);
+
+        motorUnit.add(motorBase, motorBarrel, fanCap, termBox, guard, guardBase);
+        assemblyRoot.add(motorUnit);
+
+        // 4. VALVE TRAIN (Tren de válvulas, bridas, volante rojo, manómetro)
+        valveTrain = new THREE.Group();
+        // Tubería vertical descarga + codo 90° + tramo horizontal
+        const vertPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.55, 18), matPipe);
+        vertPipe.position.set(0.28, 2.04, 0);
+        const elbow = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.15, 14, 18, Math.PI / 2), matPipe);
+        elbow.position.set(0.52, 2.28, 0);
+        elbow.rotation.z = Math.PI / 2;
+        const horizPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 1.65, 18), matPipe);
+        horizPipe.rotation.z = Math.PI / 2;
+        horizPipe.position.set(1.34, 2.52, 0);
+
+        // Válvula cheque (retención)
+        const checkBody = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.36, 18), matSteelDark);
+        checkBody.rotation.z = Math.PI / 2;
+        checkBody.position.set(0.95, 2.52, 0);
+
+        // Válvula de compuerta con volante rojo
+        const gateBody = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 0.32), matSteelDark);
+        gateBody.position.set(1.62, 2.52, 0);
+        const gateStem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.46, 12), matChrome);
+        gateStem.position.set(1.62, 2.86, 0);
+        const handwheel = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.035, 10, 20), matRedValve);
+        handwheel.rotation.x = Math.PI / 2;
+        handwheel.position.set(1.62, 3.08, 0);
+
+        // Manómetro en la descarga
+        const gaugeStem = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.22, 8), matChrome);
+        gaugeStem.position.set(0.52, 2.72, 0);
+        const gaugeDial = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.05, 18), matChrome);
+        gaugeDial.rotation.x = Math.PI / 2;
+        gaugeDial.position.set(0.52, 2.86, 0);
+
+        // Tubería de succión frontal + soporte
+        const sucPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 1.15, 18), matPipe);
+        sucPipe.rotation.z = Math.PI / 2;
+        sucPipe.position.set(1.52, 0.96, 0);
+        const sucFlange = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.07, 18), matChrome);
+        sucFlange.rotation.z = Math.PI / 2;
+        sucFlange.position.set(0.96, 0.96, 0);
+        const pipeSupport = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.72, 10), matSteelDark);
+        pipeSupport.position.set(1.75, 0.6, 0);
+
+        valveTrain.add(vertPipe, elbow, horizPipe, checkBody, gateBody, gateStem, handwheel, gaugeStem, gaugeDial, sucPipe, sucFlange, pipeSupport);
+        assemblyRoot.add(valveTrain);
+
+        // Anillo de pulso eléctrico cian para el acople ("Iron Man")
+        const pulseGeo = new THREE.RingGeometry(0.2, 0.35, 36);
+        const pulseMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0 });
+        pulseRing = new THREE.Mesh(pulseGeo, pulseMat);
+        pulseRing.rotation.x = -Math.PI / 2;
+        pulseRing.position.set(0, 0.3, 0);
+        scene.add(pulseRing);
+
+        // Eventos de órbita manual (mouse y táctil)
+        const dom = renderer.domElement;
+        dom.addEventListener('pointerdown', (e) => {
+          isDragging3D = true;
+          prevPointer3D = { x: e.clientX, y: e.clientY };
+        });
+        window.addEventListener('pointermove', (e) => {
+          if (!isDragging3D) return;
+          const dx = e.clientX - prevPointer3D.x;
+          const dy = e.clientY - prevPointer3D.y;
+          prevPointer3D = { x: e.clientX, y: e.clientY };
+          desiredSpherical.theta -= dx * 0.008;
+          desiredSpherical.phi = Math.max(0.35, Math.min(1.48, desiredSpherical.phi - dy * 0.008));
+        });
+        window.addEventListener('pointerup', () => { isDragging3D = false; });
+
+        dom.addEventListener('wheel', (e) => {
+          e.preventDefault();
+          desiredSpherical.radius = Math.max(2.8, Math.min(9.5, desiredSpherical.radius + e.deltaY * 0.004));
+        }, { passive: false });
+
+        window.addEventListener('resize', resize3DViewer);
+        animate3D();
+      }
+
+      function resize3DViewer() {
+        if (!is3DInitialized || !renderer || !camera) return;
+        const w = threeContainer.clientWidth;
+        const h = threeContainer.clientHeight;
+        if (w > 0 && h > 0) {
+          camera.aspect = w / h;
+          camera.updateProjectionMatrix();
+          renderer.setSize(w, h);
+        }
+      }
+
+      function triggerAssemblyAnimation() {
+        const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (reduceMotion) {
+          assemblyProgress = 1;
+          skidBase.position.set(0, 0, 0);
+          pumpBody.position.set(0, 0, 0);
+          motorUnit.position.set(0, 0, 0);
+          valveTrain.position.set(0, 0, 0);
+          return;
+        }
+        assemblyProgress = 0;
+        assemblyStartTime = performance.now();
+        pulseTime = 0;
+      }
+
+      function set3DFocus(focusKey) {
+        const preset = FOCUS_PRESETS[focusKey] || FOCUS_PRESETS.pump;
+        camDesiredTarget.copy(preset.target);
+        desiredSpherical = { ...preset.spherical };
+
+        document.getElementById('focus-title').textContent = preset.title;
+        document.getElementById('focus-desc').textContent = preset.desc;
+
+        document.querySelectorAll('.rdb-3d-pill').forEach((btn) => {
+          const active = btn.getAttribute('data-focus') === focusKey;
+          btn.className = active
+            ? 'rdb-3d-pill px-3 py-1.5 rounded-xl text-xs font-semibold transition border bg-sky-500 text-white border-sky-400 shadow-sm'
+            : 'rdb-3d-pill px-3 py-1.5 rounded-xl text-xs font-semibold transition border bg-slate-900/80 text-slate-200 border-slate-700 hover:bg-slate-800';
+        });
+      }
+
+      function easeOutBack(x) {
+        const c1 = 1.45;
+        const c3 = c1 + 1;
+        return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+      }
+
+      function animate3D() {
+        animFrameId = requestAnimationFrame(animate3D);
+        if (!renderer || !scene || !camera) return;
+
+        // Animación de ensamblaje Iron Man (~0.9s)
+        if (assemblyProgress < 1) {
+          const elapsed = performance.now() - assemblyStartTime;
+          assemblyProgress = Math.min(1, elapsed / ASSEMBLY_DURATION);
+
+          // Secuencia escalonada por módulo
+          const pSkid  = Math.min(1, assemblyProgress / 0.45);
+          const pPump  = Math.max(0, Math.min(1, (assemblyProgress - 0.12) / 0.55));
+          const pMotor = Math.max(0, Math.min(1, (assemblyProgress - 0.25) / 0.55));
+          const pValve = Math.max(0, Math.min(1, (assemblyProgress - 0.38) / 0.62));
+
+          skidBase.position.set(0, (1 - easeOutBack(pSkid)) * -2.2, 0);
+          pumpBody.position.set(0, (1 - easeOutBack(pPump)) * 2.4, (1 - easeOutBack(pPump)) * 1.8);
+          motorUnit.position.set((1 - easeOutBack(pMotor)) * -3.2, (1 - easeOutBack(pMotor)) * 0.8, 0);
+          valveTrain.position.set((1 - easeOutBack(pValve)) * 2.6, (1 - easeOutBack(pValve)) * 2.4, 0);
+
+          if (assemblyProgress >= 0.88 && pulseTime === 0) {
+            pulseTime = performance.now();
+          }
+        }
+
+        // Pulso cian de acople mecánico
+        if (pulseTime > 0) {
+          const pt = (performance.now() - pulseTime) / 480;
+          if (pt < 1) {
+            const s = 1 + pt * 11;
+            pulseRing.scale.set(s, s, 1);
+            pulseRing.material.opacity = (1 - pt) * 0.75;
+          } else {
+            pulseRing.material.opacity = 0;
+            pulseTime = 0;
+          }
+        }
+
+        // Interpolación suave de cámara
+        spherical.theta += (desiredSpherical.theta - spherical.theta) * 0.1;
+        spherical.phi += (desiredSpherical.phi - spherical.phi) * 0.1;
+        spherical.radius += (desiredSpherical.radius - spherical.radius) * 0.1;
+        camTarget.lerp(camDesiredTarget, 0.1);
+
+        camera.position.x = camTarget.x + spherical.radius * Math.sin(spherical.phi) * Math.sin(spherical.theta);
+        camera.position.y = camTarget.y + spherical.radius * Math.cos(spherical.phi);
+        camera.position.z = camTarget.z + spherical.radius * Math.sin(spherical.phi) * Math.cos(spherical.theta);
+        camera.lookAt(camTarget);
+
+        renderer.render(scene, camera);
+      }
+
+      document.querySelectorAll('.rdb-3d-pill').forEach((btn) => {
+        btn.addEventListener('click', () => set3DFocus(btn.getAttribute('data-focus')));
+      });
+      document.getElementById('btn-reassemble').addEventListener('click', triggerAssemblyAnimation);
+
+      // Botón colapsar/mostrar 3D en móvil
+      const btnToggle3D = document.getElementById('btn-toggle-3d-mobile');
+      let mobile3DVisible = true;
+      btnToggle3D.addEventListener('click', () => {
+        mobile3DVisible = !mobile3DVisible;
+        threeContainer.classList.toggle('hidden', !mobile3DVisible);
+        document.getElementById('viewer-controls-bar').classList.toggle('hidden', !mobile3DVisible);
+        btnToggle3D.textContent = mobile3DVisible ? 'Ocultar 3D' : 'Mostrar 3D';
+        if (mobile3DVisible) setTimeout(resize3DViewer, 50);
+      });
+
+      /* -------------------------------------------------------------------------
+       * 6. MODAL, FORMULARIO Y VALIDACIONES ESTRICTAS
+       * ------------------------------------------------------------------------- */
+      function updateViewerStatusBadge(estado) {
+        const dot = document.getElementById('viewer-status-dot');
+        const txt = document.getElementById('viewer-status-text');
+        const map = {
+          Operativa: { cls: 'bg-emerald-400', label: 'Operativa' },
+          Standby:   { cls: 'bg-amber-400', label: 'Standby' },
+          Down:      { cls: 'bg-rose-400', label: 'Down' }
+        };
+        const cfg = map[estado] || { cls: 'bg-slate-400', label: 'Sin estado' };
+        dot.className = `w-2 h-2 rounded-full ${cfg.cls}`;
+        txt.textContent = cfg.label;
+      }
+
+      function clearErrors() {
+        ['err-estado', 'err-h-op', 'err-h-stby', 'err-h-down', 'err-total', 'err-motivo-stby', 'err-motivo-down']
+          .forEach((id) => {
+            const el = document.getElementById(id);
+            el.textContent = '';
+            el.classList.add('hidden');
+          });
+      }
+
+      function showError(id, msg) {
+        const el = document.getElementById(id);
+        el.textContent = msg;
+        el.classList.remove('hidden');
+      }
+
+      function updateHoursSummary() {
+        const op = parseFloat(inputHOp.value) || 0;
+        const stby = parseFloat(inputHStby.value) || 0;
+        const down = parseFloat(inputHDown.value) || 0;
+        const total = +(op + stby + down).toFixed(2);
+
+        document.getElementById('hours-summary-text').textContent = `Total: ${total.toFixed(1)} / 24 h`;
+        document.getElementById('bar-op').style.width = `${Math.min(100, (op / 24) * 100)}%`;
+        document.getElementById('bar-stby').style.width = `${Math.min(100, (stby / 24) * 100)}%`;
+        document.getElementById('bar-down').style.width = `${Math.min(100, (down / 24) * 100)}%`;
+
+        const deltaEl = document.getElementById('hours-delta-text');
+        if (total === 24) {
+          deltaEl.textContent = '✓ Período de 24 horas completo.';
+          deltaEl.className = 'text-[11px] text-emerald-700 font-semibold mt-1.5';
+        } else if (total < 24) {
+          deltaEl.textContent = `Faltan ${(24 - total).toFixed(1)} h para completar el período.`;
+          deltaEl.className = 'text-[11px] text-slate-500 mt-1.5';
+        } else {
+          deltaEl.textContent = `Excede el período en ${(total - 24).toFixed(1)} h.`;
+          deltaEl.className = 'text-[11px] text-rose-600 font-semibold mt-1.5';
+        }
+
+        // Mostrar/ocultar motivos condicionales
+        wrapMotivoStby.classList.toggle('hidden', !(stby > 0));
+        wrapMotivoDown.classList.toggle('hidden', !(down > 0));
+      }
+
+      function openPumpModal(code) {
+        const topo = TOPOLOGIES[state.tajo];
+        const pump = topo.pumps.find((p) => p.code === code);
+        if (!pump) return;
+
+        state.activePump = pump;
+        state.isDirty = false;
+        clearErrors();
+
+        const rec = getRecord(state.tajo, state.fecha, code);
+
+        document.getElementById('form-pump-code').textContent = `Bomba ${pump.code}`;
+        document.getElementById('form-context-meta').textContent =
+          `Tajo ${topo.name} • ${pump.shared ? `Líneas ${pump.lines.join(' / ')} (Compartida)` : `Línea ${pump.lines[0]}`} • ${pump.level} • ${state.fecha}`;
+
+        const modeBadge = document.getElementById('form-mode-badge');
+        if (rec) {
+          modeBadge.textContent = 'Editando registro existente';
+          modeBadge.className = 'px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800';
+        } else {
+          modeBadge.textContent = 'Nuevo registro';
+          modeBadge.className = 'px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-100 text-sky-800';
+        }
+
+        document.getElementById('shared-pump-notice').classList.toggle('hidden', !pump.shared);
+
+        // Cargar valores (o limpiar para nuevo registro)
+        formEl.querySelectorAll('input[name="estado"]').forEach((r) => {
+          r.checked = rec ? r.value === rec.estado : false;
+        });
+        inputHOp.value = rec ? rec.hOp : '';
+        inputHStby.value = rec ? rec.hStby : '';
+        inputHDown.value = rec ? rec.hDown : '';
+        selectMotivoStby.value = rec ? rec.motivoStby : '';
+        selectMotivoDown.value = rec ? rec.motivoDown : '';
+        inputObs.value = rec ? rec.obs : '';
+
+        const traceEl = document.getElementById('record-trace');
+        if (rec) {
+          traceEl.textContent = `ID_ENVIO: ${rec.idEnvio} • Última actualización: ${rec.updatedBy} (${rec.updatedAt})`;
+          traceEl.classList.remove('hidden');
+        } else {
+          traceEl.classList.add('hidden');
+        }
+
+        updateViewerStatusBadge(rec ? rec.estado : pump.refStatus);
+        updateHoursSummary();
+
+        // Mostrar modal e inicializar 3D
+        modalEl.classList.remove('hidden');
+        modalEl.classList.add('flex');
+
+        setTimeout(() => {
+          init3DViewer();
+          resize3DViewer();
+          set3DFocus('pump');
+          triggerAssemblyAnimation();
+        }, 30);
+      }
+
+      function closePumpModalForce() {
+        modalEl.classList.add('hidden');
+        modalEl.classList.remove('flex');
+        state.activePump = null;
+        state.isDirty = false;
+      }
+
+      function requestSafeAction(actionFn, message) {
+        if (!state.isDirty) {
+          actionFn();
+          return;
+        }
+        state.pendingAction = actionFn;
+        document.getElementById('confirm-dialog-msg').textContent = message;
+        confirmDialog.classList.remove('hidden');
+        confirmDialog.classList.add('flex');
+      }
+
+      document.getElementById('btn-confirm-stay').addEventListener('click', () => {
+        confirmDialog.classList.add('hidden');
+        confirmDialog.classList.remove('flex');
+        state.pendingAction = null;
+      });
+      document.getElementById('btn-confirm-discard').addEventListener('click', () => {
+        confirmDialog.classList.add('hidden');
+        confirmDialog.classList.remove('flex');
+        const fn = state.pendingAction;
+        state.pendingAction = null;
+        state.isDirty = false;
+        if (fn) fn();
+      });
+
+      // Detectar edición en el formulario
+      formEl.addEventListener('input', () => {
+        state.isDirty = true;
+        updateHoursSummary();
+      });
+      formEl.addEventListener('change', (e) => {
+        state.isDirty = true;
+        if (e.target.name === 'estado') {
+          updateViewerStatusBadge(e.target.value);
+        }
+        updateHoursSummary();
+      });
+
+      document.getElementById('btn-close-modal').addEventListener('click', () => {
+        requestSafeAction(closePumpModalForce, 'Tienes cambios sin guardar en esta bomba. ¿Deseas descartarlos y cerrar?');
+      });
+      document.getElementById('btn-cancel-form').addEventListener('click', () => {
+        requestSafeAction(closePumpModalForce, 'Tienes cambios sin guardar en esta bomba. ¿Deseas descartarlos y cerrar?');
+      });
+
+      // Validación y guardado simulado en SharePoint BomRegistrosForm
+      btnSave.addEventListener('click', () => {
+        if (state.isSaving || !state.activePump) return;
+        clearErrors();
+
+        let valid = true;
+        const estadoEl = formEl.querySelector('input[name="estado"]:checked');
+        const estado = estadoEl ? estadoEl.value : '';
+        if (!estado) {
+          showError('err-estado', 'Selecciona el estado operativo de la bomba.');
+          valid = false;
+        }
+
+        // Diferenciar campo vacío de 0 confirmado
+        const parseField = (input, errId) => {
+          const raw = input.value.trim();
+          if (raw === '') {
+            showError(errId, 'Ingresa un valor (usa 0 si aplica).');
+            valid = false;
+            return null;
+          }
+          const num = Number(raw);
+          if (Number.isNaN(num) || num < 0 || num > 24) {
+            showError(errId, 'Debe estar entre 0 y 24.');
+            valid = false;
+            return null;
+          }
+          return num;
+        };
+
+        const hOp = parseField(inputHOp, 'err-h-op');
+        const hStby = parseField(inputHStby, 'err-h-stby');
+        const hDown = parseField(inputHDown, 'err-h-down');
+
+        if (hOp !== null && hStby !== null && hDown !== null) {
+          const sum = +(hOp + hStby + hDown).toFixed(2);
+          if (sum !== 24) {
+            showError('err-total', `La suma de horas es ${sum} h. Para el reporte diario debe ser exactamente 24 h.`);
+            valid = false;
+          }
+        }
+
+        let motivoStby = '';
+        if (hStby > 0) {
+          motivoStby = selectMotivoStby.value;
+          if (!motivoStby) {
+            showError('err-motivo-stby', 'Selecciona el motivo de standby.');
+            valid = false;
+          }
+        }
+
+        let motivoDown = '';
+        if (hDown > 0) {
+          motivoDown = selectMotivoDown.value;
+          if (!motivoDown) {
+            showError('err-motivo-down', 'Selecciona el motivo Down.');
+            valid = false;
+          }
+        }
+
+        if (!valid) return;
+
+        // Simular POST/PATCH a SharePoint con bloqueo anti-doble clic
+        state.isSaving = true;
+        btnSave.disabled = true;
+        saveBtnText.textContent = 'Guardando en SharePoint...';
+
+        setTimeout(() => {
+          const key = `${state.tajo}|${state.fecha}|${state.activePump.code}`;
+          const existing = recordsDB[key];
+          const nowStr = `${state.fecha} ${new Date().toTimeString().slice(0, 5)} COT`;
+
+          recordsDB[key] = {
+            estado,
+            hOp,
+            hStby,
+            motivoStby: hStby > 0 ? motivoStby : '',
+            hDown,
+            motivoDown: hDown > 0 ? motivoDown : '',
+            obs: inputObs.value.trim(),
+            idEnvio: existing ? existing.idEnvio : `ENV-${state.fecha.replace(/-/g, '')}-${state.tajo}-${Math.floor(10 + Math.random() * 89)}`,
+            updatedBy: 'Zuleta, Dilson',
+            updatedAt: nowStr
+          };
+
+          state.isSaving = false;
+          btnSave.disabled = false;
+          saveBtnText.textContent = 'Guardar registro';
+
+          const savedCode = state.activePump.code;
+          closePumpModalForce();
+          renderDiagram();
+          showToast(`Registro guardado en BomRegistrosForm (Bomba ${savedCode})`);
+        }, 550);
+      });
+
+      /* -------------------------------------------------------------------------
+       * 7. CAMBIO DE TAJO / FECHA Y TOASTS
+       * ------------------------------------------------------------------------- */
+      selectTajo.addEventListener('change', (e) => {
+        const nextTajo = e.target.value;
+        state.tajo = nextTajo;
+        state.zoom = 1;
+        state.panX = 0;
+        state.panY = 0;
+        renderDiagram();
+      });
+
+      inputFecha.addEventListener('change', (e) => {
+        state.fecha = e.target.value || '2026-11-30';
+        renderDiagram();
+      });
+
+      function showToast(msg) {
+        const container = document.getElementById('toast-container');
+        const el = document.createElement('div');
+        el.className = 'rdb-toast pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl bg-slate-900 text-white text-sm font-medium shadow-lg border border-slate-700';
+        el.innerHTML = `<span class="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0"></span><span>${msg}</span>`;
+        container.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          el.style.transition = 'opacity 0.3s ease';
+          setTimeout(() => el.remove(), 300);
+        }, 3200);
+      }
+
+      // Render inicial
+      renderDiagram();
+    })();
+  </script>
+</body>
+</html>

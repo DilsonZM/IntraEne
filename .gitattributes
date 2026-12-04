@@ -1,0 +1,49 @@
+# ============================================================
+#  Normalización de finales de línea
+# ============================================================
+# El proyecto se edita en Windows y convive con OneDrive. Sin esta
+# regla, Git marca como modificados archivos que solo cambiaron de
+# CRLF a LF y el diff se vuelve ilegible.
+* text=auto
+
+# Scripts de Windows: SIEMPRE CRLF. Un .ps1 con LF puede fallar al
+# ejecutarse con powershell.exe en algunas configuraciones.
+*.ps1   text eol=crlf
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+*.aspx  text eol=crlf
+
+# Código servido al navegador: LF. No afecta a la ejecución y evita
+# ruido de diff entre equipos.
+*.js    text eol=lf
+*.css   text eol=lf
+*.json  text eol=lf
+*.md    text eol=lf
+
+# ---------- Binarios: nunca tocar ----------
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.woff  binary
+*.woff2 binary
+*.ttf   binary
+*.eot   binary
+*.pdf   binary
+*.xlsx  binary
+*.docx  binary
+*.kmz   binary
+*.zip   binary
+
+# El SVG es texto: se normaliza para que el diff sea útil.
+*.svg   text eol=lf
+
+# ---------- Exclusiones de empaquetado ----------
+# Archivos que NO deben entrar en el paquete exportado (git archive / .zip).
+# El paquete de entrega SÍ incluye tools/ porque al mover el proyecto a otro
+# equipo se necesita.
+snapshots/      export-ignore
+entrega/        export-ignore
+_restore-*/     export-ignore
+DocExt/_magnex/ export-ignore

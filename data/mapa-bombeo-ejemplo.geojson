@@ -1,0 +1,150 @@
+{
+  "type": "FeatureCollection",
+  "name": "mapa-bombeo-puntos-tajos-cerrejon",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "PATILLA",
+        "nombre": "Patilla",
+        "zona": "Zona Centro",
+        "tipo": "tajo",
+        "aproximado": false,
+        "fuente": "[WGS84] Coordenada fijada por el usuario sobre el mapa; polígono oficial pendiente de Topografía/GIS"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -72.71335969975783,
+          11.050530680255102
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "EWP",
+        "nombre": "EWP",
+        "zona": "Zona Centro",
+        "tipo": "tajo",
+        "aproximado": false,
+        "fuente": "[WGS84] Coordenada fijada por el usuario sobre el mapa; polígono oficial pendiente de Topografía/GIS"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -72.66857673921683,
+          11.090771182102637
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "OREGANAL",
+        "nombre": "Oreganal",
+        "zona": "Zona Sur",
+        "tipo": "tajo",
+        "aproximado": false,
+        "fuente": "[WGS84] Coordenada fijada por el usuario sobre el mapa; polígono oficial pendiente de Topografía/GIS"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -72.72421464089733,
+          10.980839850340725
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "TAJO-100",
+        "nombre": "Tajo 100",
+        "zona": "Zona Sur",
+        "tipo": "tajo",
+        "aproximado": false,
+        "fuente": "[WGS84] Coordenada fijada por el usuario sobre el mapa; polígono oficial pendiente de Topografía/GIS"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -72.71053743326118,
+          11.026447229057021
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "COMUNEROS",
+        "nombre": "Comuneros",
+        "zona": "Zona Sur (por confirmar)",
+        "tipo": "tajo",
+        "aproximado": false,
+        "fuente": "[WGS84] Coordenada fijada por el usuario sobre el mapa; polígono oficial pendiente de Topografía/GIS"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -72.68597948299141,
+          11.031936761284761
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "ANNEX",
+        "nombre": "Annex",
+        "zona": "Zona Norte",
+        "tipo": "tajo",
+        "aproximado": false,
+        "fuente": "[WGS84] Coordenada fijada por el usuario sobre el mapa; polígono oficial pendiente de Topografía/GIS"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -72.63877967315106,
+          11.049254560027341
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "TABACO",
+        "nombre": "Tabaco",
+        "zona": "Zona Norte",
+        "tipo": "tajo",
+        "aproximado": false,
+        "fuente": "[WGS84] Coordenada fijada por el usuario sobre el mapa; polígono oficial pendiente de Topografía/GIS"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -72.57583260576286,
+          11.125661386894011
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "LA-PUENTE",
+        "nombre": "La Puente",
+        "zona": "Zona Norte",
+        "tipo": "tajo",
+        "aproximado": false,
+        "fuente": "[WGS84] Coordenada fijada por el usuario sobre el mapa; polígono oficial pendiente de Topografía/GIS"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -72.54038693310449,
+          11.147260788876038
+        ]
+      }
+    }
+  ]
+}

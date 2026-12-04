@@ -1,0 +1,201 @@
+﻿/* ============================================================================
+   ESTILO DE LAS CONFIRMACIONES (SweetAlert2)
+   ----------------------------------------------------------------------------
+   Se cargan solo en Registro-Diario.aspx. Sustituyen la caja nativa del
+   navegador por un diálogo con la identidad de la intranet: fondo blanco,
+   borde Stone, título negro y botones Teal/Rojo de la paleta corporativa.
+   ============================================================================ */
+
+.rd-swal-popup.swal2-popup {
+    width: min(460px, calc(100vw - 32px));
+    padding: 22px 24px 18px;
+    border: 1px solid #BEA791;
+    border-radius: 14px;
+    background: #FFFFFF;
+    box-shadow: 0 24px 60px rgba(16, 28, 38, .34);
+    font-family: "Segoe UI", Arial, sans-serif;
+}
+
+.rd-swal-titulo.swal2-title {
+    margin: 0 0 6px;
+    padding: 0;
+    color: #000000;
+    font-size: 1.02rem;
+    font-weight: 700;
+    line-height: 1.3;
+    letter-spacing: -.01em;
+    text-align: left;
+}
+
+.rd-swal-texto.swal2-html-container {
+    margin: 0;
+    padding: 0;
+    color: #3f4b57;
+    font-size: .84rem;
+    font-weight: 400;
+    line-height: 1.5;
+    text-align: left;
+}
+
+/* Cuerpo con icono a la izquierda cuando se pasa `icono`. */
+.rd-swal-cuerpo {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin-top: 10px;
+}
+.rd-swal-glifo {
+    flex: 0 0 auto;
+    width: 34px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9px;
+    background: #EDEDED;
+    color: #5b6b78;
+    font-size: .95rem;
+    font-weight: 900;
+}
+
+/* Icono de estado: SweetAlert dibuja un círculo grande; se reduce y se
+   alinea a la izquierda para que el diálogo no parezca una alerta de sistema. */
+.rd-swal-popup .swal2-icon {
+    width: 38px;
+    height: 38px;
+    margin: 0 12px 0 0;
+    float: left;
+    border-width: 3px;
+}
+.rd-swal-popup .swal2-icon .swal2-icon-content {
+    font-size: 1.5rem;
+}
+.rd-swal-popup .swal2-icon.swal2-error {
+    border-color: #BC3D17;
+    color: #BC3D17;
+}
+.rd-swal-popup .swal2-icon.swal2-success {
+    border-color: #30903A;
+    color: #30903A;
+}
+.rd-swal-popup .swal2-icon.swal2-info {
+    border-color: #00649E;
+    color: #00649E;
+}
+
+/* ---------- Botones ----------
+   SweetAlert 11 ya NO añade la clase `swal2-styled` a los botones: solo
+   `swal2-confirm` / `swal2-cancel`. Sus reglas usan
+     div:where(.swal2-container) button:where(.swal2-confirm)
+   y `:where()` no suma especificidad, pero el `div` y el `button` sí, así que
+   un selector de dos clases pierde. Por eso aquí se replica la estructura
+   (popup > acciones > button) con `!important` en los cuatro valores que el
+   navegador pinta por defecto en un <button> (fondo, borde, padding y
+   tipografía). */
+
+.rd-swal-acciones.swal2-actions {
+    width: 100% !important;
+    margin: 18px 0 0 !important;
+    gap: 8px !important;
+    justify-content: flex-end !important;
+}
+
+.rd-swal-popup .rd-swal-acciones button.rd-swal-btn {
+    min-width: 108px !important;
+    margin: 0 !important;
+    padding: 9px 18px !important;
+    border-radius: 9px !important;
+    border-width: 1px !important;
+    border-style: solid !important;
+    box-shadow: none !important;
+    background-image: none !important;
+    font-family: "Segoe UI", Arial, sans-serif !important;
+    font-size: .8rem !important;
+    font-weight: 700 !important;
+    line-height: 1.4 !important;
+    letter-spacing: .01em !important;
+    text-transform: none !important;
+    cursor: pointer !important;
+    transition: background-color .15s ease, border-color .15s ease, transform .1s ease !important;
+}
+.rd-swal-popup .rd-swal-acciones button.rd-swal-btn:active {
+    transform: translateY(1px) !important;
+    background-image: none !important;
+}
+.rd-swal-popup .rd-swal-acciones button.rd-swal-btn:focus-visible {
+    outline: 2px solid #00649E !important;
+    outline-offset: 2px !important;
+    box-shadow: none !important;
+}
+
+/* Aceptar (acción normal): Teal de la paleta. */
+.rd-swal-popup .rd-swal-acciones button.rd-swal-btn-ok,
+.rd-swal-popup .rd-swal-acciones button.rd-swal-btn-ok.swal2-confirm {
+    background-color: #00AFAA !important;
+    border-color: #00AFAA !important;
+    color: #FFFFFF !important;
+}
+.rd-swal-popup .rd-swal-acciones button.rd-swal-btn-ok:hover,
+.rd-swal-popup .rd-swal-acciones button.rd-swal-btn-ok.swal2-confirm:hover {
+    background-color: #00918D !important;
+    border-color: #00918D !important;
+    background-image: none !important;
+}
+
+/* Aceptar destructivo: Rojo de la paleta. Gana por la clase del popup. */
+.rd-swal-popup--peligro .rd-swal-acciones button.rd-swal-btn-ok,
+.rd-swal-popup--peligro .rd-swal-acciones button.rd-swal-btn-ok.swal2-confirm {
+    background-color: #BC3D17 !important;
+    border-color: #BC3D17 !important;
+    color: #FFFFFF !important;
+}
+.rd-swal-popup--peligro .rd-swal-acciones button.rd-swal-btn-ok:hover,
+.rd-swal-popup--peligro .rd-swal-acciones button.rd-swal-btn-ok.swal2-confirm:hover {
+    background-color: #A33413 !important;
+    border-color: #A33413 !important;
+    background-image: none !important;
+}
+
+/* Cancelar: blanco con borde Stone, el mismo lenguaje que los botones
+   secundarios de la intranet. */
+.rd-swal-popup .rd-swal-acciones button.rd-swal-btn-cancelar,
+.rd-swal-popup .rd-swal-acciones button.rd-swal-btn-cancelar.swal2-cancel {
+    background-color: #FFFFFF !important;
+    border-color: #BEA791 !important;
+    color: #3f4b57 !important;
+}
+.rd-swal-popup .rd-swal-acciones button.rd-swal-btn-cancelar:hover,
+.rd-swal-popup .rd-swal-acciones button.rd-swal-btn-cancelar.swal2-cancel:hover {
+    background-color: #F5F2EF !important;
+    border-color: #A8917B !important;
+    background-image: none !important;
+}
+/* ---------- Ajustes finos ---------- */
+
+/* El contenedor de SweetAlert debe quedar por encima del modal de
+   administración (z-index 90) y por debajo del toast (1200), para que los
+   mensajes de resultado sigan siendo visibles. */
+.swal2-container {
+    z-index: 1100 !important;
+}
+
+.rd-swal-popup .swal2-close {
+    color: #7b8b99;
+    font-size: 1.6rem;
+}
+.rd-swal-popup .swal2-close:hover { color: #000000; }
+
+/* Tablet: el diálogo no debe desbordar ni generar scroll horizontal. */
+@media (max-width: 640px) {
+    .rd-swal-popup.swal2-popup {
+        width: calc(100vw - 24px);
+        padding: 18px 18px 14px;
+    }
+    .rd-swal-popup .rd-swal-acciones button.rd-swal-btn {
+        min-width: 0 !important;
+        flex: 1 1 auto !important;
+        padding: 10px 12px !important;
+        font-size: .78rem !important;
+    }
+    .rd-swal-acciones.swal2-actions { gap: 8px !important; }
+}
