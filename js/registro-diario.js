@@ -677,18 +677,108 @@
         return "Sin estado";
     }
 
-    /* Códigos de motivo: MISMA tabla que usa el resto del sistema
-       (CONFIG.historico.codigosMotivo). No se crea una lista paralela. */
+    /* ---------- Catálogo de motivos (BomCod, v15.70) ----------
+       FUENTE OFICIAL: la lista `BomCod` de SharePoint, leída por
+       `SPApi.getCatalogoCodigos()`. Aquí solo se CONSULTA la caché ya
+       normalizada: estas funciones son síncronas porque las usan los
+       pintados, que no pueden esperar una promesa.
+
+       `CONFIG.historico.codigosMotivo` queda únicamente como respaldo de
+       lectura dentro de `SPApi.descripcionMotivo()` mientras el catálogo
+       todavía no ha llegado. No se mantiene un segundo catálogo activo. */
     function catalogoCodigos() {
+        var api = window.SPApi;
+        if (api && typeof api.codigosSeleccionables === "function") {
+            /* Sin estado se devuelve el catálogo completo, que es lo que
+               necesitan los consumidores que solo quieren listar códigos. */
+            var todos = [];
+            ["down", "standby"].forEach(function (k) {
+                api.codigosSeleccionables(k).forEach(function (c) {
+                    if (!todos.some(function (x) { return x.codigo === c.codigo; })) {
+                        todos.push({ codigo: c.codigo, texto: c.descripcion });
+                    }
+                });
+            });
+            if (todos.length) {
+                todos.sort(function (a, b) {
+                    return String(a.codigo).localeCompare(String(b.codigo), "es", { numeric: true });
+                });
+                return todos;
+            }
+        }
+        /* Respaldo mientras no hay catálogo: la tabla de la configuración. */
         var cfg = (window.CONFIG && CONFIG.historico && CONFIG.historico.codigosMotivo) || {};
         return Object.keys(cfg).map(function (k) {
             return { codigo: String(k), texto: cfg[k] };
         }).sort(function (a, b) { return Number(a.codigo) - Number(b.codigo); });
     }
 
+    /* Códigos SELECCIONABLES para un estado ('Down' | 'Standby').
+       Solo activos y del tipo correspondiente (o Ambos), con el formato
+       «Código · Descripción» que se pinta en el `<option>`. */
+    function codigosParaEstado(estadoVisible) {
+        var api = window.SPApi;
+        var clave = normalizarEstado(estadoVisible);
+        if (!api || typeof api.codigosSeleccionables !== "function") return [];
+        return api.codigosSeleccionables(clave).map(function (c) {
+            return {
+                codigo: c.codigo,
+                texto: c.descripcion,
+                etiqueta: c.codigo + " · " + (c.descripcion || "")
+            };
+        });
+    }
+
+    /* Busca un código en el catálogo COMPLETO (incluye inactivos). */
+    function codigoDelCatalogo(codigo) {
+        var api = window.SPApi;
+        if (!api || typeof api.codigoEnCatalogo !== "function") return null;
+        return api.codigoEnCatalogo(codigo);
+    }
+
     function descripcionCodigo(codigo) {
+        var api = window.SPApi;
+        if (api && typeof api.descripcionMotivo === "function") {
+            return api.descripcionMotivo(codigo);
+        }
         var cfg = (window.CONFIG && CONFIG.historico && CONFIG.historico.codigosMotivo) || {};
         return cfg[String(codigo || "").trim()] || "";
+    }
+
+    /* Estado de la caché del catálogo, para poder avisar en la interfaz:
+       «catálogo local», «sin catálogo», etc. */
+    function estadoCatalogo() {
+        var api = window.SPApi;
+        if (api && typeof api.estadoCatalogoCodigos === "function") {
+            return api.estadoCatalogoCodigos();
+        }
+        return { cargado: false, origen: "", cuando: "", total: 0 };
+    }
+
+    /* Arranque del catálogo de motivos. Idempotente: si ya está cargado no
+       vuelve a pedir nada. Deja el catálogo listo antes de que el técnico
+       abra un modal. */
+    function cargarCatalogoInicial() {
+        var api = window.SPApi;
+        if (!api || typeof api.getCatalogoCodigos !== "function") return;
+        api.getCatalogoCodigos(false).then(function (cat) {
+            if (!cat || !cat.cargado) {
+                console.warn("[Codigos] Sin catálogo de motivos disponible "
+                    + "(ni SharePoint ni copia local).");
+            }
+        }).catch(function () { /* nunca rompe el arranque */ });
+    }
+
+    /* Aviso cuando no hay NINGÚN catálogo: ni SharePoint ni copia local. Sin
+       motivos no se puede reportar Standby ni Down, así que se dice claro en
+       lugar de dejar un desplegable vacío sin explicación. */
+    function avisarCatalogoVacio() {
+        var est = estadoCatalogo();
+        if (est && est.cargado && est.total > 0) return false;
+        mostrarToast("Los motivos no están disponibles: no se ha descargado el "
+            + "catálogo de códigos y no hay copia local. Conéctate a la red "
+            + "corporativa para cargarlo.", "error");
+        return true;
     }
 
     /* ---------- Puente con la configuración existente ---------- */
@@ -5248,6 +5338,140 @@
     }
 
     /* ============================================================
+       REFRESCO DEL CATÁLOGO DE MOTIVOS EN VIVO (v15.70)
+       ------------------------------------------------------------
+       Cuando alguien agrega, edita o desactiva un código en `BomCod`, la
+       compuerta detecta el cambio de sello y llama aquí.
+
+       QUÉ HACE
+         · Relee el catálogo (`getCatalogoCodigos(true)`), sin tocar la matriz
+           ni el diagrama.
+         · Repuebla los DOS desplegables del formulario de horas y el del modal
+           de estado SI están abiertos, CONSERVANDO lo que el técnico ya
+           digitó: horas, observaciones y selección de estado no se tocan.
+         · Si el motivo elegido dejó de ser válido (código desactivado o
+           cambiado de tipo), lo conserva visible marcado como inactivo y avisa
+           antes de guardar. Nunca borra una selección por su cuenta.
+
+       QUÉ NO HACE
+         · No cierra el modal, no recarga la página, no pierde el borrador.
+       ============================================================ */
+    function refrescarCatalogoEnVivo() {
+        var api = window.SPApi;
+        if (!api || typeof api.getCatalogoCodigos !== "function") return Promise.resolve();
+
+        var modal = $("[data-rd-modal]");
+        var habiaModal = !!(modal && !modal.hidden && estado.bombaAbierta);
+        /* Qué está digitado ahora, para restaurarlo tras repoblar. */
+        var instantanea = null;
+        if (habiaModal) {
+            instantanea = {
+                estado: estado.bombaAbierta.codigo,
+                codigoStandby: valorDe(modal, "codigoStandby"),
+                codigoDown: valorDe(modal, "codigoDown"),
+                horasOperacion: valorDe(modal, "horasOperacion"),
+                horasStandby: valorDe(modal, "horasStandby"),
+                horasDown: valorDe(modal, "horasDown"),
+                observaciones: valorDe(modal, "observaciones")
+            };
+        }
+
+        return api.getCatalogoCodigos(true).then(function () {
+            /* 1) Modal de estado: repoblar el motivo del estado elegido. */
+            if (habiaModal && estado.modo === "estado") {
+                repoblarMotivoEstado(modal);
+                avisarSiSeleccionInvalida(modal);
+                return;
+            }
+            /* 2) Modal de horas: repoblar los dos selectores de motivo. */
+            if (habiaModal) {
+                repoblarMotivosHoras(modal, instantanea);
+                avisarSiSeleccionInvalida(modal);
+            }
+            /* 3) Sin modal abierto: no hay nada que repintar. El próximo
+               modal que se abra ya leerá el catálogo nuevo. */
+        }).catch(function () { /* el refresco del catálogo nunca rompe la vista */ });
+    }
+
+    /* Valor de un campo del modal, sin asumir que exista. */
+    function valorDe(modal, nombre) {
+        var el = modal.querySelector('[name="' + nombre + '"]');
+        return el ? String(el.value == null ? "" : el.value) : "";
+    }
+
+    /* Repuebla `[data-rd-motivo]` conservando el valor si sigue siendo válido.
+       Un código que ya no es seleccionable se conserva como opción marcada. */
+    function repoblarMotivoEstado(modal) {
+        var selEstado = modal.querySelector("[data-rd-estado-opcion].is-activo");
+        var estadoVisible = selEstado ? selEstado.getAttribute("data-rd-estado-opcion") : "";
+        var el = modal.querySelector("[data-rd-motivo]");
+        if (!el || !estadoVisible) return;
+        var actual = String(el.value || "");
+        el.innerHTML = opcionesMotivoHtml(estadoVisible, actual);
+        if (actual) el.value = actual;
+    }
+
+    /* Repuebla los dos selectores del modal de horas. `foto` trae lo digitado
+       para no perderlo: solo se reconstruye el HTML de las opciones. */
+    function repoblarMotivosHoras(modal, foto) {
+        var csb = modal.querySelector('[name="codigoStandby"]');
+        var cdn = modal.querySelector('[name="codigoDown"]');
+        if (csb) {
+            var vSb = foto ? foto.codigoStandby : String(csb.value || "");
+            csb.innerHTML = opcionesMotivoHtml("Standby", vSb);
+            if (vSb) csb.value = vSb;
+        }
+        if (cdn) {
+            var vDn = foto ? foto.codigoDown : String(cdn.value || "");
+            cdn.innerHTML = opcionesMotivoHtml("Down", vDn);
+            if (vDn) cdn.value = vDn;
+        }
+        /* Las horas y observaciones NO se tocan: siguen en el DOM. */
+    }
+
+    /* HTML de opciones «Código · Descripción» para un estado, incluyendo el
+       código guardado aunque ya no sea seleccionable (marcado como inactivo). */
+    function opcionesMotivoHtml(estadoVisible, seleccion) {
+        var validos = codigosParaEstado(estadoVisible);
+        var html = '<option value="">(sin motivo)</option>';
+        html += validos.map(function (c) {
+            return '<option value="' + escapar(c.codigo) + '"'
+                + (c.codigo === seleccion ? " selected" : "") + ">"
+                + escapar(c.codigo + " · " + acortar(c.texto, 40)) + "</option>";
+        }).join("");
+        if (seleccion && !validos.some(function (c) { return c.codigo === seleccion; })) {
+            var enCat = codigoDelCatalogo(seleccion);
+            var texto = enCat
+                ? (enCat.descripcion || "Descripción no disponible")
+                : "Descripción no disponible";
+            var nota = enCat && enCat.activo === false ? " (inactivo)" : "";
+            html += '<option value="' + escapar(seleccion) + '" selected>'
+                + escapar(seleccion + " · " + acortar(texto, 36) + nota) + "</option>";
+        }
+        return html;
+    }
+
+    /* Avisa si el motivo elegido ya no es válido para su estado. No borra
+       nada: el técnico decide. El guardado volverá a validar. */
+    function avisarSiSeleccionInvalida(modal) {
+        var casos = [
+            { campo: "codigoDown", estado: "Down", sel: '[name="codigoDown"]' },
+            { campo: "codigoStandby", estado: "Standby", sel: '[name="codigoStandby"]' }
+        ];
+        casos.forEach(function (c) {
+            var el = modal.querySelector(c.sel);
+            if (!el || !el.value) return;
+            var valido = codigosParaEstado(c.estado).some(function (x) {
+                return x.codigo === el.value;
+            });
+            if (valido) return;
+            mostrarToast("El motivo " + el.value + " ya no está activo para "
+                + c.estado + ". Corrígelo antes de guardar o consérvalo tal cual.", "aviso");
+        });
+    }
+
+
+    /* ============================================================
        ALERTAS EN PRIMER PLANO (sonido + aviso visual)
        ------------------------------------------------------------
        Reglas anti-spam, en este orden:
@@ -5975,18 +6199,24 @@
             && permisos.registrar && permisos.puedeEscribirLista !== false
             && permisos.escrituraGlobal !== false && tajoPermitido(estado.tajo);
 
-        var codigos = catalogoCodigos();
-        var opciones = function (seleccion) {
-            return '<option value="">(sin motivo)</option>' + codigos.map(function (c) {
-                return '<option value="' + escapar(c.codigo) + '"'
-                    + (c.codigo === seleccion ? " selected" : "") + ">"
-                    + escapar(c.codigo + " · " + acortar(c.texto, 40)) + "</option>";
-            }).join("");
-        };
+        /* MOTIVO del modal de estado: solo los códigos válidos para el estado
+           elegido. El selector se repuebla cada vez que el técnico cambia de
+           estado, así un Standby nunca ofrece códigos de Down y viceversa.
+           La construcción del HTML vive en `opcionesMotivoHtml()` para que el
+           refresco en vivo y este primer pintado no diverjan. */
+        var opciones = opcionesMotivoHtml;
 
         var claseVigente = nVigente === "operativo" ? "is-operativo"
             : nVigente === "standby" ? "is-standby"
                 : nVigente === "down" ? "is-down" : "";
+
+        /* Estado que el modal trae seleccionado al abrir: el vigente de la
+           bomba. Se usa para poblar el motivo ANTES del primer pintado; si no
+           se hiciera, el desplegable llegaría vacío y `pintarSeleccion()` lo
+           repoblaría un instante después, con un parpadeo visible. */
+        var sel0 = nVigente === "down" ? "Down"
+            : nVigente === "standby" ? "Standby"
+                : nVigente === "operativo" ? "Operativo" : "";
 
         modal.innerHTML = ''
             + '<div class="rd-modal-caja rd-modal-caja-estado" role="document">'
@@ -6022,7 +6252,8 @@
             + '        <i class="fas fa-exclamation-triangle" aria-hidden="true"></i><span>Down</span></button>'
             + '    </div>'
             + '    <label class="rd-campo-estado" data-rd-motivo-caja hidden>'
-            + '      <span class="rd-etq" data-rd-motivo-etq>Motivo</span>'            + '      <select class="rd-select" data-rd-motivo>' + opciones("") + "</select>"
+            + '      <span class="rd-etq" data-rd-motivo-etq>Motivo</span>'
+            + '      <select class="rd-select" data-rd-motivo>' + opciones(sel0, "") + "</select>"
             + '    </label>'
             + '    <label class="rd-campo-estado">'
             + '      <span class="rd-etq">Comentario (opcional)</span>'
@@ -6046,9 +6277,18 @@
         modal.removeAttribute("aria-hidden");
         document.body.classList.add("rd-modal-abierto");
 
-        var sel = { estado: nVigente === "down" ? "Down"
-            : nVigente === "standby" ? "Standby"
-                : nVigente === "operativo" ? "Operativo" : "" };
+        var sel = { estado: sel0 };
+
+        /* Repuebla el selector de motivo según el estado elegido. Al cambiar
+           de estado se LIMPIA la selección anterior: un código de Down no vale
+           para Standby y dejarlo seleccionado guardaría un motivo inválido. */
+        function repoblarMotivos(conservar) {
+            var el = modal.querySelector("[data-rd-motivo]");
+            if (!el) return;
+            var actual = conservar ? String(el.value || "") : "";
+            el.innerHTML = opciones(sel.estado, actual);
+            if (!conservar) el.value = "";
+        }
 
         function pintarSeleccion() {
             Array.prototype.forEach.call(
@@ -6068,12 +6308,17 @@
             limpiarMotivoObligatorio(modal);
         }
         pintarSeleccion();
+        repoblarMotivos(false);
 
         modal.addEventListener("click", function (ev) {
             var op = ev.target.closest("[data-rd-estado-opcion]");
             if (op) {
+                var antes = sel.estado;
                 sel.estado = op.getAttribute("data-rd-estado-opcion");
                 pintarSeleccion();
+                /* Solo se limpia el motivo si el estado realmente cambió: un
+                   toque en el estado ya elegido no debe borrar la selección. */
+                if (antes !== sel.estado) repoblarMotivos(false);
                 return;
             }
             if (ev.target.closest("[data-rd-cerrar]")) { cerrarModalEstado(); return; }
@@ -6426,18 +6671,23 @@
         estado.bombaAbierta = b;
         estado.sucio = false;
 
+        /* Sin catálogo no hay motivos: se avisa antes de abrir el formulario
+           para que el desplegable vacío no parezca un error de la app. */
+        avisarCatalogoVacio();
+
         var reg = estado.registros[codigo] || null;
         var modal = $("[data-rd-modal]");
         if (!modal) return;
 
-        var codigos = catalogoCodigos();
-        var opciones = function (seleccion) {
-            return '<option value="">(sin motivo)</option>' + codigos.map(function (c) {
-                return '<option value="' + escapar(c.codigo) + '"'
-                    + (c.codigo === seleccion ? " selected" : "") + ">"
-                    + escapar(c.codigo + " · " + acortar(c.texto, 42)) + "</option>";
-            }).join("");
-        };
+        /* MOTIVOS: cada selector muestra SOLO los códigos válidos para su
+           estado (activos, tipo Down/Standby/Ambos). Si el registro trae un
+           código que ya no es seleccionable —inactivo o de otro tipo—, se
+           AÑADE como opción marcada para no perderlo al editar: se identifica
+           como inactivo y el técnico decide si lo conserva.
+           La construcción vive en `opcionesMotivoHtml()` para que el refresco
+           en vivo y este primer pintado no diverjan. */
+        var opcionesSb = function (seleccion) { return opcionesMotivoHtml("Standby", seleccion); };
+        var opcionesDn = function (seleccion) { return opcionesMotivoHtml("Down", seleccion); };
 
         var hOp = reg ? num(reg.horasOperacion) : "";
         var hSb = reg ? num(reg.horasStandby) : "";
@@ -6573,12 +6823,16 @@
         });
 
         /* Si no hay registro del turno, los motivos se sugieren desde el
-           evento vigente: el motivo del `Down`/`Standby` ya reportado. */
+           evento vigente: el motivo del `Down`/`Standby` ya reportado. Es solo
+           una PRESELECCIÓN: el técnico puede cambiarla, y si el código
+           sugerido ya no está activo se mostrará marcado como inactivo. */
         var esReferencia = !reg;
-        var sugSb = esReferencia && nBase === "standby"
-            ? String((vigenteEquipo && vigenteEquipo.estadoMotivo) || "") : cSb;
-        var sugDn = esReferencia && nBase === "down"
-            ? String((vigenteEquipo && vigenteEquipo.estadoMotivo) || "") : cDn;
+        if (esReferencia && nBase === "standby" && !cSb) {
+            cSb = String((vigenteEquipo && vigenteEquipo.estadoMotivo) || "");
+        }
+        if (esReferencia && nBase === "down" && !cDn) {
+            cDn = String((vigenteEquipo && vigenteEquipo.estadoMotivo) || "");
+        }
 
         /* Atributos de solo lectura para los campos. `disabled` en los
            <select> y `readonly` en los de texto: así no se pueden cambiar ni
@@ -6701,11 +6955,11 @@
             + '          <span class="rd-msg-error" data-err="turno"></span></div>'
 
             + '        <div data-rd-motivo-cell="sb"><label class="rd-etq" for="rd-csb">Cod. Standby</label>'
-            + '          <select id="rd-csb" name="codigoStandby"' + roSelect + '>' + opciones(sugSb) + "</select>"
+            + '          <select id="rd-csb" name="codigoStandby"' + roSelect + '>' + opcionesSb(cSb) + "</select>"
             + '          <span class="rd-msg-error" data-err="codigoStandby"></span></div>'
 
             + '        <div data-rd-motivo-cell="dn"><label class="rd-etq" for="rd-cdn">Cod. Down</label>'
-            + '          <select id="rd-cdn" name="codigoDown"' + roSelect + '>' + opciones(sugDn) + "</select>"
+            + '          <select id="rd-cdn" name="codigoDown"' + roSelect + '>' + opcionesDn(cDn) + "</select>"
             + '          <span class="rd-msg-error" data-err="codigoDown"></span></div>'
 
             /* Fila 4: Observaciones ocupa DOS columnas y la caja de totales
@@ -7312,6 +7566,17 @@
        asumen como 0 y no se molesta al técnico pidiéndole ceros redundantes.
        El estado operativo NO se deduce de las horas: es una pregunta
        independiente. */
+    /* Código de la bomba cuyo modal está abierto. `validar()` lo necesita para
+       saber si el motivo elegido viene del registro previo (y por tanto puede
+       conservarse aunque el código esté inactivo). */
+    function codigoDeModal(modal) {
+        if (estado.bombaAbierta && estado.bombaAbierta.codigo) {
+            return String(estado.bombaAbierta.codigo);
+        }
+        var el = modal && modal.querySelector("[data-rd-modal-bomba]");
+        return el ? String(el.getAttribute("data-rd-modal-bomba") || "") : "";
+    }
+
     function validar(modal) {
         var errores = {};
         var meta = (modal && modal.__rdMetaHoras) || HORAS_TURNO;
@@ -7382,6 +7647,33 @@
         }
         if (datos.horasDown > 0 && !datos.codigoDown) {
             errores.codigoDown = "Indica el motivo del Down.";
+        }
+
+        /* VALIDEZ CONTRA EL CATÁLOGO (`BomCod`, v15.70).
+           Un código desactivado NO se puede ELEGIR de nuevo, pero sí se puede
+           CONSERVAR en un registro que ya lo tenía: si el técnico no cambió el
+           motivo, se respeta. Solo se bloquea cuando es un código nuevo que no
+           existe en el catálogo (un valor manipulado a mano). */
+        var previoReg = estado.registros[codigoDeModal(modal)] || null;
+        var validarCodigo = function (cod, estadoVisible, previo, claveError) {
+            if (!cod) return;
+            var esElMismo = previo && String(previo[claveError === "codigoStandby"
+                ? "codigoStandby" : "codigoDown"] || "") === cod;
+            if (esElMismo) return;                 // conservar el histórico: válido
+            var ok = codigosParaEstado(estadoVisible).some(function (c) {
+                return c.codigo === cod;
+            });
+            if (ok) return;
+            var enCat = codigoDelCatalogo(cod);
+            errores[claveError] = enCat
+                ? "Este código está inactivo y no puede usarse en un registro nuevo."
+                : "El código " + cod + " no existe en el catálogo de motivos.";
+        };
+        if (datos.horasStandby > 0) {
+            validarCodigo(datos.codigoStandby, "Standby", previoReg, "codigoStandby");
+        }
+        if (datos.horasDown > 0) {
+            validarCodigo(datos.codigoDown, "Down", previoReg, "codigoDown");
         }
 
         /* Si la categoría queda en cero el código NO se envía: evita arrastrar
@@ -9671,10 +9963,13 @@
         enlazarAlertas();
         cargarColaGuardada();
 
-        /* Diagnóstico de permisos + Fase 4: el resultado YA manda en la UI.
-           Se lanza en paralelo y, mientras no llegue, la vista arranca en
-           solo lectura: el mínimo privilegio como estado inicial evita que
-           un clic rápido alcance un botón antes de saber el rol. */
+        /* CATÁLOGO DE MOTIVOS (`BomCod`, v15.70).
+           Se hidrata PRIMERO desde localStorage (si hay copia) para que los
+           desplegables tengan opciones desde el primer instante, incluso sin
+           red, y en paralelo se pide la versión de SharePoint. Cuando llega la
+           buena, `refrescarCatalogoEnVivo()` repuebla lo que esté abierto sin
+           perder lo digitado. */
+        cargarCatalogoInicial();
         cargarPermisos();
 
         /* Sin red NO se espera a las estaciones: ese `getMapaEstaciones` puede
@@ -9761,6 +10056,7 @@
         fallos: 0,
         detenido: false,          // true tras un 401: no se reintenta solo
         enCurso: false,
+        selloCodigos: "",         // sello propio de BomCod (catálogo de motivos)
         ultimoChequeo: 0          // marca de tiempo del último ping exitoso
     };
 
@@ -9817,9 +10113,21 @@
                    cargar el contexto de todas formas). */
                 if (!gate.sello) {
                     gate.sello = s.huella;
+                    gate.selloCodigos = (s.codigos && s.codigos.huella) || "";
                     return;
                 }
-                if (s.huella === gate.sello) return;   // nada cambió
+
+                /* CATÁLOGO DE MOTIVOS (`BomCod`, v15.70).
+                   Se compara SU sello por separado: agregar o desactivar un
+                   código solo debe recargar el catálogo y repoblar los
+                   desplegables, NO la matriz, el mapa ni el diagrama. Así el
+                   técnico no pierde lo que está digitando. */
+                var selloCod = (s.codigos && s.codigos.huella) || "";
+                var codigosCambiaron = !!selloCod && selloCod !== (gate.selloCodigos || "");
+                if (selloCod) gate.selloCodigos = selloCod;
+                if (codigosCambiaron) refrescarCatalogoEnVivo();
+
+                if (s.huella === gate.sello) return;   // nada más cambió
                 gate.sello = s.huella;
                 /* Cambió: relectura silenciosa, conservando zoom y pan, y aviso
                    discreto con el detalle de qué se movió. */
@@ -9859,22 +10167,29 @@
         var listas = (window.CONFIG && CONFIG.sharePoint && CONFIG.sharePoint.lists) || {};
         var estaciones = listas.estaciones || "";
         var bitacora = listas.bitacoraEstados || "";
+        var codigos = listas.codigos || "";
         var tareas = [api.getSelloLista(listaRegistros())];
         if (estaciones) tareas.push(api.getSelloLista(estaciones));
         /* La compuerta de 30 s también vigila los cambios de estado en vivo:
            sin esto un `Down` reportado desde otro celular no cambia el color
            hasta que alguien recarga a mano. */
         if (bitacora) tareas.push(api.getSelloLista(bitacora));
+        /* v15.70: el catálogo de motivos (`BomCod`) también se vigila. Agregar
+           o desactivar un código en SharePoint debe reflejarse sin recargar la
+           página y sin publicar la aplicación. */
+        if (codigos) tareas.push(api.getSelloLista(codigos));
         return Promise.all(tareas).then(function (r) {
             if (!r[0]) return null;
             var huella = "REG:" + r[0].huella;
             if (r[1]) huella += "|EST:" + r[1].huella;
             if (r[2]) huella += "|BIT:" + r[2].huella;
+            if (r[3]) huella += "|COD:" + r[3].huella;
             return {
                 huella: huella,
                 registros: r[0],
                 estaciones: r[1] || null,
-                bitacora: r[2] || null
+                bitacora: r[2] || null,
+                codigos: r[3] || null
             };
         });
     }

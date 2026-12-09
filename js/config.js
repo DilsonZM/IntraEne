@@ -157,6 +157,22 @@ const CONFIG = {
                ItemEntityTypeFullName: SP.Data.BomBitacoraEstadosListItem.
                Permisos espejo de BomRegistrosForm (herencia rota). */
             bitacoraEstados: "1624cec1-9937-4ca1-a887-d164e4c47543",
+            /* Catálogo de códigos de motivo de Down y Standby (v15.70).
+               Fuente OFICIAL de los motivos: agregar, editar o desactivar un
+               código se hace en la lista y NO requiere tocar el código de la
+               aplicación.
+
+               Columnas (nombre interno):
+                 Title        Texto, obligatorio y único  → el CÓDIGO
+                 Descripcion  Texto, obligatorio          → descripción
+                 Tipo         Elección: Down | Standby | Ambos
+                 Activo       Sí/No (predeterminado Sí)
+                 Orden        Número, opcional            → orden visual
+
+               El código se guarda como TEXTO para conservar ceros iniciales.
+               Un código que sirve para los dos estados va en UNA fila con
+               Tipo = Ambos, nunca duplicado. */
+            codigos: "BomCod",
             /* Curvas de secado: nivel de agua por sumidero y fecha.
                Una fila por Tajo + Fecha (clave estable "TAJO|YYYY-MM-DD"). */
             curvasSecado: "BomCurvasSecado"
@@ -603,23 +619,52 @@ const CONFIG = {
            Descripción código ST). Los mismos codigos se usan para Standby y
            para Down, por eso hay UNA sola tabla y no dos: mantener copias
            separadas fue lo que dejo media tabla en "[POR DEFINIR]". */
+        /* Catálogo de motivos — RESPALDO DE LECTURA.
+           FUENTE OFICIAL desde v15.70: la lista `BomCod` de SharePoint. Esta
+           tabla solo se usa mientras el catálogo todavía no ha llegado (primer
+           arranque sin red), para que un registro histórico siga mostrando su
+           descripción en vez de un número suelto.
+
+           Origen: «Estados operacionales y códigos de reporte — Definiciones
+           del Gobierno del TUM (PRO-TE-059, v.5, p. 3)».
+
+           REGLA: los códigos son TEXTO. Se conservan los ceros iniciales
+           (`029`, `004`) porque forman parte del código, no del formato.
+
+           Los códigos de OPERATIVA (8001) y FUERA DE OPERACIÓN (9001, 9002)
+           del documento NO entran aquí: la lista `BomCod` solo clasifica
+           motivos para los estados que los exigen (Down y Standby), y
+           «Operativo» no lleva motivo. Se dejan fuera para no invertar una
+           clasificación que el esquema de la lista no contempla. */
         codigosMotivo: {
-            "3": "Código no catalogado",
-            "13": "IMPELER SUELTO",
-            "14": "FALLA EN EL SISTEMA VENTURI",
-            "15": "BAJA POTENCIA",
-            "16": "NO ENCIENDE",
-            "17": "ALTA TEMPERATURA",
-            "18": "DAÑO EN CORREAS",
-            "19": "ALTA VIBRACION",
-            "20": "NO BOMBEA",
-            "21": "BAJA PRESION",
-            "22": "BOMBA NO ARRANCA",
-            "23": "POR SISTEMA",
-            "24": "NIVEL",
-            "26": "INSTALACIÓN",
-            "30": "ACCESO",
-            "31": "COMBUSTIBLE"
+            /* ---- DOWN · 11 códigos ---- */
+            "6101": "Falla eléctrica · disparo MCC / sin energía interna",
+            "6102": "Salida CORELCA",
+            "6103": "Falla de bomba · rodamiento / impulsor",
+            "6034": "Válvula averiada · cheque / reguladora",
+            "941": "Obstrucción · lodos en succión",
+            "2030": "Baja presión · descarga insuficiente",
+            "6105": "Falla motor diésel · no arranca",
+            "6106": "Instrumentación · sensor averiado",
+            "903": "Equipo inundado · motor / bomba",
+            "004": "Mantenimiento programado · PM / SEIS",
+            "6109": "Espera de recursos · repuesto / personal",
+            /* ---- STAND BY · 15 códigos ---- */
+            "029": "Grúas · espera de izaje de bomba",
+            "033": "Sin combustible · espera de ACPM",
+            "037": "Traslado de equipos · reubicar bomba",
+            "039": "Cama-bajas · espera de transporte",
+            "2029": "Bajo nivel de agua · nivel mínimo",
+            "7002": "Tormenta eléctrica · parada por alerta",
+            "7003": "Sin operador · espera de relevo",
+            "7004": "Conexión por Producción · nueva línea",
+            "7006": "Sin agua en sumidero · sumidero seco",
+            "7007": "Movimiento de tubería · reubicación",
+            "7008": "Stand by general · línea de reserva",
+            "7009": "Lluvia · acceso restringido",
+            "7010": "Embalse lleno · sin capacidad",
+            "7011": "Fuga en tubería · restricción externa",
+            "7012": "Descarga no disponible · canal cerrado"
         },
         /* Etiqueta cuando el codigo llega vacio o no existe en la tabla.
            Un codigo desconocido NO se deja en blanco: se marca como no

@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="../lib/animate/animate.min.css">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
     <link href="../lib/sweetalert2/sweetalert2.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=15.69" rel="stylesheet">
+    <link href="../css/energia.css?v=15.70" rel="stylesheet">
 
     <!-- Favicon: E de Energía -->
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
@@ -182,12 +182,12 @@
     <script src="../lib/jquery/jquery.min.js"></script>
     <script src="../lib/bootstrap/bootstrap.bundle.min.js"></script>
     <script src="../lib/wow/wow.min.js"></script>
-    <script src="../js/config.js?v=15.69"></script>
-    <script src="../js/env.js?v=15.69"></script>
-    <script src="../js/sharepoint-api.js?v=15.69"></script>
+    <script src="../js/config.js?v=15.70"></script>
+    <script src="../js/env.js?v=15.70"></script>
+    <script src="../js/sharepoint-api.js?v=15.70"></script>
     <script src="../lib/sweetalert2/sweetalert2.all.min.js"></script>
-    <script src="../js/sync.js?v=15.69"></script>
-    <script src="../js/reporte.js?v=15.69"></script>
-    <script src="../js/app.js?v=15.69"></script>
+    <script src="../js/sync.js?v=15.70"></script>
+    <script src="../js/reporte.js?v=15.70"></script>
+    <script src="../js/app.js?v=15.70"></script>
 </body>
 </html>

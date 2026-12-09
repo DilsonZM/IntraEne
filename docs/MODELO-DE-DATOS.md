@@ -14,6 +14,7 @@ teórica.
 4. [`BomBitacoraEstados`](#4-bombitacoraestados)
 5. [`BomEstaciones`](#5-bomestaciones)
 6. [`BomLineas`](#6-bomlineas)
+6.1 [`BomCod` — catálogo de motivos](#61-bomcod--catálogo-de-motivos)
 7. [Permisos: `BomUsers`, `BomRoles`, `BomConfig`](#7-permisos-bomusers-bomroles-bomconfig)
 8. [Biblioteca `SistemaBombeo`](#8-biblioteca-sistemabombeo)
 9. [Reglas de resolución entre listas](#9-reglas-de-resolución-entre-listas)
@@ -235,6 +236,69 @@ Se **deriva** de sus bombas con `SPApi.estadoLineaDesdeBombas()`:
 
 Guardar el estado de la línea obligaría a sincronizarlo cada vez que cambia una
 bomba. Derivarlo garantiza que nunca contradiga el color de sus bombas.
+
+---
+
+## 6.1 `BomCod` — catálogo de motivos
+
+Fuente **oficial** de los códigos de motivo de **Down** y **Standby**. Agregar,
+editar, desactivar o reordenar un código se hace **en SharePoint**, sin tocar ni
+publicar la aplicación.
+
+URL: `https://glencore.sharepoint.com/sites/colmnm365superintendenciaenergia/Lists/BomCod`
+
+| Nombre interno | Tipo | Uso |
+|---|---|---|
+| `Title` | Texto, obligatorio y único | El **código**. Se muestra como «Código» |
+| `Descripcion` | Texto, obligatorio | Descripción legible del motivo |
+| `Tipo` | Elección: `Down` \| `Standby` \| `Ambos` | A qué estado aplica |
+| `Activo` | Sí/No (predeterminado **Sí**) | Si puede elegirse en registros nuevos |
+| `Orden` | Número, opcional | Orden de presentación |
+
+### Reglas
+
+| Regla | Por qué |
+|---|---|
+| El código es **texto** | `004`, `029`, `033`, `037`, `039` conservan el cero inicial |
+| Un código para los dos estados va en **una fila** con `Tipo = Ambos` | Evita duplicados y descripciones divergentes |
+| El código se guarda en `COD_STANDBY` / `COD_DOWN` / `MOTIVO_STANDBY` / `MOTIVO_DOWN` | **Nunca** el `Id` de la fila ni la descripción |
+| Retirar = `Activo = No` | Sigue disponible para interpretar registros históricos |
+| Un código inexistente se muestra como «Descripción no disponible» | No se borra ni se reemplaza automáticamente |
+
+### Catálogo inicial (26 códigos)
+
+Origen: «Estados operacionales y códigos de reporte — Definiciones del Gobierno
+del TUM (PRO-TE-059, v.5, p. 3)».
+
+**Down — 11:** `6101` `6102` `6103` `6034` `941` `2030` `6105` `6106` `903` `004` `6109`
+
+**Standby — 15:** `029` `033` `037` `039` `2029` `7002` `7003` `7004` `7006` `7007` `7008` `7009` `7010` `7011` `7012`
+
+> Los códigos de OPERATIVA (`8001`) y FUERA DE OPERACIÓN (`9001`, `9002`) del
+> documento **no** entran: la lista clasifica motivos para estados que los
+> exigen, y «Operativo» no lleva motivo.
+
+### Lectura central
+
+`SPApi.getCatalogoCodigos()` — paginada, con caché compartida y persistida en
+`localStorage` para funcionar sin conexión. Funciones relacionadas:
+
+| Función | Devuelve |
+|---|---|
+| `getCatalogoCodigos(forzar)` | Caché completa `{ mapa, lista, cargado, origen }` |
+| `codigosSeleccionables(estado)` | Solo activos del tipo pedido + `Ambos` |
+| `codigoEnCatalogo(codigo)` | El código aunque esté inactivo (para editar histórico) |
+| `descripcionMotivo(codigo)` | Descripción, con respaldo de lectura si no cargó |
+| `estadoCatalogoCodigos()` | `{ cargado, origen, cuando, total }` |
+| `invalidarCatalogoCodigos()` | Marca obsoleto sin vaciar (no pierde la selección) |
+
+### Actualización en vivo
+
+`BomCod` entra en la compuerta de 10 s junto a `BomRegistrosForm`,
+`BomEstaciones` y `BomBitacoraEstados`. Cuando cambia su sello, se relee el
+catálogo y se repueblan los desplegables abiertos **sin recargar la página ni
+perder lo digitado**. Si el motivo elegido dejó de ser válido, se conserva
+visible marcado como `(inactivo)` y se avisa.
 
 ---
 

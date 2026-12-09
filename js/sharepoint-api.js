@@ -578,14 +578,32 @@ const SPApi = (function () {
     }
 
     /* Descripción legible de un código de motivo (standby o down).
-       El catálogo es el MISMO que usa el formulario: `CONFIG.historico.
-       codigosMotivo`. La bitácora, el mapa y los popups comparten esta
-       función para que nunca se muestre el número suelto (`15`) donde debe
-       leerse `15 · ALTA POTENCIA`. Si el código no está en el catálogo se
-       devuelve "" y la interfaz muestra solo el código, sin inventar texto. */
+       FUENTE OFICIAL: la lista `BomCod` (v15.70). Se resuelve SÍNCRONAMENTE
+       desde la caché compartida que llena `getCatalogoCodigos()`, porque los
+       consumidores (historial, fichas, reportes) pintan mucho antes de que
+       termine una lectura de red y no pueden esperar una promesa.
+
+       Si el catálogo todavía no se descargó, o el código no está en la lista,
+       se cae a `CONFIG.historico.codigosMotivo` SOLO como respaldo de lectura:
+       así un registro histórico sigue mostrando su descripción mientras la
+       lista carga. `BomCod` siempre gana cuando está disponible.
+
+       Devuelve "" si el código no se conoce en ninguna de las dos fuentes; la
+       interfaz decide qué texto mostrar, sin inventar descripciones. */
     function descripcionMotivo(codigo) {
         const c = String(codigo == null ? "" : codigo).trim();
         if (!c) return "";
+
+        /* 1) Catálogo oficial (BomCod), ya normalizado en memoria. */
+        const oficial = catalogoCodigosCache.mapa[c];
+        if (oficial) return String(oficial.descripcion || "").trim();
+
+        /* 1b) Si el catálogo SÍ se cargó y el código no está, es un código
+           histórico huérfano: NO se cae al respaldo (el respaldo es solo para
+           «aún no cargó»). La interfaz mostrará «Descripción no disponible». */
+        if (catalogoCodigosCache.cargado) return "";
+
+        /* 2) Respaldo de lectura mientras el catálogo no ha llegado. */
         const cfg = (CONFIG && CONFIG.historico && CONFIG.historico.codigosMotivo) || {};
         return String(cfg[c] || "").trim();
     }
@@ -597,6 +615,259 @@ const SPApi = (function () {
         if (!c) return "";
         const d = descripcionMotivo(c);
         return d ? c + " · " + d : c;
+    }
+
+    /* ============================================================
+       CATÁLOGO DE CÓDIGOS DE MOTIVO — `BomCod` (v15.70)
+       ------------------------------------------------------------
+       Fuente OFICIAL de los motivos de Down y Standby. Agregar, editar,
+       desactivar o reordenar un código se hace desde la lista de SharePoint:
+       no hay que tocar ni publicar la aplicación.
+
+       CONTRATO DE LA LISTA
+         Title        texto, único  → el CÓDIGO (se conserva tal cual: ceros
+                                     iniciales y caracteres incluidos)
+         Descripcion  texto         → descripción legible
+         Tipo         elección      → Down | Standby | Ambos
+         Activo       sí/no         → si puede elegirse en registros NUEVOS
+         Orden        número        → orden de presentación (opcional)
+
+       REGLAS
+         · Un código para los dos estados va en UNA fila con Tipo = Ambos.
+         · `Activo = No` lo oculta de las selecciones nuevas pero SIGUE
+           disponible para interpretar registros históricos.
+         · El código se guarda en `COD_STANDBY` / `COD_DOWN` /
+           `MOTIVO_STANDBY` / `MOTIVO_DOWN`. NUNCA el Id de la fila ni la
+           descripción.
+       ============================================================ */
+
+    /* Caché compartida. `mapa` permite la resolución síncrona que necesitan
+       los consumidores de pintado; `lista` conserva el orden de presentación;
+       `cargado` distingue «no está en el catálogo» de «el catálogo no llegó».
+       `origen` dice de dónde salieron los datos para poder avisar en la UI. */
+    let catalogoCodigosCache = {
+        mapa: Object.create(null),
+        lista: [],
+        cargado: false,
+        origen: "",          // "sharepoint" | "local" | ""
+        cuando: ""           // ISO de la última lectura correcta
+    };
+    /* Lectura en vuelo: dos vistas que piden el catálogo a la vez comparten
+       la misma promesa en lugar de disparar dos descargas. */
+    let catalogoCodigosPromesa = null;
+
+    const CLAVE_CACHE_CODIGOS = "rd_catalogo_codigos_v1";
+
+    /* Normaliza el valor de la columna `Tipo` a la clave interna. Tolerante a
+       mayúsculas y a tildes porque la columna es una Elección de SharePoint y
+       el valor puede venir como se escribió al crearla. */
+    function tipoCodigoNormalizado(valor) {
+        const t = String(valor == null ? "" : valor).trim().toLowerCase();
+        if (!t) return "ambos";
+        if (t === "down" || t === "d" || t === "parada") return "down";
+        if (t === "standby" || t === "sb" || t === "s") return "standby";
+        if (t === "ambos" || t === "both" || t === "a") return "ambos";
+        /* Un valor inesperado NO se descarta: se trata como Ambos para no
+           ocultar un código que alguien acaba de crear. */
+        return "ambos";
+    }
+
+    /* `Activo` es una columna Sí/No. Un ítem sin el campo se considera activo
+       (el valor predeterminado de la lista es Sí). */
+    function activoCodigo(valor) {
+        if (valor === false || valor === 0) return false;
+        const t = String(valor == null ? "" : valor).trim().toLowerCase();
+        if (t === "false" || t === "0" || t === "no") return false;
+        return true;
+    }
+
+    /* Convierte una fila de la lista en la forma interna. Devuelve null si la
+       fila no tiene código (Title vacío): una fila así no puede usarse. */
+    function normalizarCodigoMotivo(item) {
+        const codigo = String((item && (item.Title != null ? item.Title : item.Code)) || "").trim();
+        if (!codigo) return null;
+        const descripcion = String(item.Descripcion != null ? item.Descripcion : (item.Description || "")).trim();
+        const bruto = item.Orden != null ? item.Orden : item.Order;
+        const n = Number(bruto);
+        return {
+            codigo,
+            descripcion,
+            tipo: tipoCodigoNormalizado(item.Tipo != null ? item.Tipo : item.Type),
+            activo: activoCodigo(item.Activo != null ? item.Activo : item.Active),
+            orden: isFinite(n) ? n : null,
+            itemId: Number(item.Id || item.ID) || 0
+        };
+    }
+
+    /* Reemplaza la caché a partir de una lista normalizada. Compartido por la
+       lectura de SharePoint y por la hidratación desde localStorage, para que
+       las dos dejen exactamente la misma forma. */
+    function aplicarCatalogoCodigos(normalizados, origen, cuando) {
+        const mapa = Object.create(null);
+        const lista = [];
+        (normalizados || []).forEach(c => {
+            if (!c || !c.codigo) return;
+            /* Un código repetido en la lista no debe romper nada: gana la
+               primera aparición con descripción, y se deja constancia. */
+            if (mapa[c.codigo]) {
+                if (!mapa[c.codigo].descripcion && c.descripcion) mapa[c.codigo] = c;
+                return;
+            }
+            mapa[c.codigo] = c;
+            lista.push(c);
+        });
+        /* ORDEN DE PRESENTACIÓN: `Orden` ascendente cuando existe; los que no
+           tienen orden van al final, alfabéticamente por código. Se ordena
+           aquí y no en cada pintado. */
+        lista.sort((a, b) => {
+            const oa = a.orden == null ? Number.POSITIVE_INFINITY : a.orden;
+            const ob = b.orden == null ? Number.POSITIVE_INFINITY : b.orden;
+            if (oa !== ob) return oa - ob;
+            return a.codigo.localeCompare(b.codigo, "es", { numeric: true });
+        });
+        catalogoCodigosCache = {
+            mapa,
+            lista,
+            cargado: true,
+            origen: origen || "",
+            cuando: cuando || new Date().toISOString()
+        };
+        return catalogoCodigosCache;
+    }
+
+    /* Persiste el catálogo para poder usarlo sin conexión. Se guardan solo los
+       campos necesarios: la lista puede tener muchos códigos. */
+    function guardarCatalogoCodigosLocal() {
+        if (!catalogoCodigosCache.cargado) return;
+        try {
+            const datos = {
+                cuando: catalogoCodigosCache.cuando,
+                codigos: catalogoCodigosCache.lista.map(c => ({
+                    codigo: c.codigo, descripcion: c.descripcion,
+                    tipo: c.tipo, activo: c.activo, orden: c.orden, itemId: c.itemId
+                }))
+            };
+            window.localStorage.setItem(CLAVE_CACHE_CODIGOS, JSON.stringify(datos));
+        } catch (e) { /* sin almacenamiento simplemente no hay caché offline */ }
+    }
+
+    /* Hidrata desde localStorage. Devuelve true si había algo utilizable. */
+    function hidratarCatalogoCodigosLocal() {
+        if (catalogoCodigosCache.cargado) return true;
+        try {
+            const bruto = window.localStorage.getItem(CLAVE_CACHE_CODIGOS);
+            if (!bruto) return false;
+            const datos = JSON.parse(bruto);
+            const codigos = (datos && Array.isArray(datos.codigos)) ? datos.codigos : [];
+            if (!codigos.length) return false;
+            aplicarCatalogoCodigos(codigos, "local", datos.cuando);
+            return true;
+        } catch (e) { return false; }
+    }
+
+    /* LECTOR CENTRAL del catálogo.
+       - Pagina con `getListItemsPaged`: la lista puede crecer sin romper nada.
+       - Comparte la promesa en vuelo: N consumidores = 1 descarga.
+       - Con `forzar` se ignora la caché (lo usa la compuerta de cambios).
+       - Sin red devuelve la última copia válida y lo dice en `origen`.
+       Nunca rechaza: un catálogo vacío deja la UI sin opciones, pero la
+       aplicación sigue funcionando. */
+    function getCatalogoCodigos(forzar) {
+        if (!forzar && catalogoCodigosCache.cargado) {
+            return Promise.resolve(catalogoCodigosCache);
+        }
+        if (!forzar && catalogoCodigosPromesa) return catalogoCodigosPromesa;
+
+        const lista = CONFIG && CONFIG.sharePoint && CONFIG.sharePoint.lists
+            ? CONFIG.sharePoint.lists.codigos : "";
+        if (!lista || !puedeConsultar()) {
+            /* Sin capa REST: se intenta el último catálogo guardado. */
+            hidratarCatalogoCodigosLocal();
+            return Promise.resolve(catalogoCodigosCache);
+        }
+
+        catalogoCodigosPromesa = getListItemsPaged(lista,
+            "$select=ID,Title,Descripcion,Tipo,Activo,Orden")
+            .then(items => {
+                const normalizados = (items || [])
+                    .map(normalizarCodigoMotivo)
+                    .filter(Boolean);
+                /* Una lectura vacía NO borra la caché buena: puede ser que la
+                   lista aún no tenga filas. Se conserva lo que había. */
+                if (!normalizados.length && catalogoCodigosCache.cargado) {
+                    return catalogoCodigosCache;
+                }
+                aplicarCatalogoCodigos(normalizados, "sharepoint");
+                guardarCatalogoCodigosLocal();
+                return catalogoCodigosCache;
+            })
+            .catch(error => {
+                console.warn("[Codigos] Catálogo no disponible: "
+                    + ((error && error.message) || error));
+                /* Sin red o error: se usa la última copia válida. */
+                hidratarCatalogoCodigosLocal();
+                return catalogoCodigosCache;
+            })
+            .then(resultado => {
+                catalogoCodigosPromesa = null;
+                return resultado;
+            }, error => {
+                catalogoCodigosPromesa = null;
+                hidratarCatalogoCodigosLocal();
+                return catalogoCodigosCache;
+            });
+
+        return catalogoCodigosPromesa;
+    }
+
+    /* Invalida la caché del catálogo. La llama la compuerta cuando detecta que
+       `BomCod` cambió, para que el siguiente refresco traiga los códigos
+       nuevos sin recargar la página. */
+    function invalidarCatalogoCodigos() {
+        catalogoCodigosPromesa = null;
+        /* No se borra `catalogoCodigosCache`: mientras llega la lectura nueva,
+           la UI sigue teniendo opciones válidas. Solo se marca para recargar. */
+        if (catalogoCodigosCache.cargado) {
+            catalogoCodigosCache = Object.assign({}, catalogoCodigosCache, {
+                obsoleto: true
+            });
+        }
+    }
+
+    /* Códigos SELECCIONABLES para un estado ('down' | 'standby').
+       Solo activos y del tipo correspondiente (o Ambos). Devuelve copias para
+       que el llamador no pueda mutar la caché. */
+    function codigosSeleccionables(estado) {
+        const clave = tipoCodigoNormalizado(estado);
+        if (clave !== "down" && clave !== "standby") return [];
+        return (catalogoCodigosCache.lista || [])
+            .filter(c => c.activo && (c.tipo === clave || c.tipo === "ambos"))
+            .map(c => ({
+                codigo: c.codigo, descripcion: c.descripcion,
+                tipo: c.tipo, activo: c.activo, orden: c.orden
+            }));
+    }
+
+    /* Busca un código en el catálogo completo (activo o no). Lo usa el modal
+       al editar un registro histórico: si el código está inactivo hay que
+       poder mostrarlo identificado como tal y permitir conservarlo. */
+    function codigoEnCatalogo(codigo) {
+        const c = String(codigo == null ? "" : codigo).trim();
+        if (!c) return null;
+        const hallado = catalogoCodigosCache.mapa[c];
+        return hallado ? Object.assign({}, hallado) : null;
+    }
+
+    /* Estado de la caché, para que la interfaz pueda avisar («catálogo local»,
+       «sin catálogo», «al día»). No expone las estructuras internas. */
+    function estadoCatalogoCodigos() {
+        return {
+            cargado: catalogoCodigosCache.cargado,
+            origen: catalogoCodigosCache.origen,
+            cuando: catalogoCodigosCache.cuando,
+            obsoleto: catalogoCodigosCache.obsoleto === true,
+            total: (catalogoCodigosCache.lista || []).length
+        };
     }
 
     /* ---------- ESTADO DERIVADO DE UNA LÍNEA (regla única) ----------
@@ -841,6 +1112,10 @@ const SPApi = (function () {
         /* La identidad también se invalida: tras un arranque en frío sin red
            `usuarioCache` puede no tener LoginName, y hay que volver a pedirlo. */
         usuarioCache = null;
+        /* El catálogo de motivos (`BomCod`) NO se vacía: se marca obsoleto.
+           Borrarlo dejaría los desplegables sin opciones mientras llega la
+           lectura nueva, y el técnico perdería la selección que ya tenía. */
+        invalidarCatalogoCodigos();
         Object.keys(adjuntosCache).forEach(k => { delete adjuntosCache[k]; });
     }
 
@@ -2544,21 +2819,22 @@ const SPApi = (function () {
         return getMapaEstaciones()
             .then(mapa => getListItemsPaged(list, select).then(items => ({ items, mapa })))
             .then(({ items, mapa }) => {
-                /* UNA sola tabla de códigos para Standby y para Down: en el
-                   reporte operativo el mismo número significa lo mismo en los
-                   dos estados (23 = POR SISTEMA en ambos). */
-                const catalogo = (CONFIG.historico && CONFIG.historico.codigosMotivo) || {};
+                /* Catálogo OFICIAL de motivos (`BomCod`, v15.70).
+                   `descripcionMotivo()` resuelve desde la caché compartida y
+                   cae al respaldo de `CONFIG.historico` solo si el catálogo
+                   todavía no se descargó. Antes se leía únicamente la tabla de
+                   configuración, que ya no es la fuente de verdad. */
                 const sinCatalogo = (CONFIG.historico && CONFIG.historico.codigoSinCatalogo) || "";
                 const sinValor = (CONFIG.historico && CONFIG.historico.codigoSinValor) || "";
 
                 /* Resuelve la etiqueta de un código. Un código que NO está en
-                   la tabla se marca como no catalogado en vez de quedar en
+                   el catálogo se marca como no catalogado en vez de quedar en
                    blanco: así se distingue «falta el catálogo» de «la fila no
                    trae código». */
                 const describirCodigo = codigo => {
                     const c = String(codigo || "").trim();
                     if (!c) return "";
-                    return catalogo[c] || sinCatalogo;
+                    return descripcionMotivo(c) || sinCatalogo;
                 };
 
                 const normalizados = (items || []).map(item => {
@@ -4237,6 +4513,13 @@ const SPApi = (function () {
         getGeometriaDesdeArchivo,
         getArchivoRaw,
         getLineasBombeo,
+        /* Catálogo de motivos de Down/Standby (`BomCod`, v15.70). Fuente
+           oficial: agregar o desactivar un código se hace en SharePoint. */
+        getCatalogoCodigos,
+        invalidarCatalogoCodigos,
+        codigosSeleccionables,
+        codigoEnCatalogo,
+        estadoCatalogoCodigos,
         getTajosBombeo,
         getEstacionesBombeo,
         /* Estado vigente: el del último registro del formulario manda sobre

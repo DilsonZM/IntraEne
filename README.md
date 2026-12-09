@@ -237,6 +237,7 @@ evitar peticiones repetidas y se invalidan en cada escritura.
 | `BomBitacoraEstados` | **Append-only**: cada cambio de estado es una fila nueva |
 | `BomEstaciones` | Estado vivo actual de cada estación |
 | `BomLineas` | Líneas de bombeo con geometría |
+| `BomCod` | **Catálogo de motivos** Down/Standby (ver [`docs/MODELO-DE-DATOS.md`](docs/MODELO-DE-DATOS.md#61-bomcod--catálogo-de-motivos)) |
 | `BomUsers` / `BomRoles` / `BomConfig` | Permisos y configuración |
 | `SistemaBombeo` (biblioteca) | Documentos: planos, manuales, procedimientos |
 
@@ -351,6 +352,9 @@ Estas reglas costaron bugs reales. Están documentadas para que nadie las
 | Los GET llevan `cache: "no-store"` + `_ts=` | Sin esto el Service Worker devuelve datos viejos |
 | La compuerta de refresco se libera en `finally` | Un error congelaba el polling hasta hacer F5 |
 | El historial de estados es **solo** `BomBitacoraEstados` | Mezclar cierres duplicaba cada cambio |
+| El catálogo de motivos vive en **`BomCod`**, no en el código | Agregar o desactivar un código no debe requerir publicar la app |
+| Los motivos se guardan como **código de texto**, nunca como Id ni descripción | `004` y `029` conservan el cero inicial; el Id cambiaría el significado |
+| Un código se retira con `Activo = No`, **nunca** borrando la fila | Borrarlo dejaría los registros históricos sin interpretación |
 
 ---
 

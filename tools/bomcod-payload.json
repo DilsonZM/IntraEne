@@ -1,0 +1,192 @@
+{
+  "generado": "2026-12-09",
+  "lista": "BomCod",
+  "fuente": "PRO-TE-059 v.5 p.3 — Estados operacionales y códigos de reporte",
+  "total": 26,
+  "down": 11,
+  "standby": 15,
+  "codigos": [
+    {
+      "Title": "6101",
+      "Descripcion": "Falla eléctrica · disparo MCC / sin energía interna",
+      "Tipo": "Down",
+      "Activo": true,
+      "Orden": 1
+    },
+    {
+      "Title": "6102",
+      "Descripcion": "Salida CORELCA",
+      "Tipo": "Down",
+      "Activo": true,
+      "Orden": 2
+    },
+    {
+      "Title": "6103",
+      "Descripcion": "Falla de bomba · rodamiento / impulsor",
+      "Tipo": "Down",
+      "Activo": true,
+      "Orden": 3
+    },
+    {
+      "Title": "6034",
+      "Descripcion": "Válvula averiada · cheque / reguladora",
+      "Tipo": "Down",
+      "Activo": true,
+      "Orden": 4
+    },
+    {
+      "Title": "941",
+      "Descripcion": "Obstrucción · lodos en succión",
+      "Tipo": "Down",
+      "Activo": true,
+      "Orden": 5
+    },
+    {
+      "Title": "2030",
+      "Descripcion": "Baja presión · descarga insuficiente",
+      "Tipo": "Down",
+      "Activo": true,
+      "Orden": 6
+    },
+    {
+      "Title": "6105",
+      "Descripcion": "Falla motor diésel · no arranca",
+      "Tipo": "Down",
+      "Activo": true,
+      "Orden": 7
+    },
+    {
+      "Title": "6106",
+      "Descripcion": "Instrumentación · sensor averiado",
+      "Tipo": "Down",
+      "Activo": true,
+      "Orden": 8
+    },
+    {
+      "Title": "903",
+      "Descripcion": "Equipo inundado · motor / bomba",
+      "Tipo": "Down",
+      "Activo": true,
+      "Orden": 9
+    },
+    {
+      "Title": "004",
+      "Descripcion": "Mantenimiento programado · PM / SEIS",
+      "Tipo": "Down",
+      "Activo": true,
+      "Orden": 10
+    },
+    {
+      "Title": "6109",
+      "Descripcion": "Espera de recursos · repuesto / personal",
+      "Tipo": "Down",
+      "Activo": true,
+      "Orden": 11
+    },
+    {
+      "Title": "029",
+      "Descripcion": "Grúas · espera de izaje de bomba",
+      "Tipo": "Standby",
+      "Activo": true,
+      "Orden": 1
+    },
+    {
+      "Title": "033",
+      "Descripcion": "Sin combustible · espera de ACPM",
+      "Tipo": "Standby",
+      "Activo": true,
+      "Orden": 2
+    },
+    {
+      "Title": "037",
+      "Descripcion": "Traslado de equipos · reubicar bomba",
+      "Tipo": "Standby",
+      "Activo": true,
+      "Orden": 3
+    },
+    {
+      "Title": "039",
+      "Descripcion": "Cama-bajas · espera de transporte",
+      "Tipo": "Standby",
+      "Activo": true,
+      "Orden": 4
+    },
+    {
+      "Title": "2029",
+      "Descripcion": "Bajo nivel de agua · nivel mínimo",
+      "Tipo": "Standby",
+      "Activo": true,
+      "Orden": 5
+    },
+    {
+      "Title": "7002",
+      "Descripcion": "Tormenta eléctrica · parada por alerta",
+      "Tipo": "Standby",
+      "Activo": true,
+      "Orden": 6
+    },
+    {
+      "Title": "7003",
+      "Descripcion": "Sin operador · espera de relevo",
+      "Tipo": "Standby",
+      "Activo": true,
+      "Orden": 7
+    },
+    {
+      "Title": "7004",
+      "Descripcion": "Conexión por Producción · nueva línea",
+      "Tipo": "Standby",
+      "Activo": true,
+      "Orden": 8
+    },
+    {
+      "Title": "7006",
+      "Descripcion": "Sin agua en sumidero · sumidero seco",
+      "Tipo": "Standby",
+      "Activo": true,
+      "Orden": 9
+    },
+    {
+      "Title": "7007",
+      "Descripcion": "Movimiento de tubería · reubicación",
+      "Tipo": "Standby",
+      "Activo": true,
+      "Orden": 10
+    },
+    {
+      "Title": "7008",
+      "Descripcion": "Stand by general · línea de reserva",
+      "Tipo": "Standby",
+      "Activo": true,
+      "Orden": 11
+    },
+    {
+      "Title": "7009",
+      "Descripcion": "Lluvia · acceso restringido",
+      "Tipo": "Standby",
+      "Activo": true,
+      "Orden": 12
+    },
+    {
+      "Title": "7010",
+      "Descripcion": "Embalse lleno · sin capacidad",
+      "Tipo": "Standby",
+      "Activo": true,
+      "Orden": 13
+    },
+    {
+      "Title": "7011",
+      "Descripcion": "Fuga en tubería · restricción externa",
+      "Tipo": "Standby",
+      "Activo": true,
+      "Orden": 14
+    },
+    {
+      "Title": "7012",
+      "Descripcion": "Descarga no disponible · canal cerrado",
+      "Tipo": "Standby",
+      "Activo": true,
+      "Orden": 15
+    }
+  ]
+}
