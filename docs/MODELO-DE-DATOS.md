@@ -289,8 +289,40 @@ del TUM (PRO-TE-059, v.5, p. 3)».
 | `codigosSeleccionables(estado)` | Solo activos del tipo pedido + `Ambos` |
 | `codigoEnCatalogo(codigo)` | El código aunque esté inactivo (para editar histórico) |
 | `descripcionMotivo(codigo)` | Descripción, con respaldo de lectura si no cargó |
-| `estadoCatalogoCodigos()` | `{ cargado, origen, cuando, total }` |
+| `estadoCatalogoCodigos()` | `{ cargado, origen, cuando, total, respaldo }` |
 | `invalidarCatalogoCodigos()` | Marca obsoleto sin vaciar (no pierde la selección) |
+| `codigosRespaldo(estado)` | Tabla de `CONFIG` **ya filtrada** por estado |
+
+### Respaldo mientras `BomCod` no existe
+
+`CONFIG.historico.codigosMotivo` es solo un **respaldo de lectura**. Como no son
+filas, la clasificación por estado se declara aparte en
+`CONFIG.historico.codigosPorTipo`:
+
+```javascript
+codigosPorTipo: {
+    down:    ["6101", "6102", ...],   // 11
+    standby: ["029", "033", ...],     // 15
+    ambos:   []
+}
+```
+
+`SPApi.codigosSeleccionables(estado)` devuelve el catálogo de `BomCod` cuando
+está cargado y, si no, el respaldo **ya separado**. `codigosParaEstado()` en
+`registro-diario.js` filtra igual por su cuenta por si la capa REST no estuviera
+disponible.
+
+| Situación | `cargado` | `respaldo` | Desplegables |
+|---|---|---|---|
+| `BomCod` existe y respondió | `true` | `false` | Códigos de SharePoint |
+| `BomCod` no existe / sin red, con `CONFIG` | `false` | `true` | Respaldo separado por estado |
+| Sin catálogo ni `CONFIG` | `false` | `false` | Vacíos + aviso |
+
+> **Regla:** nunca se ofrece la tabla de `codigosMotivo` sin filtrar. Volcarla
+> completa metía los códigos de Down en el desplegable de Standby y al revés.
+> Una configuración sin `codigosPorTipo` (copia antigua) sí ofrece todo, que es
+> el comportamiento previo, para no dejar el formulario sin opciones.
+
 
 ### Actualización en vivo
 
