@@ -1,0 +1,32 @@
+La Puente: 2 lineas x 3 niveles desde KMZ 6.0 (v15.69)
+
+La Puente reemplazada por completo segun KmlRutas6.0.kmz:
+  L1: 5000154 (Sumidero) -> 5000117 (-90) -> 5000119 (+20)
+  L2: 5000266 (Sumidero) -> 5000129 (-90) -> 5000109 (+20)
+
+Cada nivel es un tramo con su propia geometria y su bomba, igual que EWP:
+si cae una bomba se pinta rojo solo su tramo, no la linea entera.
+PUENTE-L3 queda inactiva (inactiva: true): se conserva la fila historica
+pero no se dibuja ni cuenta en KPIs ni en el reporte.
+
+EWP: actualizacion parcial. Solo 9 de los 16 tramos cambiaron en el KMZ;
+los otros 7 son byte a byte identicos y no se tocan.
+
+Codigos completos: el KMZ trae numeros cortos (154, 117...) y el equipo
+real es 5000 + ese numero.
+
+Incluye:
+- js/config.js: lineasCompletas, recorridos y 6 corredores de La Puente
+  con modo 'tramos'; 6 claves nuevas en rutasKmlTajos
+- js/reporte.js: filtro inactiva !== true
+- tools/kmz6-payload.json: 15 geometrias + 6 bombas para cargar en BomLineas
+- DocExt/KmlRutas6.0.kmz: fuente original
+- CONTEXTO-PAQUETE.md + energia-intranet-contexto.zip: contexto para chat externo
+
+Pendiente: cargar kmz6-payload.json en la lista BomLineas de SharePoint.
+Sin esa carga las lineas de La Puente se declaran pero no se dibujan.
+
+Corrige de paso la version: 15.68 estaba publicado y subir-version habia
+quedado en 15.41. Se restablece la secuencia en 15.69.
+
+Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>

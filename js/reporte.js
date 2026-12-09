@@ -244,6 +244,11 @@
         const cfg = CFG();
         const habilitados = (cfg.tajosHabilitados || []).map(normalizarClaveArea);
         const defs = ((window.CONFIG && CONFIG.lineasCompletas) || [])
+            /* Las líneas marcadas `inactiva: true` (p. ej. `PUENTE-L3`, que el
+               KMZ 6.0 ya no trae) se conservan en la configuración para no
+               perder su fila histórica, pero NO cuentan en el reporte ni en los
+               KPIs: quedarían siempre «sin estado» y ensuciarían los totales. */
+            .filter(def => def && def.inactiva !== true)
             /* Lista blanca: el reporte solo cubre los tajos del mapa operativo.
                Si `tajosHabilitados` está vacío no se filtra nada (compatibilidad). */
             .filter(def => !habilitados.length

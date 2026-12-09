@@ -287,23 +287,41 @@ const CONFIG = {
             bombas: ["L3-B1", "L3-B2", "L3-B3"]
         },
 
-        /* ---- La Puente: 3 líneas completas ---- */
+        /* ---- La Puente: 2 líneas × 3 niveles (KMZ 6.0) ----
+           REEMPLAZO COMPLETO. El KMZ 6.0 sustituye el modelo anterior de tres
+           líneas con una bomba genérica cada una (`BOM-30/31/32`) por DOS
+           líneas reales que recorren los tres niveles del frente:
+
+             L1: 5000154 (Sumidero) → 5000117 (−90) → 5000119 (+20)
+             L2: 5000266 (Sumidero) → 5000129 (−90) → 5000109 (+20)
+
+           Cada nivel es un TRAMO con su propia geometría, igual que EWP: la
+           bomba de un nivel cubre solo su tramo, así que si cae una bomba se
+           pinta rojo su tramo y no la línea entera.
+
+           `PUENTE-L3` se conserva como línea INACTIVA (ver `inactiva: true`)
+           para no perder la fila histórica de BomLineas ni el historial de la
+           bomba que tuviera asociada. No se dibuja ni cuenta en los KPIs. */
         {
             id: "PUENTE-L1", tajoOrigen: "LA-PUENTE", sistema: "La Puente", esquema: "L1",
             nombre: "L1 · La Puente → Embalse 140",
             origen: "Sumidero La Puente", destino: "Embalse 140",
-            tramos: ["PUENTE-E140-1"], bombas: ["L1-FONDO"]
+            tramos: ["L1 - LA PUENTE - SUMIDERO", "L1 - LA PUENTE (-90)", "L1 - LA PUENTE (+20)"],
+            bombas: ["L1-SUMIDERO", "L1-90", "L1+20"]
         },
         {
             id: "PUENTE-L2", tajoOrigen: "LA-PUENTE", sistema: "La Puente", esquema: "L2",
             nombre: "L2 · La Puente → Embalse 140",
             origen: "Sumidero La Puente", destino: "Embalse 140",
-            tramos: ["PUENTE-E140-2"], bombas: ["L2-FONDO"]
+            tramos: ["L2 - LA PUENTE - SUMIDERO", "L2 - LA PUENTE (-90)", "L2 - LA PUENTE (+20)"],
+            bombas: ["L2-SUMIDERO", "L2-90", "L2+20"]
         },
         {
+            /* L3 fuera del KMZ 6.0: se conserva en gris, sin dibujar. */
             id: "PUENTE-L3", tajoOrigen: "LA-PUENTE", sistema: "La Puente", esquema: "L3",
             nombre: "L3 · La Puente → Embalse 140",
             origen: "Sumidero La Puente", destino: "Embalse 140",
+            inactiva: true,
             tramos: ["PUENTE-E140-3"], bombas: ["L3-FONDO"]
         },
 
@@ -913,6 +931,13 @@ const CONFIG = {
         rutasKmlTajos: {
             "LaPuente-Embalse140":  "LA-PUENTE",
             "LAPUENTE-REAL":        "LA-PUENTE",
+            /* Tramos de La Puente del KMZ 6.0 (geometría en BomLineas). */
+            "L1 - LA PUENTE - SUMIDERO": "LA-PUENTE",
+            "L1 - LA PUENTE (-90)":      "LA-PUENTE",
+            "L1 - LA PUENTE (+20)":      "LA-PUENTE",
+            "L2 - LA PUENTE - SUMIDERO": "LA-PUENTE",
+            "L2 - LA PUENTE (-90)":      "LA-PUENTE",
+            "L2 - LA PUENTE (+20)":      "LA-PUENTE",
             "Tabaco-Emabalse140":   "TABACO",
             "Emablse140-CRS":       "EMBALSE-140",
             "CRS-Retencion":        "CRS",
@@ -1075,14 +1100,40 @@ const CONFIG = {
                 ]
             },
 
-            /* ================= LA PUENTE =================
-               3 líneas, una bomba cada una. Sumidero La Puente → Embalse 140. */
-            { sistema: "La Puente", esquema: "L1", lineas: ["PUENTE-E140-1"], origen: "Sumidero La Puente", destino: "Embalse 140",
-              bombas: [{ linea: "PUENTE-E140-1", codigo: "BOM-30" }], serie: { si: false, bombas: 1 } },
-            { sistema: "La Puente", esquema: "L2", lineas: ["PUENTE-E140-2"], origen: "Sumidero La Puente", destino: "Embalse 140",
-              bombas: [{ linea: "PUENTE-E140-2", codigo: "BOM-31" }], serie: { si: false, bombas: 1 } },
-            { sistema: "La Puente", esquema: "L3", lineas: ["PUENTE-E140-3"], origen: "Sumidero La Puente", destino: "Embalse 140",
-              bombas: [{ linea: "PUENTE-E140-3", codigo: "BOM-32" }], serie: { si: false, bombas: 1 } },
+            /* ================= LA PUENTE (KMZ 6.0) =================
+               2 líneas × 3 niveles. Cada nivel tiene su bomba, igual que EWP:
+               la bomba de un nivel cubre solo su tramo. L3 queda INACTIVA
+               (ver `lineasCompletas`), así que no se declara aquí.
+               Códigos completos: el KMZ trae 154/266/117/129/119/109 y el
+               equipo real es 5000 + ese número. */
+            { sistema: "La Puente", esquema: "L1",
+              lineas: ["L1 - LA PUENTE - SUMIDERO", "L1 - LA PUENTE (-90)", "L1 - LA PUENTE (+20)"],
+              origen: "Sumidero La Puente", destino: "Embalse 140",
+              bombas: [
+                  { linea: "L1 - LA PUENTE - SUMIDERO", codigo: "5000154", nivel: "Sumidero", papel: "origen" },
+                  { linea: "L1 - LA PUENTE (-90)",      codigo: "5000117", nivel: "-90",      papel: "intermedia" },
+                  { linea: "L1 - LA PUENTE (+20)",      codigo: "5000119", nivel: "+20",      papel: "intermedia" }
+              ],
+              serie: { si: true, bombas: 3 },
+              tramos: [
+                  { desde: "Sumidero", hasta: "-90", linea: "L1 - LA PUENTE - SUMIDERO", bomba: "5000154" },
+                  { desde: "-90",      hasta: "+20", linea: "L1 - LA PUENTE (-90)",      bomba: "5000117" },
+                  { desde: "+20",      hasta: "Embalse 140", linea: "L1 - LA PUENTE (+20)", bomba: "5000119" }
+              ] },
+            { sistema: "La Puente", esquema: "L2",
+              lineas: ["L2 - LA PUENTE - SUMIDERO", "L2 - LA PUENTE (-90)", "L2 - LA PUENTE (+20)"],
+              origen: "Sumidero La Puente", destino: "Embalse 140",
+              bombas: [
+                  { linea: "L2 - LA PUENTE - SUMIDERO", codigo: "5000266", nivel: "Sumidero", papel: "origen" },
+                  { linea: "L2 - LA PUENTE (-90)",      codigo: "5000129", nivel: "-90",      papel: "intermedia" },
+                  { linea: "L2 - LA PUENTE (+20)",      codigo: "5000109", nivel: "+20",      papel: "intermedia" }
+              ],
+              serie: { si: true, bombas: 3 },
+              tramos: [
+                  { desde: "Sumidero", hasta: "-90", linea: "L2 - LA PUENTE - SUMIDERO", bomba: "5000266" },
+                  { desde: "-90",      hasta: "+20", linea: "L2 - LA PUENTE (-90)",      bomba: "5000129" },
+                  { desde: "+20",      hasta: "Embalse 140", linea: "L2 - LA PUENTE (+20)", bomba: "5000109" }
+              ] },
 
             /* ================= EMBALSE 140 =================
                Recibe de Tabaco y La Puente, y tiene sus PROPIAS líneas de
@@ -1291,7 +1342,17 @@ const CONFIG = {
         ],
 
         corredores: [
-            { ruta: "LAPUENTE-REAL",        lineas: ["PUENTE-E140-1", "PUENTE-E140-2", "PUENTE-E140-3"],            sentido: "inicio-fin", origen: "inicio" },
+            /* --- LA PUENTE (KMZ 6.0): 6 tramos con geometría PROPIA ---
+               Igual que EWP: `modo:"tramos"` dibuja la geometría de cada fila
+               de BomLineas tal cual, sin derivar abanicos. Así L1 y L2 quedan
+               separadas con su propia traza y cada bomba se pega a SU tramo.
+               Las 6 filas de BomLineas se llaman como en el KMZ. */
+            { ruta: "L1 - LA PUENTE - SUMIDERO", lineas: ["L1 - LA PUENTE - SUMIDERO"], sentido: "inicio-fin", origen: "inicio", modo: "tramos" },
+            { ruta: "L1 - LA PUENTE (-90)",      lineas: ["L1 - LA PUENTE (-90)"],      sentido: "inicio-fin", origen: "inicio", modo: "tramos" },
+            { ruta: "L1 - LA PUENTE (+20)",      lineas: ["L1 - LA PUENTE (+20)"],      sentido: "inicio-fin", origen: "inicio", modo: "tramos" },
+            { ruta: "L2 - LA PUENTE - SUMIDERO", lineas: ["L2 - LA PUENTE - SUMIDERO"], sentido: "inicio-fin", origen: "inicio", modo: "tramos" },
+            { ruta: "L2 - LA PUENTE (-90)",      lineas: ["L2 - LA PUENTE (-90)"],      sentido: "inicio-fin", origen: "inicio", modo: "tramos" },
+            { ruta: "L2 - LA PUENTE (+20)",      lineas: ["L2 - LA PUENTE (+20)"],      sentido: "inicio-fin", origen: "inicio", modo: "tramos" },
             /* --- TABACO: un tramo por bomba ---
                Las 9 estaciones (BOM-01..BOM-09) tienen su PROPIA tuberia en
                BomLineas (LIN-1-B1..LIN-3-B3) y cada una cubre el tramo que

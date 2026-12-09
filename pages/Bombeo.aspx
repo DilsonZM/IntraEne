@@ -11,8 +11,8 @@
     <link rel="stylesheet" href="../lib/leaflet/leaflet.css">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
     <link href="../lib/sweetalert2/sweetalert2.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=15.68" rel="stylesheet">
-    <link href="../css/doc-explorer.css?v=15.68" rel="stylesheet">
+    <link href="../css/energia.css?v=15.69" rel="stylesheet">
+    <link href="../css/doc-explorer.css?v=15.69" rel="stylesheet">
 
     <!-- Favicon: E de Energía. `apple-touch-icon` apunta al PNG OPACO de
          180x180 (colorType 2, sin alfa): iOS no admite transparencia y un PNG
@@ -20,7 +20,7 @@
          inicio. -->
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
     <link rel="alternate icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=15.68">
+    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=15.69">
 
     <!-- ============================================================
          PWA (iOS / iPadOS / Android / escritorio)
@@ -32,7 +32,7 @@
          Las meta de Apple van ESTÁTICAS en el <head> inicial; inyectadas por
          JS más tarde, Safari las ignora.
          ============================================================ -->
-    <link rel="manifest" href="manifest-registro-diario.json?v=15.68" crossorigin="use-credentials">
+    <link rel="manifest" href="manifest-registro-diario.json?v=15.69" crossorigin="use-credentials">
     <meta name="application-name" content="Sistema de Bombeo">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
@@ -208,20 +208,20 @@
     <script src="../lib/wow/wow.min.js"></script>
     <script src="../lib/leaflet/leaflet.js"></script>
     <script src="../lib/chartjs/chart.umd.min.js"></script>
-    <script src="../js/config.js?v=15.68"></script>
-    <script src="../js/env.js?v=15.68"></script>
-    <script src="../js/sharepoint-api.js?v=15.68"></script>
+    <script src="../js/config.js?v=15.69"></script>
+    <script src="../js/env.js?v=15.69"></script>
+    <script src="../js/sharepoint-api.js?v=15.69"></script>
     <!-- Datos del INFORME DE INSPECCIÓN del booster 5000920021
          (2922-183-LMN01-ST-EST-01-ANX-02-002-R0), transcritos del PDF.
          Va antes de app.js para que window.BOOSTER_INSPECCION exista cuando
          el mapa se inicializa. Sin este archivo el marcador del booster no
          aparece; no hay cifras simuladas. -->
-    <script src="../js/booster-inspeccion.js?v=15.68"></script>
+    <script src="../js/booster-inspeccion.js?v=15.69"></script>
     <script src="../lib/sweetalert2/sweetalert2.all.min.js"></script>
-    <script src="../js/sync.js?v=15.68"></script>
-    <script src="../js/reporte.js?v=15.68"></script>
-    <script src="../js/app.js?v=15.68"></script>
-    <script src="../js/doc-explorer.js?v=15.68"></script>
+    <script src="../js/sync.js?v=15.69"></script>
+    <script src="../js/reporte.js?v=15.69"></script>
+    <script src="../js/app.js?v=15.69"></script>
+    <script src="../js/doc-explorer.js?v=15.69"></script>
     <script>
         /* Arranque del explorador documental COMPARTIDO. Bombeo es una página
            de pestañas: el panel de documentos arranca oculto, así que la carga
