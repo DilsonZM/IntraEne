@@ -1,41 +1,18 @@
-Catalogo de motivos administrado desde la lista BomCod (v15.70)
+Acceso a la app desde la barra de Bombeo + respaldo de motivos (v15.71)
 
-Los codigos de Down y Standby dejan de vivir en el codigo de la app y pasan
-a la lista BomCod de SharePoint. Agregar, editar o desactivar un codigo ya
-no requiere publicar nada.
+ACCESO A LA APP
+  Enlace 'Acceso a la app' al lado de Documentos en la barra de pestanas de
+  Bombeo.aspx. Va como <a>, no como pestana: navega a Acceso-Bombeo.aspx en
+  lugar de cambiar de panel. Se excluye de .bombeo-tab con :not() para que el
+  conmutador no lo marque como activo ni le ponga aria-current.
 
-LISTA BomCod
-  Title        texto unico  -> el CODIGO (se conserva como texto: 004, 029)
-  Descripcion  texto        -> descripcion legible
-  Tipo         Down|Standby|Ambos
-  Activo       si/no        -> oculta de selecciones nuevas, no del historico
-  Orden        numero       -> orden de presentacion
+RESPALDO DE MOTIVOS
+  codigosParaEstado() cae a CONFIG.historico.codigosMotivo si BomCod no se
+  ha descargado. Sin esto el desplegable de motivo quedaba vacio y el tecnico
+  no podia reportar Standby ni Down.
 
-Catalogo inicial: 26 codigos del PRO-TE-059 v.5 p.3
-  11 Down  +  15 Standby.  Cero duplicados.
-
-LECTURA CENTRAL (sharepoint-api.js)
-  getCatalogoCodigos()      paginada, cache compartida + localStorage
-  codigosSeleccionables()   activos del tipo pedido + Ambos
-  codigoEnCatalogo()        incluye inactivos, para editar historico
-  estadoCatalogoCodigos()   para que la UI avise origen local / sin catalogo
-  invalidarCatalogoCodigos() marca obsoleto sin vaciar la cache
-
-INTEGRACION
-  - BomCod entra en la compuerta de 10 s: el cambio se detecta por sello
-    propio y solo recarga el catalogo, sin tocar matriz ni diagrama.
-  - refrescarCatalogoEnVivo() repuebla los desplegables abiertos sin perder
-    horas, observaciones ni seleccion.
-  - Horas operativas: Standby muestra Standby+Ambos, Down muestra Down+Ambos.
-  - Reportar estado: repuebla segun el estado y limpia seleccion invalida.
-  - Un codigo inactivo en un registro previo se conserva marcado (inactivo)
-    y se permite guardarlo si el motivo no cambio.
-  - Sin catalogo descargado, se avisa que los motivos no estan disponibles.
-
-COMPATIBILIDAD
-  Se sigue guardando el CODIGO en COD_STANDBY/COD_DOWN y
-  MOTIVO_STANDBY/MOTIVO_DOWN. Nunca el Id de la fila ni la descripcion.
-
-Documentacion: docs/MODELO-DE-DATOS.md 6.1 y tools/BOMCOD-SETUP.md
+SELLO DE LISTA AUSENTE
+  getSelloLista() recuerda las listas que fallaron y deja de consultarlas en
+  cada tick. Evita una peticion fallida cada 10 s mientras BomCod no exista.
 
 Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>

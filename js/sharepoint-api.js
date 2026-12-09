@@ -1545,6 +1545,12 @@ const SPApi = (function () {
         if (!puedeConsultar()) return Promise.resolve(null);
         const ref = refLista(listTitle);
         if (!ref) return Promise.resolve(null);
+        /* Si ya se sabe que la lista no existe, no se vuelve a preguntar:
+           devuelve null al instante. Se reintenta solo cuando la lista se
+           crea (lo detecta el primer `getCatalogoCodigos` exitoso). */
+        if (sellosNoDisponibles.has(String(listTitle || ""))) {
+            return Promise.resolve(null);
+        }
         const endpoint = "web/" + ref
             + "?$select=LastItemModifiedDate,LastItemDeletedDate,ItemCount"
             + "&_=" + Date.now();
@@ -1553,14 +1559,27 @@ const SPApi = (function () {
             const modificado = String(d.LastItemModifiedDate || "");
             const borrado = String(d.LastItemDeletedDate || "");
             const items = Number(d.ItemCount) || 0;
+            /* La lista existe y respondió: se olvida cualquier fallo previo. */
+            sellosNoDisponibles.delete(String(listTitle || ""));
             return {
                 huella: modificado + "|" + borrado + "|" + items,
                 modificado: modificado,
                 borrado: borrado,
                 items: items
             };
-        }).catch(() => null);
+        }).catch(() => {
+            /* LISTA AUSENTE: no se reintenta en cada tick. Mientras no exista,
+               el sello se devuelve `null` sin tocar la red, así una lista que
+               aún no se ha creado no genera una petición fallida cada 10 s en
+               cada pestaña abierta. */
+            sellosNoDisponibles.add(String(listTitle || ""));
+            return null;
+        });
     }
+
+    /* Listas cuyo sello falló (normalmente porque todavía no existen). Se
+       consulta desde `getSelloLista` para no repetir la petición. */
+    const sellosNoDisponibles = new Set();
 
     /* ---------- Sello de PERMISOS ----------
        Los permisos no cambian con el tiempo, pero un administrador puede

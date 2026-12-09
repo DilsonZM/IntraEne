@@ -18269,8 +18269,12 @@
     function initSistemaTabs(sistemaId) {
         activeSistemaId = sistemaId || activeSistemaId;
         /* Pestañas en píldora (.bombeo-tab). Se mantiene el soporte del
-           marcado antiguo (.sistema-tab) por si otra página aún lo usa. */
-        const tabs = document.querySelectorAll(".bombeo-tab, .sistema-tab");
+           marcado antiguo (.sistema-tab) por si otra página aún lo usa.
+           `:not(.bombeo-tab-enlace)` excluye el acceso a la app: comparte la
+           clase por estilo, pero es un ENLACE de salida, no un panel. Sin esta
+           exclusión el conmutador lo marcaría como pestaña activa y le pondría
+           `aria-current` a una salida. */
+        const tabs = document.querySelectorAll(".bombeo-tab:not(.bombeo-tab-enlace), .sistema-tab:not(.bombeo-tab-enlace)");
         if (!tabs.length) return;
 
         function activateTab(tab, options) {

@@ -11,14 +11,14 @@
 
     <link rel="stylesheet" href="../lib/fontawesome/all.css">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=15.70" rel="stylesheet">
+    <link href="../css/energia.css?v=15.71" rel="stylesheet">
 
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
     <link rel="alternate icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
     <!-- apple-touch-icon: PNG OPACO de 180x180 (colorType 2, sin canal alfa).
          iOS no admite transparencia: un PNG con alfa se dibuja con fondo
          negro. Ruta relativa directa, sin redirecciones. -->
-    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=15.70">
+    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=15.71">
 
     <!-- ============================================================
          PWA (iOS / iPadOS / Android / escritorio)
@@ -31,7 +31,7 @@
          Las meta de Apple van ESTÁTICAS en el <head> inicial: si se inyectan
          por JS más tarde, Safari ya no las tiene en cuenta.
          ============================================================ -->
-    <link rel="manifest" href="manifest-registro-diario.json?v=15.70" crossorigin="use-credentials">
+    <link rel="manifest" href="manifest-registro-diario.json?v=15.71" crossorigin="use-credentials">
     <meta name="application-name" content="Sistema de Bombeo">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">

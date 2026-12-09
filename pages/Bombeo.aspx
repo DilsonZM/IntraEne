@@ -11,8 +11,8 @@
     <link rel="stylesheet" href="../lib/leaflet/leaflet.css">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
     <link href="../lib/sweetalert2/sweetalert2.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=15.70" rel="stylesheet">
-    <link href="../css/doc-explorer.css?v=15.70" rel="stylesheet">
+    <link href="../css/energia.css?v=15.71" rel="stylesheet">
+    <link href="../css/doc-explorer.css?v=15.71" rel="stylesheet">
 
     <!-- Favicon: E de Energía. `apple-touch-icon` apunta al PNG OPACO de
          180x180 (colorType 2, sin alfa): iOS no admite transparencia y un PNG
@@ -20,7 +20,7 @@
          inicio. -->
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
     <link rel="alternate icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=15.70">
+    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=15.71">
 
     <!-- ============================================================
          PWA (iOS / iPadOS / Android / escritorio)
@@ -32,7 +32,7 @@
          Las meta de Apple van ESTÁTICAS en el <head> inicial; inyectadas por
          JS más tarde, Safari las ignora.
          ============================================================ -->
-    <link rel="manifest" href="manifest-registro-diario.json?v=15.70" crossorigin="use-credentials">
+    <link rel="manifest" href="manifest-registro-diario.json?v=15.71" crossorigin="use-credentials">
     <meta name="application-name" content="Sistema de Bombeo">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
@@ -131,6 +131,22 @@
                     </svg>
                     Documentos
                 </button>
+
+                <!-- ACCESO A LA APP DE CAPTURA.
+                     Va como ENLACE, no como pestaña: no cambia de panel dentro
+                     de esta página, navega a otra vista. Mezclarlo con los
+                     `data-tab` habría dejado una pestaña que no responde al
+                     clic de pestaña. Mismo lenguaje visual que las pestañas
+                     para que la barra se lea como una sola unidad. -->
+                <a class="bombeo-tab bombeo-tab-enlace" href="Acceso-Bombeo.aspx">
+                    <svg class="bombeo-tab-icono" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/>
+                        <path d="M11 18.5h2"/>
+                        <path d="M12 6.5v5M9.8 9.2 12 11.4l2.2-2.2"/>
+                    </svg>
+                    Acceso a la app
+                </a>
             </nav>
 
             <!-- Panel: Mapa del sistema (visible por defecto) -->
@@ -208,20 +224,20 @@
     <script src="../lib/wow/wow.min.js"></script>
     <script src="../lib/leaflet/leaflet.js"></script>
     <script src="../lib/chartjs/chart.umd.min.js"></script>
-    <script src="../js/config.js?v=15.70"></script>
-    <script src="../js/env.js?v=15.70"></script>
-    <script src="../js/sharepoint-api.js?v=15.70"></script>
+    <script src="../js/config.js?v=15.71"></script>
+    <script src="../js/env.js?v=15.71"></script>
+    <script src="../js/sharepoint-api.js?v=15.71"></script>
     <!-- Datos del INFORME DE INSPECCIÓN del booster 5000920021
          (2922-183-LMN01-ST-EST-01-ANX-02-002-R0), transcritos del PDF.
          Va antes de app.js para que window.BOOSTER_INSPECCION exista cuando
          el mapa se inicializa. Sin este archivo el marcador del booster no
          aparece; no hay cifras simuladas. -->
-    <script src="../js/booster-inspeccion.js?v=15.70"></script>
+    <script src="../js/booster-inspeccion.js?v=15.71"></script>
     <script src="../lib/sweetalert2/sweetalert2.all.min.js"></script>
-    <script src="../js/sync.js?v=15.70"></script>
-    <script src="../js/reporte.js?v=15.70"></script>
-    <script src="../js/app.js?v=15.70"></script>
-    <script src="../js/doc-explorer.js?v=15.70"></script>
+    <script src="../js/sync.js?v=15.71"></script>
+    <script src="../js/reporte.js?v=15.71"></script>
+    <script src="../js/app.js?v=15.71"></script>
+    <script src="../js/doc-explorer.js?v=15.71"></script>
     <script>
         /* Arranque del explorador documental COMPARTIDO. Bombeo es una página
            de pestañas: el panel de documentos arranca oculto, así que la carga

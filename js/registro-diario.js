@@ -715,16 +715,35 @@
 
     /* Códigos SELECCIONABLES para un estado ('Down' | 'Standby').
        Solo activos y del tipo correspondiente (o Ambos), con el formato
-       «Código · Descripción» que se pinta en el `<option>`. */
+       «Código · Descripción» que se pinta en el `<option>`.
+
+       RESPALDO: si `BomCod` todavía no se ha descargado (primer arranque sin
+       red, o la lista aún no existe), se usa `CONFIG.historico.codigosMotivo`.
+       Esa tabla no distingue tipo, así que sus códigos se ofrecen como
+       `Ambos`. Así el formulario NUNCA se queda sin opciones, que es peor que
+       ofrecer un código de más: el técnico no puede reportar sin motivo. */
     function codigosParaEstado(estadoVisible) {
         var api = window.SPApi;
         var clave = normalizarEstado(estadoVisible);
-        if (!api || typeof api.codigosSeleccionables !== "function") return [];
-        return api.codigosSeleccionables(clave).map(function (c) {
+        var salida = [];
+        if (api && typeof api.codigosSeleccionables === "function") {
+            salida = api.codigosSeleccionables(clave).map(function (c) {
+                return {
+                    codigo: c.codigo,
+                    texto: c.descripcion,
+                    etiqueta: c.codigo + " · " + (c.descripcion || "")
+                };
+            });
+        }
+        if (salida.length) return salida;
+
+        /* Respaldo: tabla de configuración, ingnorando el tipo. */
+        var cfg = (window.CONFIG && CONFIG.historico && CONFIG.historico.codigosMotivo) || {};
+        return Object.keys(cfg).map(function (k) {
             return {
-                codigo: c.codigo,
-                texto: c.descripcion,
-                etiqueta: c.codigo + " · " + (c.descripcion || "")
+                codigo: String(k),
+                texto: cfg[k],
+                etiqueta: k + " · " + cfg[k]
             };
         });
     }

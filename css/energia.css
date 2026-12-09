@@ -3067,6 +3067,32 @@ body.mapa-disponibilidad-activo .back-to-top { display: none !important; }
     outline-offset: 2px;
 }
 
+/* ---------- Acceso a la app (enlace, no pestaña) ----------
+   Comparte el lenguaje visual de las pestañas para que la barra se lea como
+   una sola unidad, pero NO participa del estado activo: es una salida de la
+   página, no un panel. El borde discontinuo y la flecha lo distinguen sin
+   romper la estética. */
+.bombeo-tab-enlace {
+    text-decoration: none;
+    border: 1px solid rgba(0, 175, 170, .45);
+    color: #00746F;
+    /* Separación extra: deja claro que no es la cuarta pestaña. */
+    margin-left: 4px;
+}
+.bombeo-tab-enlace:hover {
+    background: rgba(0, 175, 170, .10);
+    color: #005E5A;
+}
+.bombeo-tab-enlace::after {
+    content: "\2197";              /* flecha de salida */
+    font-size: .78rem;
+    margin-left: 2px;
+    opacity: .75;
+}
+.bombeo-tab-enlace:focus-visible {
+    outline-color: var(--bm-acento, #00AFAA);
+}
+
 /* ---------- Rejilla del encabezado ---------- */
 .bombeo-encabezado {
     background: var(--bm-fondo, #EDF1F5);
