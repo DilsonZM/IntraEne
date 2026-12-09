@@ -717,11 +717,14 @@
        Solo activos y del tipo correspondiente (o Ambos), con el formato
        «Código · Descripción» que se pinta en el `<option>`.
 
-       RESPALDO: si `BomCod` todavía no se ha descargado (primer arranque sin
-       red, o la lista aún no existe), se usa `CONFIG.historico.codigosMotivo`.
-       Esa tabla no distingue tipo, así que sus códigos se ofrecen como
-       `Ambos`. Así el formulario NUNCA se queda sin opciones, que es peor que
-       ofrecer un código de más: el técnico no puede reportar sin motivo. */
+       RESPALDO: sin `BomCod` disponible (lista aún inexistente, primer arranque
+       sin red), `SPApi.codigosSeleccionables()` ya devuelve la tabla de
+       `CONFIG` separada por estado. Aquí queda un respaldo propio —también
+       separado por estado— solo por si la capa REST no estuviera cargada.
+
+       IMPORTANTE: nunca se ofrece la tabla completa sin filtrar. Mezclar los
+       códigos de Down con los de Standby hacía que el técnico pudiera reportar
+       un motivo que no corresponde al estado. */
     function codigosParaEstado(estadoVisible) {
         var api = window.SPApi;
         var clave = normalizarEstado(estadoVisible);
@@ -737,9 +740,22 @@
         }
         if (salida.length) return salida;
 
-        /* Respaldo: tabla de configuración, ingnorando el tipo. */
-        var cfg = (window.CONFIG && CONFIG.historico && CONFIG.historico.codigosMotivo) || {};
-        return Object.keys(cfg).map(function (k) {
+        /* Respaldos propios: la tabla de configuración, filtrada por estado. */
+        var h = (window.CONFIG && CONFIG.historico) || {};
+        var cfg = h.codigosMotivo || {};
+        var tipos = h.codigosPorTipo || null;
+        var claves;
+        if (tipos) {
+            var permitidos = (Array.isArray(tipos[clave]) ? tipos[clave] : [])
+                .concat(Array.isArray(tipos.ambos) ? tipos.ambos : []);
+            claves = Object.keys(cfg).filter(function (k) {
+                return permitidos.indexOf(k) !== -1;
+            });
+        } else {
+            /* Configuración sin clasificación: se ofrece todo, como antes. */
+            claves = Object.keys(cfg);
+        }
+        return claves.map(function (k) {
             return {
                 codigo: String(k),
                 texto: cfg[k],
@@ -771,7 +787,7 @@
         if (api && typeof api.estadoCatalogoCodigos === "function") {
             return api.estadoCatalogoCodigos();
         }
-        return { cargado: false, origen: "", cuando: "", total: 0 };
+        return { cargado: false, origen: "", cuando: "", total: 0, respaldo: false };
     }
 
     /* Arranque del catálogo de motivos. Idempotente: si ya está cargado no
@@ -788,12 +804,12 @@
         }).catch(function () { /* nunca rompe el arranque */ });
     }
 
-    /* Aviso cuando no hay NINGÚN catálogo: ni SharePoint ni copia local. Sin
-       motivos no se puede reportar Standby ni Down, así que se dice claro en
-       lugar de dejar un desplegable vacío sin explicación. */
+    /* Aviso cuando no hay NINGÚN catálogo ni respaldo: sin motivos no se puede
+       reportar Standby ni Down, así que se dice claro en lugar de dejar un
+       desplegable vacío sin explicación. */
     function avisarCatalogoVacio() {
         var est = estadoCatalogo();
-        if (est && est.cargado && est.total > 0) return false;
+        if (est && (est.cargado && est.total > 0 || est.respaldo)) return false;
         mostrarToast("Los motivos no están disponibles: no se ha descargado el "
             + "catálogo de códigos y no hay copia local. Conéctate a la red "
             + "corporativa para cargarlo.", "error");

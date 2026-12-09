@@ -666,6 +666,24 @@ const CONFIG = {
             "7011": "Fuga en tubería · restricción externa",
             "7012": "Descarga no disponible · canal cerrado"
         },
+        /* Clasificación por estado del respaldo anterior. Es la ÚNICA
+           diferencia con la lista `BomCod`: allí la columna `Tipo` de cada fila
+           dice a qué estado pertenece el código; aquí, al no haber filas, se
+           declara aparte. Mantenerlo separado evita duplicar descripciones y
+           deja intacto el mapa `codigosMotivo` que usan los registros
+           históricos.
+
+           REGLA: solo se listan los códigos que el documento PRO-TE-059 v.5
+           asigna a cada estado. Un código que sirviera a los dos iría en
+           `ambos`, no repetido en las dos listas. */
+        codigosPorTipo: {
+            down: ["6101", "6102", "6103", "6034", "941", "2030",
+                   "6105", "6106", "903", "004", "6109"],
+            standby: ["029", "033", "037", "039", "2029", "7002", "7003",
+                      "7004", "7006", "7007", "7008", "7009", "7010",
+                      "7011", "7012"],
+            ambos: []
+        },
         /* Etiqueta cuando el codigo llega vacio o no existe en la tabla.
            Un codigo desconocido NO se deja en blanco: se marca como no
            catalogado para que se vea que falta, en vez de parecer un dato

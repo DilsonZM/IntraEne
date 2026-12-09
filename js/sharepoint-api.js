@@ -834,18 +834,57 @@ const SPApi = (function () {
         }
     }
 
+    /* Clasificación del RESPALDO de `CONFIG`. Mientras `BomCod` no exista o no
+       se haya descargado, los códigos de `CONFIG.historico.codigosMotivo` se
+       ofrecen separados por estado usando `CONFIG.historico.codigosPorTipo`.
+
+       Se resuelve AQUÍ y no en `registro-diario.js` para que exista una sola
+       interpretación del respaldo: formularios, validaciones y reportes piden
+       lo mismo por el mismo camino.
+
+       COMPATIBILIDAD: si la configuración no trae `codigosPorTipo` (una copia
+       antigua), todos los códigos se ofrecen como `ambos`, que es el
+       comportamiento anterior. Así nunca se queda un formulario sin opciones. */
+    function codigosRespaldo(estado) {
+        const clave = tipoCodigoNormalizado(estado);
+        if (clave !== "down" && clave !== "standby") return [];
+        const cfg = (window.CONFIG && CONFIG.historico) || {};
+        const motivos = cfg.codigosMotivo || {};
+        const tipos = cfg.codigosPorTipo || null;
+        const propios = tipos && Array.isArray(tipos[clave]) ? tipos[clave] : [];
+        const ambos = tipos && Array.isArray(tipos.ambos) ? tipos.ambos : [];
+        const permitidos = propios.concat(ambos);
+        const claves = Object.keys(motivos);
+        /* Sin clasificación declarada no se filtra: se ofrece todo. */
+        const filtradas = tipos ? claves.filter(c => permitidos.indexOf(c) !== -1) : claves;
+        return filtradas.map(c => ({
+            codigo: String(c),
+            descripcion: String(motivos[c] || ""),
+            tipo: "respaldo",
+            activo: true,
+            orden: null
+        }));
+    }
+
     /* Códigos SELECCIONABLES para un estado ('down' | 'standby').
        Solo activos y del tipo correspondiente (o Ambos). Devuelve copias para
-       que el llamador no pueda mutar la caché. */
+       que el llamador no pueda mutar la caché.
+
+       SIN CATÁLOGO: si `BomCod` todavía no llegó (lista inexistente, primer
+       arranque sin red), se devuelve el respaldo ya separado por estado. Antes
+       se devolvía una lista vacía y el llamador caía a una tabla sin tipos,
+       que era lo que mezclaba los códigos de Down con los de Standby. */
     function codigosSeleccionables(estado) {
         const clave = tipoCodigoNormalizado(estado);
         if (clave !== "down" && clave !== "standby") return [];
-        return (catalogoCodigosCache.lista || [])
+        const delCatalogo = (catalogoCodigosCache.lista || [])
             .filter(c => c.activo && (c.tipo === clave || c.tipo === "ambos"))
             .map(c => ({
                 codigo: c.codigo, descripcion: c.descripcion,
                 tipo: c.tipo, activo: c.activo, orden: c.orden
             }));
+        if (delCatalogo.length) return delCatalogo;
+        return codigosRespaldo(clave);
     }
 
     /* Busca un código en el catálogo completo (activo o no). Lo usa el modal
@@ -861,12 +900,19 @@ const SPApi = (function () {
     /* Estado de la caché, para que la interfaz pueda avisar («catálogo local»,
        «sin catálogo», «al día»). No expone las estructuras internas. */
     function estadoCatalogoCodigos() {
+        const cargado = catalogoCodigosCache.cargado;
+        const cfg = (window.CONFIG && CONFIG.historico) || {};
+        const tieneRespaldo = !!(cfg.codigosMotivo && Object.keys(cfg.codigosMotivo).length);
         return {
-            cargado: catalogoCodigosCache.cargado,
+            cargado,
             origen: catalogoCodigosCache.origen,
             cuando: catalogoCodigosCache.cuando,
             obsoleto: catalogoCodigosCache.obsoleto === true,
-            total: (catalogoCodigosCache.lista || []).length
+            total: (catalogoCodigosCache.lista || []).length,
+            /* `respaldo` es true cuando las opciones que se están mostrando
+               NO vienen de `BomCod` sino de la tabla de `CONFIG`. La interfaz
+               lo usa para avisar que el catálogo oficial aún no está. */
+            respaldo: !cargado && tieneRespaldo
         };
     }
 
