@@ -37,6 +37,11 @@
         total: 0
     };
 
+    /* Mismo nombre que en el service worker. Se lee directamente desde la
+       ventana para no depender del ciclo de vida del SW al consultar el
+       estado. Si cambia allí, hay que cambiarlo aquí. */
+    var CACHE_TILES = 'bombeo-tiles-v1';
+
     /* ---------------- Matemática de tiles (slippy map) ----------------
        Convierte lat/lon a la coordenada de tile en un zoom dado. Es la
        fórmula estándar de OpenStreetMap; Esri usa el mismo esquema con los
@@ -52,6 +57,28 @@
         );
     }
 
+    /* ZONA DE TRABAJO: el corredor donde están los tajos con bombas.
+       Descargar el rectángulo COMPLETO de la concesión a zoom 17 son 34.921
+       tiles (~850 MB) e incluye media Guajira sin nada que mirar.
+
+       Este recuadro cubre Tabaco, La Puente, EWP, Embalse 140, CRS y Laguna
+       de Retención — donde están todas las líneas del sistema:
+         zoom 14:     54 tiles (~1,3 MB)
+         zoom 15:    187 tiles (~4,6 MB)
+         zoom 16:    672 tiles (~16 MB)
+         zoom 17:  2.583 tiles (~63 MB)
+       Total 9-17 dentro de este recuadro: ~6.500 tiles (~160 MB).
+
+       Se usa SOLO para zooms >= 14. La vista general (9-13) mantiene el
+       rectángulo completo de CONFIG.mapa.bounds, porque ahí sí interesa ver
+       toda la mina. */
+    var ZONA_TRABAJO = {
+        sur: 11.06,
+        norte: 11.17,
+        oeste: -72.69,
+        este: -72.52
+    };
+
     /* Lista de URLs de un rango de zooms dentro de los bounds del mapa.
        `proveedor` decide la plantilla:
          satelite -> {z}/{y}/{x}   (Esri)
@@ -61,10 +88,10 @@
         var b = mapa.bounds;
         if (!b || !b.length) return [];
 
-        var sur = Math.min(b[0][0], b[1][0]);
-        var norte = Math.max(b[0][0], b[1][0]);
-        var oeste = Math.min(b[0][1], b[1][1]);
-        var este = Math.max(b[0][1], b[1][1]);
+        var surTotal = Math.min(b[0][0], b[1][0]);
+        var norteTotal = Math.max(b[0][0], b[1][0]);
+        var oesteTotal = Math.min(b[0][1], b[1][1]);
+        var esteTotal = Math.max(b[0][1], b[1][1]);
 
         var capas = (mapa.baseLayers || {});
         var capa = capas[proveedor] || capas.satelite;
@@ -73,6 +100,14 @@
 
         var urls = [];
         for (var z = zMin; z <= zMax; z++) {
+            /* Hasta zoom 13 se usa la concesión completa; de 14 en adelante,
+               solo el corredor de trabajo. Así la descarga no explota. */
+            var usarTrabajo = z >= 14;
+            var sur = usarTrabajo ? Math.max(surTotal, ZONA_TRABAJO.sur) : surTotal;
+            var norte = usarTrabajo ? Math.min(norteTotal, ZONA_TRABAJO.norte) : norteTotal;
+            var oeste = usarTrabajo ? Math.max(oesteTotal, ZONA_TRABAJO.oeste) : oesteTotal;
+            var este = usarTrabajo ? Math.min(esteTotal, ZONA_TRABAJO.este) : esteTotal;
+
             var x0 = lng2tile(oeste, z);
             var x1 = lng2tile(este, z);
             /* lat2tile crece hacia el SUR: el norte tiene la y menor. */
@@ -158,10 +193,47 @@
 
     /* ---------------- Panel ---------------- */
     function abrir() {
-        if (estado.panel) { estado.panel.hidden = false; return; }
+        if (estado.panel) {
+            /* En PANTALLA COMPLETA el navegador solo pinta el subárbol del
+               elemento que está en fullscreen. Si el panel vive en <body> y
+               el mapa está en fullscreen, el panel queda fuera de lo pintado
+               y no se ve: el botón parece no hacer nada. */
+            reubicarEnFullscreen();
+            estado.panel.hidden = false;
+            /* Se limpia cualquier estilo en línea que haya dejado el cambio
+               de fullscreen; el CSS ya define posición y tamaño. */
+            estado.panel.style.position = '';
+            estado.panel.style.inset = '';
+            estado.panel.style.zIndex = '';
+            preguntarEstado();
+            return;
+        }
         construirPanel();
         preguntarEstado();
     }
+
+    /* Mueve el panel dentro del elemento en fullscreen (o de vuelta a <body>).
+       Se llama al abrir y también al cambiar de modo, porque el usuario puede
+       entrar o salir de pantalla completa con el panel ya abierto. */
+    function reubicarEnFullscreen() {
+        if (!estado.panel) return;
+        var destino = document.fullscreenElement || document.body;
+        if (estado.panel.parentNode !== destino) {
+            destino.appendChild(estado.panel);
+        }
+    }
+
+    document.addEventListener('fullscreenchange', function () {
+        reubicarEnFullscreen();
+        /* El contenedor del mapa en fullscreen tiene `transform` y
+           `overflow: hidden`, lo que puede recortar un hijo `position: fixed`.
+           Se fuerza el panel a la capa superior del elemento en fullscreen. */
+        if (estado.panel && !estado.panel.hidden) {
+            estado.panel.style.position = 'fixed';
+            estado.panel.style.inset = '0';
+            estado.panel.style.zIndex = '2147483000';
+        }
+    });
 
     function cerrar() {
         if (estado.panel) estado.panel.hidden = true;
@@ -200,6 +272,13 @@
             + '        <em>Zooms 14–15 · ~51 MB · Tajos y líneas en detalle</em>'
             + '      </span>'
             + '    </label>'
+            + '    <label class="mo-op">'
+            + '      <input type="checkbox" data-mo-op="alta">'
+            + '      <span class="mo-op-txt">'
+            + '        <b>Alta resolución <span class="mo-tag mo-tag-op">opcional</span></b>'
+            + '        <em>Zooms 16–17 · ~79 MB · Calles, equipos y detalle fino</em>'
+            + '      </span>'
+            + '    </label>'
             + '  </div>'
             + '  <div class="mo-progreso" data-mo-progreso hidden>'
             + '    <div class="mo-barra"><span data-mo-barra></span></div>'
@@ -233,13 +312,31 @@
 
     function preguntarEstado() {
         pintarEstado('Comprobando el almacenamiento del equipo…', false);
-        cuandoHayaSW().then(function (sw) {
-            if (!sw) {
-                pintarEstado('Este navegador no permite guardar el mapa. '
-                    + 'Abre la página en una ventana normal (no en modo InPrivate).', true);
-                return;
-            }
-            enviar({ type: 'ESTADO_TILES' });
+
+        /* LECTURA DIRECTA DE LA CACHÉ, SIN PASAR POR EL SERVICE WORKER.
+           Antes se preguntaba al SW con `ESTADO_TILES`. Eso fallaba tras un F5
+           porque el SW solo puede responder a la ventana que originó el
+           mensaje (`event.source`), y en una recarga esa referencia puede
+           haberse perdido: la respuesta nunca llegaba y el panel se quedaba
+           con el texto inicial, como si no hubiera nada descargado.
+
+           La Cache API es accesible desde la ventana, así que se cuenta
+           directamente. Es más fiable y no depende del ciclo de vida del SW. */
+        if (!('caches' in window)) {
+            pintarEstado('Este navegador no permite guardar el mapa. '
+                + 'Abre la página en una ventana normal (no en modo InPrivate).', true);
+            return;
+        }
+
+        caches.open(CACHE_TILES).then(function (cache) {
+            return cache.keys();
+        }).then(function (claves) {
+            var n = (claves && claves.length) || 0;
+            pintarEstado(n
+                ? 'Ya hay ' + n.toLocaleString('es-CO') + ' tiles guardados en este equipo.'
+                : 'Todavía no hay mapas descargados en este equipo.', false);
+        }).catch(function () {
+            pintarEstado('No se pudo leer el almacenamiento del equipo.', true);
         });
     }
 
@@ -256,10 +353,12 @@
 
         var opBase = estado.panel.querySelector('[data-mo-op="base"]');
         var opCampo = estado.panel.querySelector('[data-mo-op="campo"]');
+        var opAlta = estado.panel.querySelector('[data-mo-op="alta"]');
         var quiereBase = !!(opBase && opBase.checked);
         var quiereCampo = !!(opCampo && opCampo.checked);
+        var quiereAlta = !!(opAlta && opAlta.checked);
 
-        if (!quiereBase && !quiereCampo) {
+        if (!quiereBase && !quiereCampo && !quiereAlta) {
             pintarEstado('Selecciona al menos una opción.', true);
             return;
         }
@@ -275,14 +374,24 @@
                     + '(no en modo InPrivate).', true);
                 return;
             }
-            lanzarDescarga(quiereBase, quiereCampo);
+            lanzarDescarga(quiereBase, quiereCampo, quiereAlta);
         });
     }
 
-    function lanzarDescarga(quiereBase, quiereCampo) {
-        var zMin = quiereBase ? 9 : 14;
-        var zMax = quiereCampo ? 15 : 13;
-        var urls = calcularTiles(zMin, zMax, 'satelite');
+    /* Rangos por bloque. Se descargan como bloques CONTIGUOS para que la
+       caché quede coherente: si se pide 9-13 y 16-17 sin el 14-15, al hacer
+       zoom entre 13 y 16 se verían huecos. Por eso cada opción arrastra las
+       anteriores: marcar «alta resolución» implica bajar 9-17 completo. */
+    function rangoDeOpciones(quiereBase, quiereCampo, quiereAlta) {
+        if (quiereAlta) return { zMin: 9, zMax: 17 };
+        if (quiereCampo) return { zMin: 9, zMax: 15 };
+        if (quiereBase) return { zMin: 9, zMax: 13 };
+        return { zMin: 9, zMax: 13 };
+    }
+
+    function lanzarDescarga(quiereBase, quiereCampo, quiereAlta) {
+        var rango = rangoDeOpciones(quiereBase, quiereCampo, quiereAlta);
+        var urls = calcularTiles(rango.zMin, rango.zMax, 'satelite');
 
         if (!urls.length) {
             pintarEstado('No se pudieron calcular los tiles. Revisa CONFIG.mapa.bounds.', true);
@@ -297,12 +406,15 @@
         estado.panel.querySelector('[data-mo-progreso]').hidden = false;
         estado.panel.querySelector('[data-mo-descargar]').hidden = true;
         estado.panel.querySelector('[data-mo-cancelar]').hidden = false;
-        estado.panel.querySelector('[data-mo-op="base"]').disabled = true;
-        estado.panel.querySelector('[data-mo-op="campo"]').disabled = true;
+        ['base', 'campo', 'alta'].forEach(function (k) {
+            var el = estado.panel.querySelector('[data-mo-op="' + k + '"]');
+            if (el) el.disabled = true;
+        });
 
         actualizarBarra(0, 0, urls.length);
         pintarEstado('Descargando ' + urls.length.toLocaleString('es-CO')
-            + ' tiles. Puedes seguir usando el mapa mientras baja.', false);
+            + ' tiles (zooms ' + rango.zMin + '–' + rango.zMax
+            + '). Puedes seguir usando el mapa mientras baja.', false);
         enviar({ type: 'DESCARGAR_TILES', urls: urls, paralelo: 6 });
     }
 
@@ -350,8 +462,10 @@
 
         estado.panel.querySelector('[data-mo-descargar]').hidden = false;
         estado.panel.querySelector('[data-mo-cancelar]').hidden = true;
-        estado.panel.querySelector('[data-mo-op="base"]').disabled = false;
-        estado.panel.querySelector('[data-mo-op="campo"]').disabled = false;
+        ['base', 'campo', 'alta'].forEach(function (k) {
+            var el = estado.panel.querySelector('[data-mo-op="' + k + '"]');
+            if (el) el.disabled = false;
+        });
 
         var t = estado.panel.querySelector('[data-mo-tiempo]');
         if (datos.cancelado) {
@@ -360,15 +474,22 @@
             pintarEstado('Descarga cancelada.', false);
             return;
         }
-        if (t) {
-            t.textContent = datos.fallos
-                ? 'Terminado con ' + datos.fallos + ' tile(s) sin descargar. '
-                    + 'Vuelve a descargar para reintentarlos.'
-                : 'Listo. El mapa ya funciona sin conexión.';
+        if (datos.fallos) {
+            /* CON FALLOS: se dice cuántos y qué hacer. Volver a pulsar
+               «Descargar» reintenta SOLO esos, porque los ya guardados se
+               saltan al estar en caché. */
+            if (t) {
+                t.textContent = 'Quedaron ' + datos.fallos.toLocaleString('es-CO')
+                    + ' tiles sin descargar (la conexión se interrumpió). '
+                    + 'Pulsa «Descargar» otra vez: solo baja los que faltan.';
+            }
+            pintarEstado('Descarga incompleta: ' + datos.ok.toLocaleString('es-CO')
+                + ' guardados, ' + datos.fallos.toLocaleString('es-CO') + ' pendientes.', false);
+            preguntarEstado();
+            return;
         }
-        pintarEstado(datos.fallos
-            ? 'Descarga incompleta: ' + datos.ok + ' guardados, ' + datos.fallos + ' fallidos.'
-            : 'Mapa guardado: ' + datos.ok.toLocaleString('es-CO') + ' tiles.', false);
+        if (t) t.textContent = 'Listo. El mapa ya funciona sin conexión.';
+        pintarEstado('Mapa guardado: ' + datos.ok.toLocaleString('es-CO') + ' tiles.', false);
         preguntarEstado();
     }
 
@@ -380,19 +501,36 @@
                 actualizarBarra(d.terminados, d.fallos, d.total);
                 return;
             }
-            if (d.type === 'TILES_FIN') { terminar(d); return; }
-            if (d.type === 'ESTADO_TILES') {
-                var n = (d.datos && d.datos.total) || 0;
-                pintarEstado(n
-                    ? 'Ya hay ' + n.toLocaleString('es-CO') + ' tiles guardados en este equipo.'
-                    : 'Todavía no hay mapas descargados en este equipo.', false);
+            if (d.type === 'TILES_REINTENTO') {
+                pintarEstado('Se perdió la conexión. Reintentando ' +
+                    d.pendientes.toLocaleString('es-CO') + ' tiles (intento ' +
+                    d.ronda + ' de 3)…', false);
                 return;
             }
+            if (d.type === 'TILES_FIN') { terminar(d); return; }
             if (d.type === 'TILES_BORRADOS') {
-                pintarEstado('Mapas eliminados del equipo.', false);
+                preguntarEstado();
             }
         });
     }
+
+    /* ---------------- Conexión: aviso al usuario ----------------
+       Durante una descarga larga, perder el Wi-Fi no debe dejar el panel mudo
+       ni hacer creer que se colgó. Se muestra un aviso y, al volver la
+       conexión, se dice que se reanuda. El service worker reintenta solo; el
+       panel solo informa. */
+    window.addEventListener('offline', function () {
+        if (!estado.descargando || !estado.panel) return;
+        pintarEstado('Sin conexión. La descarga está en pausa y se reanudará '
+            + 'sola cuando vuelva la red.', true);
+        var t = estado.panel.querySelector('[data-mo-tiempo]');
+        if (t) t.textContent = 'Esperando conexión…';
+    });
+
+    window.addEventListener('online', function () {
+        if (!estado.descargando || !estado.panel) return;
+        pintarEstado('Conexión recuperada. Reanudando la descarga…', false);
+    });
 
     global.MapaOffline = {
         abrir: abrir,

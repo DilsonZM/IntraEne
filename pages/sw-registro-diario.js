@@ -184,6 +184,28 @@ self.addEventListener('activate', function (evento) {
    ========================================================================== */
 
 let cancelarTiles = false;
+/* Controles en vuelo, para abortarlos al pulsar «Detener». Sin esto, las 6
+   peticiones activas seguían descargando hasta 12 s cada una y el botón
+   parecía no responder. */
+let controlesTiles = [];
+
+/* Quita un control ya terminado de la lista de abortables. Se filtra en el
+   sitio para no dejar crecer el array durante una descarga de miles de
+   tiles. */
+function quitarControl(control) {
+    const i = controlesTiles.indexOf(control);
+    if (i !== -1) controlesTiles.splice(i, 1);
+}
+
+/* Aborta TODAS las peticiones en vuelo. Lo llama el mensaje CANCELAR_TILES. */
+function abortarTiles() {
+    cancelarTiles = true;
+    const enVuelo = controlesTiles.slice();
+    controlesTiles.length = 0;
+    enVuelo.forEach(function (c) {
+        try { c.abort(); } catch (e) { /* ya abortado */ }
+    });
+}
 
 function contarTilesCache() {
     return caches.open(CACHE_TILES).then(function (cache) {
@@ -197,6 +219,7 @@ function contarTilesCache() {
 
 function descargarTiles(urls, paralelo, cliente) {
     cancelarTiles = false;
+    controlesTiles = [];
     const total = urls.length;
     if (!total) {
         avisarCliente(cliente, { type: 'TILES_FIN', ok: 0, fallos: 0, total: 0, cancelado: false });
@@ -209,6 +232,13 @@ function descargarTiles(urls, paralelo, cliente) {
     let fallos = 0;
     let terminados = 0;
     let ultimoAviso = 0;
+    /* Cola de reintentos: cuando un tile falla por red (no por 404), se
+       vuelve a encolar al final en vez de darlo por perdido. Sin esto, un
+       parpadeo del Wi-Fi dejaba cientos de tiles sin descargar y el usuario
+       tenía que volver a empezar de cero. */
+    let pendientesReintento = [];
+    let ronda = 0;
+    const MAX_RONDAS = 3;
 
     function avisarProgreso(forzar) {
         const ahora = Date.now();
@@ -222,11 +252,20 @@ function descargarTiles(urls, paralelo, cliente) {
             ok: ok,
             fallos: fallos,
             total: total,
+            ronda: ronda,
             porcentaje: Math.round((terminados / total) * 100)
         });
     }
 
-    function uno(url) {
+    /* Espera progresiva antes de reintentar. Un Wi-Fi que parpadea suele
+       volver en menos de un segundo; no tiene sentido machacar el servidor.
+       Tras 3 rondas se acepta el fallo para no quedarse en bucle. */
+    function esperarReintento() {
+        const ms = 800 * Math.pow(2, Math.max(0, ronda - 1));
+        return new Promise(function (r) { setTimeout(r, ms); });
+    }
+
+    function uno(url, esReintento) {
         if (cancelarTiles) return Promise.resolve();
 
         return caches.open(CACHE_TILES).then(function (cache) {
@@ -239,11 +278,42 @@ function descargarTiles(urls, paralelo, cliente) {
                     avisarProgreso(false);
                     return null;
                 }
-                return fetch(url, { mode: 'cors', credentials: 'omit' })
+                /* TIMEOUT OBLIGATORIO. Sin él, un tile que el servidor acepta
+                   pero nunca responde (conexión que se cae a medias, proxy
+                   corporativo que retiene la petición) deja la promesa
+                   colgada PARA SIEMPRE. Como `siguienteTanda()` espera a
+                   toda la tanda, la descarga se queda al 89 % sin avanzar y
+                   sin error visible: exactamente el síntoma reportado.
+
+                   Con `AbortController` a 12 s, ese tile cuenta como fallo y
+                   la tanda continúa. El tile se reintenta en la siguiente
+                   pasada porque no quedó en caché. */
+                const control = new AbortController();
+                controlesTiles.push(control);
+                const reloj = setTimeout(function () { control.abort(); }, 12000);
+
+                return fetch(url, {
+                    mode: 'cors',
+                    credentials: 'omit',
+                    signal: control.signal
+                })
                     .then(function (respuesta) {
+                        clearTimeout(reloj);
+                        quitarControl(control);
                         if (!respuesta || !respuesta.ok) {
-                            fallos++;
-                            terminados++;
+                            /* 404/403 no se reintentan: el tile no existe o
+                               no está permitido, insistir no lo arregla. */
+                            const definitivo = respuesta
+                                && (respuesta.status === 404 || respuesta.status === 403);
+                            if (definitivo) {
+                                fallos++;
+                                terminados++;
+                            } else if (!esReintento) {
+                                pendientesReintento.push(url);
+                            } else {
+                                fallos++;
+                                terminados++;
+                            }
                             avisarProgreso(false);
                             return null;
                         }
@@ -258,8 +328,16 @@ function descargarTiles(urls, paralelo, cliente) {
                         });
                     })
                     .catch(function () {
-                        fallos++;
-                        terminados++;
+                        clearTimeout(reloj);
+                        quitarControl(control);
+                        /* Fallo de RED (sin conexión, abortado, DNS). Se
+                           reintenta salvo que ya estemos en la última ronda. */
+                        if (!esReintento) {
+                            pendientesReintento.push(url);
+                        } else {
+                            fallos++;
+                            terminados++;
+                        }
                         avisarProgreso(false);
                     });
             });
@@ -271,12 +349,59 @@ function descargarTiles(urls, paralelo, cliente) {
     }
 
     function siguienteTanda() {
-        if (cancelarTiles || siguiente >= total) return Promise.resolve();
+        /* `cancelarTiles` se comprueba en CADA tanda, no solo al principio.
+           Antes solo se miraba al entrar a `uno()`, así que al pulsar
+           «Detener» las 6 peticiones en vuelo seguían su curso y la tanda
+           siguiente arrancaba igual: el botón parecía no hacer nada. */
+        if (cancelarTiles) return Promise.resolve();
+
+        /* ¿Quedan tiles por pedir en esta ronda? */
+        const quedanEnRonda = siguiente < total;
+        if (!quedanEnRonda) {
+            /* Ronda terminada. Si hubo fallos de red y quedan rondas, se
+               reprocesan SOLO esos tiles, con una espera progresiva. */
+            if (pendientesReintento.length && ronda < MAX_RONDAS) {
+                ronda++;
+                const enEspera = pendientesReintento.slice();
+                pendientesReintento = [];
+                avisarCliente(cliente, {
+                    type: 'TILES_REINTENTO',
+                    ronda: ronda,
+                    pendientes: enEspera.length
+                });
+                return esperarReintento().then(function () {
+                    let i = 0;
+                    function tandaReintento() {
+                        if (cancelarTiles || i >= enEspera.length) return Promise.resolve();
+                        const tanda = [];
+                        for (let k = 0; k < limite && i < enEspera.length; k++) {
+                            tanda.push(uno(enEspera[i++], true));
+                        }
+                        return Promise.all(tanda).then(function () {
+                            return new Promise(function (r) { setTimeout(r, 0); });
+                        }).then(tandaReintento);
+                    }
+                    return tandaReintento();
+                }).then(function () {
+                    /* Tras la ronda de reintento, se vuelve a evaluar: si
+                       quedaron fallos y hay más rondas, se repite. */
+                    return siguienteTanda();
+                });
+            }
+            return Promise.resolve();
+        }
+
         const tanda = [];
         for (let i = 0; i < limite && siguiente < total; i++) {
-            tanda.push(uno(urls[siguiente++]));
+            tanda.push(uno(urls[siguiente++], false));
         }
-        return Promise.all(tanda).then(siguienteTanda);
+        return Promise.all(tanda).then(function () {
+            /* Se cede el hilo antes de la siguiente tanda para que el mensaje
+               CANCELAR_TILES llegue a procesarse: un bucle de promesas
+               resueltas puede monopolizar el event loop del service worker y
+               dejar los mensajes en cola hasta el final. */
+            return new Promise(function (r) { setTimeout(r, 0); });
+        }).then(siguienteTanda);
     }
 
     siguienteTanda().then(function () {
@@ -339,7 +464,7 @@ self.addEventListener('message', function (evento) {
     }
 
     if (datos.type === 'CANCELAR_TILES') {
-        cancelarTiles = true;
+        abortarTiles();
         return;
     }
 
@@ -393,23 +518,27 @@ self.addEventListener('fetch', function (evento) {
     if (esTileDeMapa(URLobj)) {
         evento.respondWith(
             caches.open(CACHE_TILES).then(function (cache) {
-                return cache.match(peticion).then(function (guardado) {
+                return cache.match(peticion.url).then(function (guardado) {
                     if (guardado) return guardado;
                     return fetch(peticion).then(function (respuesta) {
-                        /* Se guarda también lo que llega por uso normal, no
-                           solo lo descargado a propósito: así la caché crece
-                           sola con lo que el usuario ya miró. */
                         if (respuesta && respuesta.ok) {
                             const copia = respuesta.clone();
-                            cache.put(peticion, copia).catch(function () { return null; });
+                            cache.put(peticion.url, copia).catch(function () { return null; });
                         }
                         return respuesta;
-                    }).catch(function () {
-                        /* Sin red y sin caché: tile transparente de 1×1 para
-                           que Leaflet no muestre el icono de imagen rota. */
-                        return tileVacio();
                     });
                 });
+            }).catch(function () {
+                /* CUALQUIER fallo de la cadena (caché no disponible, red
+                   caída, cuota llena) termina aquí. Sin este catch externo la
+                   promesa de `respondWith` se rechazaba y el navegador
+                   registraba «The FetchEvent ... promise was rejected» por
+                   cada tile: decenas de errores por segundo y el mapa
+                   arrastrándose.
+
+                   Se devuelve un PNG transparente: el hueco se ve gris, no
+                   como imagen rota. */
+                return tileVacio();
             })
         );
         return;
@@ -469,6 +598,10 @@ self.addEventListener('fetch', function (evento) {
                     return guardada || Response.error();
                 });
             });
+        }).catch(function () {
+            /* Si la propia consulta de cliente falla, se va a la red sin
+               caché en lugar de dejar la promesa rechazada. */
+            return fetch(peticion);
         })
     );
 });
