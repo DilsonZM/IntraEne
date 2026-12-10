@@ -365,9 +365,6 @@
             estado.eliminando = false;
             estado.tiles = 0;
             pintarAlmacen(0);
-            /* El SW también borra los tiles vacíos de su caché de respaldo;
-               se le avisa para que descarte su contador en memoria. */
-            enviar({ type: 'BORRAR_TILES' });
             pintarEstado(ok
                 ? 'Mapas eliminados. Este equipo ya no guarda el mapa sin conexión.'
                 : 'No había mapas guardados que eliminar.', false);
