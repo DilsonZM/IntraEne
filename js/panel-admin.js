@@ -536,40 +536,58 @@
            su burbuja nativa (queda fuera de la identidad de la intranet) y
            `required` para que `:user-invalid` marque el campo SOLO después de
            que el usuario interactuó. El botón Guardar nunca se deshabilita:
-           si está vacío, el envío mueve el foco al primer campo inválido. */
+           si está vacío, el envío mueve el foco al primer campo inválido.
+
+           ALINEACIÓN: el texto del label va SIEMPRE dentro de un único
+           `<span class="rd-admin-cod-lbl">`. El `label` es flex-column, así que
+           un nodo de texto suelto y el `<span>*</span>` se convertían en DOS
+           ítems flex: el asterisco caía a una segunda línea y empujaba el
+           input a la tercera. Por eso los campos quedaban desalineados. */
         return ''
-            + '<form class="rd-admin-cod-form" data-admin-cod-form novalidate>'
-            + '  <h4>' + (esNuevo ? "Nuevo código" : "Editar código") + "</h4>"
+            + '<form class="rd-admin-cod-form" data-admin-cod-form novalidate'
+            + ' aria-labelledby="rd-cod-form-titulo">'
+            + '  <h4 id="rd-cod-form-titulo">'
+            + (esNuevo ? "Nuevo código" : "Editar código") + "</h4>"
             + '  <div class="rd-admin-cod-form-filas">'
-            + '    <label for="rd-cod-codigo">Código <span aria-hidden="true">*</span>'
+
+            + '    <label class="rd-admin-cod-campo" for="rd-cod-codigo">'
+            + '      <span class="rd-admin-cod-lbl">Código'
+            + '        <span aria-hidden="true">*</span></span>'
             + '      <input type="text" id="rd-cod-codigo" name="codigo" maxlength="20"'
             + '        value="' + esc(c.codigo || "") + '" required'
             + '        data-admin-cod-f="codigo" data-error="rd-cod-codigo-error"'
             + (esNuevo ? "" : " readonly") + ' placeholder="Ej. 6101"'
-            + '        autocomplete="off" spellcheck="false"></label>'
-            + '    <label for="rd-cod-desc">Descripción <span aria-hidden="true">*</span>'
+            + '        autocomplete="off" spellcheck="false" enterkeyhint="next">'
+            + '      <span class="rd-admin-cod-error" id="rd-cod-codigo-error">'
+            + '        <span role="img" aria-label="Error">&#10060;</span>'
+            + "        El código es obligatorio.</span></label>"
+
+            + '    <label class="rd-admin-cod-campo" for="rd-cod-desc">'
+            + '      <span class="rd-admin-cod-lbl">Descripción'
+            + '        <span aria-hidden="true">*</span></span>'
             + '      <input type="text" id="rd-cod-desc" name="descripcion" maxlength="255"'
             + '        value="' + esc(c.descripcion || "") + '" required'
             + '        data-admin-cod-f="descripcion" data-error="rd-cod-desc-error"'
-            + '        placeholder="Falla eléctrica · disparo MCC" autocomplete="off"></label>'
-            + '    <label for="rd-cod-tipo">Tipo'
+            + '        placeholder="Falla eléctrica · disparo MCC"'
+            + '        autocomplete="off" enterkeyhint="next">'
+            + '      <span class="rd-admin-cod-error" id="rd-cod-desc-error">'
+            + '        <span role="img" aria-label="Error">&#10060;</span>'
+            + "        La descripción es obligatoria.</span></label>"
+
+            + '    <label class="rd-admin-cod-campo" for="rd-cod-tipo">'
+            + '      <span class="rd-admin-cod-lbl">Tipo</span>'
             + '      <select id="rd-cod-tipo" name="tipo" data-admin-cod-f="tipo">'
             + opciones + "</select></label>"
-            + '    <label for="rd-cod-orden">Orden'
+
+            + '    <label class="rd-admin-cod-campo" for="rd-cod-orden">'
+            + '      <span class="rd-admin-cod-lbl">Orden</span>'
             + '      <input type="number" id="rd-cod-orden" name="orden" min="0" max="9999"'
             + '        data-admin-cod-f="orden" inputmode="numeric"'
             + '        value="' + esc(c.orden == null ? "" : c.orden) + '"></label>'
+
             + "  </div>"
             + '  <p class="rd-admin-cod-ayuda">Los campos marcados con '
             + '<span aria-hidden="true">*</span> son obligatorios.</p>'
-            + '  <div class="rd-admin-cod-errores">'
-            + '    <p class="rd-admin-cod-error" id="rd-cod-codigo-error">'
-            + '<span role="img" aria-label="Error">&#10060;</span> '
-            + "El código es obligatorio.</p>"
-            + '    <p class="rd-admin-cod-error" id="rd-cod-desc-error">'
-            + '<span role="img" aria-label="Error">&#10060;</span> '
-            + "La descripción es obligatoria.</p>"
-            + "  </div>"
             + '  <label class="rd-admin-cod-check" for="rd-cod-activo">'
             + '    <input type="checkbox" id="rd-cod-activo" name="activo"'
             + '      data-admin-cod-f="activo"'
