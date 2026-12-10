@@ -34,7 +34,9 @@
         descargando: false,
         cancelado: false,
         urls: [],
-        total: 0
+        total: 0,
+        tiles: 0,
+        eliminando: false
     };
 
     /* Mismo nombre que en el service worker. Se lee directamente desde la
@@ -205,6 +207,10 @@
             estado.panel.style.position = '';
             estado.panel.style.inset = '';
             estado.panel.style.zIndex = '';
+            /* Si se cerró con la confirmación de borrado abierta, no debe
+               reaparecer al volver a abrir el panel. */
+            var caja = estado.panel.querySelector('[data-mo-confirmar]');
+            if (caja) caja.hidden = true;
             preguntarEstado();
             return;
         }
@@ -288,6 +294,19 @@
             + '    </div>'
             + '    <div class="mo-tiempo" data-mo-tiempo></div>'
             + '  </div>'
+            + '  <div class="mo-almacen" data-mo-almacen hidden>'
+            + '    <span class="mo-almacen-txt" data-mo-almacen-txt></span>'
+            + '    <button type="button" class="mo-btn mo-btn-peligro" data-mo-borrar>'
+            + '      <i class="fas fa-trash-alt" aria-hidden="true"></i> Eliminar mapas</button>'
+            + '  </div>'
+            + '  <div class="mo-confirmar" data-mo-confirmar hidden>'
+            + '    <span class="mo-confirmar-txt">¿Eliminar los mapas guardados en este equipo?</span>'
+            + '    <div class="mo-confirmar-btns">'
+            + '      <button type="button" class="mo-btn mo-btn-sec" data-mo-borrar-no>Cancelar</button>'
+            + '      <button type="button" class="mo-btn mo-btn-peligro" data-mo-borrar-si>'
+            + '        <i class="fas fa-trash-alt" aria-hidden="true"></i> Sí, eliminar</button>'
+            + '    </div>'
+            + '  </div>'
             + '  <footer class="mo-pie">'
             + '    <button type="button" class="mo-btn mo-btn-sec" data-mo-cerrar>Cancelar</button>'
             + '    <button type="button" class="mo-btn mo-btn-pri" data-mo-descargar>'
@@ -303,11 +322,76 @@
         cont.addEventListener('click', function (ev) {
             if (ev.target.closest('[data-mo-cerrar]')) { cerrar(); return; }
             if (ev.target.closest('[data-mo-descargar]')) { descargar(); return; }
+            if (ev.target.closest('[data-mo-borrar]')) { pedirConfirmacion(); return; }
+            if (ev.target.closest('[data-mo-borrar-no]')) { ocultarConfirmacion(); return; }
+            if (ev.target.closest('[data-mo-borrar-si]')) { borrarMapas(); return; }
             if (ev.target.closest('[data-mo-cancelar]')) {
                 estado.cancelado = true;
                 enviar({ type: 'CANCELAR_TILES' });
             }
         });
+    }
+
+    /* ---------------- Eliminar los mapas guardados ----------------
+       La Cache API se borra DIRECTAMENTE desde la ventana, igual que se lee
+       en `preguntarEstado()`. El service worker tiene su propio manejador
+       `BORRAR_TILES`, pero pasa por el ciclo de vida del SW y puede no
+       responder tras un F5. Borrar la caché no necesita al SW: el nombre es
+       el mismo y la operación es idéntica. */
+    function pedirConfirmacion() {
+        if (estado.descargando) return;
+        var caja = estado.panel.querySelector('[data-mo-confirmar]');
+        var almacen = estado.panel.querySelector('[data-mo-almacen]');
+        if (almacen) almacen.hidden = true;
+        if (caja) caja.hidden = false;
+    }
+
+    function ocultarConfirmacion() {
+        var caja = estado.panel && estado.panel.querySelector('[data-mo-confirmar]');
+        if (caja) caja.hidden = true;
+        pintarAlmacen(estado.tiles);
+    }
+
+    function borrarMapas() {
+        if (!estado.panel || estado.eliminando) return;
+        if (!('caches' in window)) { ocultarConfirmacion(); return; }
+
+        estado.eliminando = true;
+        var caja = estado.panel.querySelector('[data-mo-confirmar]');
+        if (caja) caja.hidden = true;
+        pintarEstado('Eliminando los mapas guardados…', false);
+
+        caches.delete(CACHE_TILES).then(function (ok) {
+            estado.eliminando = false;
+            estado.tiles = 0;
+            pintarAlmacen(0);
+            /* El SW también borra los tiles vacíos de su caché de respaldo;
+               se le avisa para que descarte su contador en memoria. */
+            enviar({ type: 'BORRAR_TILES' });
+            pintarEstado(ok
+                ? 'Mapas eliminados. Este equipo ya no guarda el mapa sin conexión.'
+                : 'No había mapas guardados que eliminar.', false);
+        }).catch(function () {
+            estado.eliminando = false;
+            pintarEstado('No se pudieron eliminar los mapas. '
+                + 'Cierra otras pestañas de la intranet y vuelve a intentarlo.', true);
+        });
+    }
+
+    /* Bloque inferior con el recuento y el botón de eliminar. Solo aparece
+       cuando hay algo descargado: un botón de borrar junto a «Todavía no hay
+       mapas» solo confunde. */
+    function pintarAlmacen(n) {
+        if (!estado.panel) return;
+        estado.tiles = n || 0;
+        var caja = estado.panel.querySelector('[data-mo-almacen]');
+        var txt = estado.panel.querySelector('[data-mo-almacen-txt]');
+        if (!caja) return;
+        caja.hidden = !estado.tiles || estado.descargando;
+        if (txt) {
+            txt.textContent = 'Ocupa espacio en este equipo: '
+                + estado.tiles.toLocaleString('es-CO') + ' tiles guardados.';
+        }
     }
 
     function preguntarEstado() {
@@ -332,6 +416,7 @@
             return cache.keys();
         }).then(function (claves) {
             var n = (claves && claves.length) || 0;
+            pintarAlmacen(n);
             pintarEstado(n
                 ? 'Ya hay ' + n.toLocaleString('es-CO') + ' tiles guardados en este equipo.'
                 : 'Todavía no hay mapas descargados en este equipo.', false);
@@ -406,6 +491,8 @@
         estado.panel.querySelector('[data-mo-progreso]').hidden = false;
         estado.panel.querySelector('[data-mo-descargar]').hidden = true;
         estado.panel.querySelector('[data-mo-cancelar]').hidden = false;
+        estado.panel.querySelector('[data-mo-almacen]').hidden = true;
+        estado.panel.querySelector('[data-mo-confirmar]').hidden = true;
         ['base', 'campo', 'alta'].forEach(function (k) {
             var el = estado.panel.querySelector('[data-mo-op="' + k + '"]');
             if (el) el.disabled = true;
@@ -472,6 +559,7 @@
             if (t) t.textContent = 'Descarga detenida. Puedes reanudarla: '
                 + 'lo ya descargado no se vuelve a bajar.';
             pintarEstado('Descarga cancelada.', false);
+            preguntarEstado();
             return;
         }
         if (datos.fallos) {

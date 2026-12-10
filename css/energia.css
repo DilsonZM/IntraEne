@@ -10332,13 +10332,49 @@ body.reporte-abierto { overflow: hidden; }
 .mo-btn-sec:hover { background: #EDEDED; }
 .mo-btn-pri { background: #00649E; color: #fff; }
 .mo-btn-pri:hover { background: #00527f; }
+.mo-btn-peligro { background: #fff; border-color: #BC3D17; color: #BC3D17; }
+.mo-btn-peligro:hover { background: #BC3D17; color: #fff; }
 .mo-btn[hidden] { display: none; }
+
+/* Bloque de almacenamiento: recuento de tiles y eliminación. */
+.mo-almacen {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 10px 18px;
+    background: #EDEDED;
+    border-top: 1px solid #BEA791;
+}
+.mo-almacen[hidden] { display: none; }
+.mo-almacen-txt { font-size: .78rem; color: #33404a; }
+
+/* Confirmación en línea, no modal: sustituye al bloque de almacenamiento
+   en el mismo sitio para no tapar el panel ni perder el contexto. */
+.mo-confirmar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 10px 18px;
+    background: #fdf3ef;
+    border-top: 1px solid #BC3D17;
+}
+.mo-confirmar[hidden] { display: none; }
+.mo-confirmar-txt { font-size: .78rem; color: #8a2c11; font-weight: 600; }
+.mo-confirmar-btns { display: flex; gap: 8px; }
 
 /* En pantalla completa el panel debe seguir centrado sobre el mapa. */
 .mapa-fullscreen .mapa-offline-panel { position: fixed; }
 
 @media (max-width: 480px) {
     .mo-caja { max-width: 100%; }
-    .mo-head, .mo-opciones, .mo-progreso, .mo-pie { padding-left: 14px; padding-right: 14px; }
+    .mo-head, .mo-opciones, .mo-progreso, .mo-pie,
+    .mo-almacen, .mo-confirmar { padding-left: 14px; padding-right: 14px; }
     .mo-datos { flex-direction: column; gap: 2px; }
+    .mo-almacen, .mo-confirmar { flex-direction: column; align-items: flex-start; }
+    .mo-confirmar-btns { width: 100%; }
+    .mo-confirmar-btns .mo-btn { flex: 1; justify-content: center; }
 }
