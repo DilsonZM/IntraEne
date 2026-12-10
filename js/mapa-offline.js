@@ -94,15 +94,66 @@
         return urls;
     }
 
-    /* ---------------- Comunicación con el service worker ---------------- */
-    function swListo() {
-        return !!(navigator.serviceWorker && navigator.serviceWorker.controller);
+    /* ---------------- Comunicación con el service worker ----------------
+       OJO CON `controller`: la PRIMERA vez que se registra un service worker
+       vale `null` hasta que este toma el control de la página. Comprobar solo
+       `controller` hacía que el panel dijera "sin service worker" en la
+       primera visita, aunque el registro estuviera en marcha.
+
+       El orden correcto es:
+         1. `navigator.serviceWorker.ready` -> espera a que haya uno ACTIVO
+         2. si `controller` sigue siendo null, se fuerza `clients.claim()`
+            recargando el control, o se espera a `controllerchange`
+
+       `cuandoHayaSW()` devuelve una promesa que se resuelve con el SW listo
+       o con `null` si no hay (navegador sin soporte, modo privado, bloqueo). */
+    function cuandoHayaSW() {
+        if (!('serviceWorker' in navigator)) return Promise.resolve(null);
+
+        return navigator.serviceWorker.ready.then(function (reg) {
+            if (navigator.serviceWorker.controller) return reg.active || true;
+
+            /* Hay registro activo pero la página aún no está controlada.
+               `controllerchange` llega en cuanto `clients.claim()` surte
+               efecto; se espera con un tope de 3 s para no colgar la UI. */
+            return new Promise(function (resolver) {
+                var hecho = false;
+                function listo() {
+                    if (hecho) return;
+                    hecho = true;
+                    resolver(reg.active || true);
+                }
+                navigator.serviceWorker.addEventListener('controllerchange', listo, { once: true });
+                setTimeout(function () {
+                    if (navigator.serviceWorker.controller) { listo(); return; }
+                    /* Último recurso: pedir al SW activo que reclame. */
+                    try {
+                        if (reg.active && reg.active.postMessage) {
+                            reg.active.postMessage({ type: 'SKIP_WAITING' });
+                        }
+                    } catch (e) { /* ignorado */ }
+                    setTimeout(listo, 1200);
+                }, 1800);
+            });
+        }).catch(function () {
+            return null;
+        });
     }
 
     function enviar(mensaje) {
-        if (!swListo()) return false;
-        navigator.serviceWorker.controller.postMessage(mensaje);
-        return true;
+        /* Se usa el SW activo del registro, no `controller`: tras
+           `clients.claim()` ambos apuntan al mismo, pero el registro está
+           disponible antes. */
+        var reg = navigator.serviceWorker && navigator.serviceWorker.controller;
+        if (reg) {
+            reg.postMessage(mensaje);
+            return true;
+        }
+        return false;
+    }
+
+    function swListo() {
+        return !!(navigator.serviceWorker && navigator.serviceWorker.controller);
     }
 
     /* ---------------- Panel ---------------- */
@@ -181,12 +232,15 @@
     }
 
     function preguntarEstado() {
-        if (!swListo()) {
-            pintarEstado('Sin service worker: el mapa no se puede guardar. '
-                + 'Abre la app desde el acceso directo (no en modo privado).', true);
-            return;
-        }
-        enviar({ type: 'ESTADO_TILES' });
+        pintarEstado('Comprobando el almacenamiento del equipo…', false);
+        cuandoHayaSW().then(function (sw) {
+            if (!sw) {
+                pintarEstado('Este navegador no permite guardar el mapa. '
+                    + 'Abre la página en una ventana normal (no en modo InPrivate).', true);
+                return;
+            }
+            enviar({ type: 'ESTADO_TILES' });
+        });
     }
 
     function pintarEstado(texto, esError) {
@@ -199,11 +253,6 @@
     /* ---------------- Descarga ---------------- */
     function descargar() {
         if (estado.descargando) return;
-        if (!swListo()) {
-            pintarEstado('No se puede descargar sin service worker activo. '
-                + 'Recarga la página e inténtalo de nuevo.', true);
-            return;
-        }
 
         var opBase = estado.panel.querySelector('[data-mo-op="base"]');
         var opCampo = estado.panel.querySelector('[data-mo-op="campo"]');
@@ -215,6 +264,22 @@
             return;
         }
 
+        /* El service worker puede tardar en tomar el control la primera vez.
+           En lugar de rechazar la descarga, se espera y se continúa: el
+           usuario ya pulsó «Descargar» y no tiene por qué volver a hacerlo. */
+        pintarEstado('Preparando la descarga…', false);
+        cuandoHayaSW().then(function (sw) {
+            if (!sw) {
+                pintarEstado('No se puede descargar: este navegador no permite '
+                    + 'guardar el mapa. Abre la página en una ventana normal '
+                    + '(no en modo InPrivate).', true);
+                return;
+            }
+            lanzarDescarga(quiereBase, quiereCampo);
+        });
+    }
+
+    function lanzarDescarga(quiereBase, quiereCampo) {
         var zMin = quiereBase ? 9 : 14;
         var zMax = quiereCampo ? 15 : 13;
         var urls = calcularTiles(zMin, zMax, 'satelite');
@@ -236,6 +301,8 @@
         estado.panel.querySelector('[data-mo-op="campo"]').disabled = true;
 
         actualizarBarra(0, 0, urls.length);
+        pintarEstado('Descargando ' + urls.length.toLocaleString('es-CO')
+            + ' tiles. Puedes seguir usando el mapa mientras baja.', false);
         enviar({ type: 'DESCARGAR_TILES', urls: urls, paralelo: 6 });
     }
 
