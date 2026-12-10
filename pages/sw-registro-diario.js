@@ -21,9 +21,22 @@
 
 const CACHE_ESTATICOS = 'bombeo-rd-v1';
 const CACHE_SHELL = 'bombeo-rd-shell-v1';
+/* Tiles del mapa (satélite y calles). Cache-first: un tile es INMUTABLE, la
+   imagen de un (z,x,y) nunca cambia, así que no hace falta revalidar.
+   Se comparte entre Bombeo.aspx y Registro-Diario.aspx: el primero los pide
+   para pintar, el segundo no usa mapa, así que no hay conflicto. */
+const CACHE_TILES = 'bombeo-tiles-v1';
+
+/* Dominios de tiles permitidos. Cualquier otro host externo pasa de largo:
+   no se cachea nada que no esté declarado aquí. */
+const DOMINIOS_TILES = [
+    'server.arcgisonline.com',
+    'tile.openstreetmap.org',
+    'tile.openstreetmap.com'
+];
 
 /* Cachés que este service worker gestiona. Cualquier otra se borra. */
-const CACHES_PROPIOS = [CACHE_ESTATICOS, CACHE_SHELL];
+const CACHES_PROPIOS = [CACHE_ESTATICOS, CACHE_SHELL, CACHE_TILES];
 
 /* Patrones que NUNCA deben pasar por el caché ni ser interceptados. */
 const INTOCABLES = [
@@ -50,6 +63,17 @@ function esIntocable(texto) {
         if (texto.indexOf(INTOCABLES[i]) !== -1) return true;
     }
     return false;
+}
+
+/* ¿Es un tile de un proveedor permitido?
+   Los tiles son la ÚNICA petición de un host externo que se cachea: son
+   inmutables (la imagen de un z/x/y no cambia nunca), así que guardarlos no
+   puede servir contenido viejo. */
+function esTileDeMapa(URLobj) {
+    if (DOMINIOS_TILES.indexOf(URLobj.hostname) === -1) return false;
+    /* Los tiles siempre terminan en un número de tres partes /z/x/y.
+       ArcGIS invierte a /z/y/x, pero el patrón numérico es el mismo. */
+    return /\/\d+\/\d+\/\d+(\.\w+)?$/.test(URLobj.pathname);
 }
 
 /* ¿Es la propia vista? Comparacion EXACTA del ultimo segmento de la ruta,
@@ -143,8 +167,200 @@ self.addEventListener('activate', function (evento) {
    y a `clients.claim()` para que tome el control de la vista abierta sin
    esperar a otra navegación.
    -------------------------------------------------------------------------- */
+/* ============================================================================
+   DESCARGA DE TILES PARA USO SIN CONEXIÓN
+   ----------------------------------------------------------------------------
+   La ventana calcula QUÉ tiles necesita (bounds + zooms) y los manda aquí.
+   Este bloque solo se encarga de descargarlos con un límite de concurrencia
+   y de reportar el progreso.
+
+   POR QUÉ CONCURRENCIA LIMITADA: lanzar 6.000 fetch a la vez satura la red
+   del equipo y el navegador empieza a rechazar peticiones. Seis en paralelo
+   es el número que usan los navegadores para HTTP/1.1 y va sobrado.
+
+   POR QUÉ SE GUARDA CON `cache.put` Y NO `cache.addAll`: `addAll` es atómico
+   (si un tile falla, no guarda ninguno) y además descarga todo a la vez. Aquí
+   interesa que un tile caído no invalide los otros 5.999.
+   ========================================================================== */
+
+let cancelarTiles = false;
+
+function contarTilesCache() {
+    return caches.open(CACHE_TILES).then(function (cache) {
+        return cache.keys();
+    }).then(function (claves) {
+        return { total: claves.length };
+    }).catch(function () {
+        return { total: 0 };
+    });
+}
+
+function descargarTiles(urls, paralelo, cliente) {
+    cancelarTiles = false;
+    const total = urls.length;
+    if (!total) {
+        avisarCliente(cliente, { type: 'TILES_FIN', ok: 0, fallos: 0, total: 0, cancelado: false });
+        return;
+    }
+
+    const limite = Math.max(1, Math.min(8, paralelo || 6));
+    let siguiente = 0;
+    let ok = 0;
+    let fallos = 0;
+    let terminados = 0;
+    let ultimoAviso = 0;
+
+    function avisarProgreso(forzar) {
+        const ahora = Date.now();
+        /* Se avisa cada 150 ms como mucho: 6.000 postMessage saturarían el
+           hilo de la ventana y la barra se vería a tirones. */
+        if (!forzar && ahora - ultimoAviso < 150) return;
+        ultimoAviso = ahora;
+        avisarCliente(cliente, {
+            type: 'TILES_PROGRESO',
+            terminados: terminados,
+            ok: ok,
+            fallos: fallos,
+            total: total,
+            porcentaje: Math.round((terminados / total) * 100)
+        });
+    }
+
+    function uno(url) {
+        if (cancelarTiles) return Promise.resolve();
+
+        return caches.open(CACHE_TILES).then(function (cache) {
+            return cache.match(url).then(function (yaEsta) {
+                /* Ya descargado: no se vuelve a pedir. Así reanudar una
+                   descarga cortada no repite trabajo. */
+                if (yaEsta) {
+                    ok++;
+                    terminados++;
+                    avisarProgreso(false);
+                    return null;
+                }
+                return fetch(url, { mode: 'cors', credentials: 'omit' })
+                    .then(function (respuesta) {
+                        if (!respuesta || !respuesta.ok) {
+                            fallos++;
+                            terminados++;
+                            avisarProgreso(false);
+                            return null;
+                        }
+                        return cache.put(url, respuesta.clone()).then(function () {
+                            ok++;
+                            terminados++;
+                            avisarProgreso(false);
+                        }).catch(function () {
+                            fallos++;
+                            terminados++;
+                            avisarProgreso(false);
+                        });
+                    })
+                    .catch(function () {
+                        fallos++;
+                        terminados++;
+                        avisarProgreso(false);
+                    });
+            });
+        }).catch(function () {
+            fallos++;
+            terminados++;
+            avisarProgreso(false);
+        });
+    }
+
+    function siguienteTanda() {
+        if (cancelarTiles || siguiente >= total) return Promise.resolve();
+        const tanda = [];
+        for (let i = 0; i < limite && siguiente < total; i++) {
+            tanda.push(uno(urls[siguiente++]));
+        }
+        return Promise.all(tanda).then(siguienteTanda);
+    }
+
+    siguienteTanda().then(function () {
+        avisarProgreso(true);
+        avisarCliente(cliente, {
+            type: 'TILES_FIN',
+            ok: ok,
+            fallos: fallos,
+            total: total,
+            cancelado: cancelarTiles
+        });
+    });
+}
+
+/* Responder SOLO a la ventana que pidió la descarga. */
+function avisarCliente(cliente, mensaje) {
+    try {
+        if (cliente && typeof cliente.postMessage === 'function') {
+            cliente.postMessage(mensaje);
+        }
+    } catch (e) { /* una ventana cerrada no debe romper la descarga */ }
+}
+
+/* PNG transparente de 1×1, en base64. Se devuelve cuando no hay red ni caché
+   para un tile: Leaflet pinta el hueco en gris en vez del icono de imagen
+   rota, que daría la impresión de que el mapa está averiado. */
+let TILE_VACIO = null;
+function tileVacio() {
+    if (TILE_VACIO) return TILE_VACIO.clone();
+    const b64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk'
+        + 'YPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    TILE_VACIO = new Response(bytes, {
+        status: 200,
+        headers: { 'Content-Type': 'image/png', 'Content-Length': String(bytes.length) }
+    });
+    return TILE_VACIO.clone();
+}
+
 self.addEventListener('message', function (evento) {
     const datos = evento.data || {};
+
+    /* ---------------- DESCARGA MASIVA DE TILES ----------------
+       La lanza la ventana con la lista de URLs ya calculada. El service
+       worker solo descarga y reporta progreso; el cálculo de qué tiles hacen
+       falta lo hace `app.js`, que es quien conoce los bounds y el zoom.
+
+       Se usa `event.source.postMessage` para responder SOLO a la ventana que
+       pidió la descarga. Un `clients.matchAll` avisaría también a otras
+       pestañas abiertas, que no están esperando nada.
+
+       CANCELACIÓN: la ventana manda `CANCELAR_TILES`; se pone la bandera y el
+       bucle corta en el siguiente tile. No se aborta la petición en vuelo
+       (fetch no lo permite de forma fiable), pero se deja de descargar. */
+    if (datos.type === 'DESCARGAR_TILES') {
+        descargarTiles(datos.urls || [], datos.paralelo || 6, evento.source);
+        return;
+    }
+
+    if (datos.type === 'CANCELAR_TILES') {
+        cancelarTiles = true;
+        return;
+    }
+
+    if (datos.type === 'ESTADO_TILES') {
+        contarTilesCache().then(function (info) {
+            if (evento.source) {
+                evento.source.postMessage({ type: 'ESTADO_TILES', datos: info });
+            }
+        });
+        return;
+    }
+
+    if (datos.type === 'BORRAR_TILES') {
+        caches.delete(CACHE_TILES).then(function () {
+            if (evento.source) {
+                evento.source.postMessage({ type: 'TILES_BORRADOS' });
+            }
+        });
+        return;
+    }
+
     if (datos.type !== 'SKIP_WAITING') return;
     evento.waitUntil(
         Promise.resolve()
@@ -165,6 +381,39 @@ self.addEventListener('fetch', function (evento) {
 
     // 2. Nada de SharePoint, autenticacion ni digests.
     if (esIntocable(peticion.url)) return;
+
+    /* ------------------------------------------------------------------
+       2b. TILES DEL MAPA — Cache-First.
+       Va ANTES del filtro por cliente porque el mapa vive en Bombeo.aspx y
+       el shell del service worker se registró desde Registro-Diario.aspx.
+       Un tile es inmutable: si está en caché, es la respuesta correcta y no
+       hace falta preguntar al servidor. Sin esto, el mapa no funciona sin
+       conexión aunque los tiles se hayan descargado.
+       ------------------------------------------------------------------ */
+    if (esTileDeMapa(URLobj)) {
+        evento.respondWith(
+            caches.open(CACHE_TILES).then(function (cache) {
+                return cache.match(peticion).then(function (guardado) {
+                    if (guardado) return guardado;
+                    return fetch(peticion).then(function (respuesta) {
+                        /* Se guarda también lo que llega por uso normal, no
+                           solo lo descargado a propósito: así la caché crece
+                           sola con lo que el usuario ya miró. */
+                        if (respuesta && respuesta.ok) {
+                            const copia = respuesta.clone();
+                            cache.put(peticion, copia).catch(function () { return null; });
+                        }
+                        return respuesta;
+                    }).catch(function () {
+                        /* Sin red y sin caché: tile transparente de 1×1 para
+                           que Leaflet no muestre el icono de imagen rota. */
+                        return tileVacio();
+                    });
+                });
+            })
+        );
+        return;
+    }
 
     /* ------------------------------------------------------------------
        3. NAVEGACION AL SHELL DE LA APP (arranque en frio sin Wi-Fi).

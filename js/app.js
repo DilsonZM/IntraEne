@@ -2587,6 +2587,9 @@
                         <!-- Bitácora: historial de cambios detectados en las listas
                              (equipo, estado anterior → nuevo, origen y hora). -->
                         <button type="button" class="mapa-ctrl" id="mapa-log-toggle" aria-label="Bitácora de cambios" aria-expanded="false" aria-controls="mapa-log-panel"><i class="fas fa-history"></i></button>
+                        <!-- Descarga del mapa para uso sin conexión. El panel lo
+                             construye mapa-offline.js; aquí solo va el disparador. -->
+                        <button type="button" class="mapa-ctrl" id="mapa-offline-toggle" aria-label="Descargar mapa sin conexión"><i class="fas fa-cloud-download-alt"></i></button>
                         <button type="button" class="mapa-ctrl" id="mapa-fullscreen" aria-label="Pantalla completa"><i class="fas fa-expand"></i></button>
                         <button type="button" class="mapa-ctrl" id="mapa-recenter" aria-label="Ver toda la mina"><i class="fas fa-crosshairs"></i></button>
                     </div>
@@ -2978,6 +2981,9 @@
         /* «Ver toda la mina» del encabezado se retiró; el botón de recentrar
            del mapa (.mapa-recenter) hace la vista por defecto desde los controles. */
         document.getElementById("mapa-recenter")?.addEventListener("click", fitAllMina);
+        document.getElementById("mapa-offline-toggle")?.addEventListener("click", () => {
+            if (window.MapaOffline) window.MapaOffline.abrir();
+        });
         document.getElementById("mapa-usar-local")?.addEventListener("click", () => setFuenteMode("local"));
         document.getElementById("mapa-restaurar-ejemplos")?.addEventListener("click", () => setFuenteMode("ejemplos"));
         updateSourceControls();

@@ -10148,3 +10148,197 @@ body.reporte-abierto { overflow: hidden; }
 /* ---------- Panel de cumplimiento del mapa ---------- */
 .bm-dw .rd-esq-titulo { width: 70%; height: 12px; margin-bottom: 10px; }
 .bm-dw .rd-esq-linea  { height: 10px; margin-bottom: 8px; }
+
+/* ============================================================================
+   MAPA SIN CONEXIÓN — panel de descarga de tiles
+   ----------------------------------------------------------------------------
+   Lo abre el botón .mapa-ctrl #mapa-offline-toggle. La estructura la crea
+   js/mapa-offline.js; aquí solo va la presentación.
+
+   Paleta del proyecto: White, Black, Light Grey (#EDEDED), Stone (#BEA791),
+   Teal (#00AFAA), Mid Blue (#00649E), Mid Green (#30903A), Mid Red (#BC3D17).
+   ========================================================================== */
+.mapa-offline-panel {
+    position: fixed;
+    inset: 0;
+    z-index: 12000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(0, 0, 0, .45);
+}
+.mapa-offline-panel[hidden] { display: none; }
+
+.mo-caja {
+    width: 100%;
+    max-width: 460px;
+    max-height: 90vh;
+    overflow-y: auto;
+    background: #fff;
+    border: 1px solid #BEA791;
+    border-radius: 10px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .28);
+    font-family: "Segoe UI", Arial, sans-serif;
+}
+
+.mo-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 16px 18px 12px;
+    border-bottom: 1px solid #EDEDED;
+}
+.mo-head h3 {
+    margin: 0;
+    font-size: 1.02rem;
+    font-weight: 700;
+    color: #000;
+}
+.mo-head h3 i { color: #00649E; margin-right: 6px; }
+.mo-sub {
+    margin: 4px 0 0;
+    font-size: .78rem;
+    color: #5a6570;
+}
+.mo-cerrar {
+    margin-left: auto;
+    flex: 0 0 auto;
+    width: 30px;
+    height: 30px;
+    border: 1px solid #EDEDED;
+    border-radius: 6px;
+    background: #fff;
+    color: #5a6570;
+    cursor: pointer;
+    line-height: 1;
+}
+.mo-cerrar:hover { background: #EDEDED; color: #000; }
+
+/* Estado real de la caché: cuántos tiles hay ya guardados. */
+.mo-estado {
+    margin: 12px 18px 0;
+    padding: 8px 10px;
+    border-left: 3px solid #00AFAA;
+    background: #f4fbfb;
+    font-size: .78rem;
+    color: #33404a;
+    border-radius: 0 6px 6px 0;
+}
+.mo-estado.is-error {
+    border-left-color: #BC3D17;
+    background: #fdf4f2;
+    color: #7a2410;
+}
+
+.mo-opciones {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px 18px;
+}
+.mo-op {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 11px 12px;
+    border: 1px solid #EDEDED;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+}
+.mo-op:hover { border-color: #BEA791; background: #fafafa; }
+.mo-op input { margin-top: 3px; accent-color: #00AFAA; flex: 0 0 auto; }
+.mo-op-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mo-op-txt b {
+    font-size: .86rem;
+    font-weight: 700;
+    color: #000;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.mo-op-txt em {
+    font-style: normal;
+    font-size: .74rem;
+    color: #5a6570;
+    line-height: 1.35;
+}
+
+.mo-tag {
+    font-size: .62rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .4px;
+    padding: 2px 6px;
+    border-radius: 10px;
+}
+.mo-tag-ob { background: #e8f7f6; color: #00649E; }
+.mo-tag-op { background: #f1eef6; color: #763F84; }
+
+/* Barra de progreso: el ancho lo fija el JS con style.width. */
+.mo-progreso { padding: 0 18px 14px; }
+.mo-barra {
+    height: 10px;
+    border-radius: 5px;
+    background: #EDEDED;
+    overflow: hidden;
+}
+.mo-barra span {
+    display: block;
+    height: 100%;
+    width: 0;
+    border-radius: 5px;
+    background: linear-gradient(90deg, #00AFAA, #00649E);
+    transition: width .25s ease-out;
+}
+.mo-datos {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 7px;
+    font-size: .76rem;
+    color: #33404a;
+}
+.mo-datos [data-mo-pct] { font-weight: 700; color: #00649E; }
+.mo-tiempo {
+    margin-top: 4px;
+    font-size: .72rem;
+    color: #5a6570;
+    min-height: 1em;
+}
+
+.mo-pie {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 12px 18px 16px;
+    border-top: 1px solid #EDEDED;
+}
+.mo-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 16px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    font-size: .82rem;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+}
+.mo-btn-sec { background: #fff; border-color: #BEA791; color: #33404a; }
+.mo-btn-sec:hover { background: #EDEDED; }
+.mo-btn-pri { background: #00649E; color: #fff; }
+.mo-btn-pri:hover { background: #00527f; }
+.mo-btn[hidden] { display: none; }
+
+/* En pantalla completa el panel debe seguir centrado sobre el mapa. */
+.mapa-fullscreen .mapa-offline-panel { position: fixed; }
+
+@media (max-width: 480px) {
+    .mo-caja { max-width: 100%; }
+    .mo-head, .mo-opciones, .mo-progreso, .mo-pie { padding-left: 14px; padding-right: 14px; }
+    .mo-datos { flex-direction: column; gap: 2px; }
+}
