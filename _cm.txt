@@ -1,0 +1,9 @@
+﻿Publica v15.77 y agrega el KMZ 6.1 (fuente oficial)
+
+- 13 paginas con ?v=15.77 (bump de version del ajuste del panel de nivel).
+- DocExt/KmlRutas6.1.kmz: KMZ oficial de La Puente y EWP. Reemplaza al 6.0
+  como fuente; las lineas de prueba PUENTE-E140-1/2/3 quedan fuera.
+  Se versiona para que tools/kmz61-a-payload.py pueda regenerar el payload
+  sin depender de un archivo externo.
+
+Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
