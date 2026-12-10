@@ -130,6 +130,14 @@
         if (ui.pestana === "codigos" && ui.codigos === null && !ui.codigosCargando) {
             cargarCodigos();
         }
+        if (ui.pestana === "codigos") {
+            iniciarAria();
+            /* Estado inicial: ningún campo inválido antes de interactuar. */
+            Array.prototype.forEach.call(
+                cont.querySelectorAll("[data-admin-cod-f]"),
+                sincronizarAria
+            );
+        }
     }
 
     function pestanasHtml() {
@@ -501,7 +509,7 @@
             + opcionesTipo + "</select>"
             + '  <select id="rd-admin-cod-estado" aria-label="Filtrar por estado">'
             + opcionesEstado + "</select>"
-            + '  <button type="button" class="rd-admin-btn-mini rd-admin-btn-nuevo"'
+            + '  <button type="button" class="rd-admin-btn-mini rd-admin-btn-texto rd-admin-btn-nuevo"'
             + ' data-admin-cod-nuevo><i class="fas fa-plus" aria-hidden="true"></i>'
             + " Nuevo código</button>"
             + "</div>"
@@ -524,33 +532,56 @@
                     + (String(c.tipo || "down") === t ? " selected" : "") + ">"
                     + ETIQUETA_TIPO[t] + "</option>";
             }).join("");
+        /* Formulario real: <form novalidate> para que el navegador no muestre
+           su burbuja nativa (queda fuera de la identidad de la intranet) y
+           `required` para que `:user-invalid` marque el campo SOLO después de
+           que el usuario interactuó. El botón Guardar nunca se deshabilita:
+           si está vacío, el envío mueve el foco al primer campo inválido. */
         return ''
-            + '<div class="rd-admin-cod-form">'
+            + '<form class="rd-admin-cod-form" data-admin-cod-form novalidate>'
             + '  <h4>' + (esNuevo ? "Nuevo código" : "Editar código") + "</h4>"
             + '  <div class="rd-admin-cod-form-filas">'
-            + '    <label>Código'
-            + '      <input type="text" data-admin-cod-f="codigo" maxlength="20"'
-            + '        value="' + esc(c.codigo || "") + '"'
-            + (esNuevo ? "" : " readonly") + ' placeholder="Ej. 6101"></label>'
-            + '    <label>Descripción'
-            + '      <input type="text" data-admin-cod-f="descripcion" maxlength="255"'
-            + '        value="' + esc(c.descripcion || "") + '"'
-            + '        placeholder="Falla eléctrica · disparo MCC"></label>'
-            + '    <label>Tipo'
-            + '      <select data-admin-cod-f="tipo">' + opciones + "</select></label>"
-            + '    <label>Orden'
-            + '      <input type="number" data-admin-cod-f="orden" min="0" max="9999"'
+            + '    <label for="rd-cod-codigo">Código <span aria-hidden="true">*</span>'
+            + '      <input type="text" id="rd-cod-codigo" name="codigo" maxlength="20"'
+            + '        value="' + esc(c.codigo || "") + '" required'
+            + '        data-admin-cod-f="codigo" data-error="rd-cod-codigo-error"'
+            + (esNuevo ? "" : " readonly") + ' placeholder="Ej. 6101"'
+            + '        autocomplete="off" spellcheck="false"></label>'
+            + '    <label for="rd-cod-desc">Descripción <span aria-hidden="true">*</span>'
+            + '      <input type="text" id="rd-cod-desc" name="descripcion" maxlength="255"'
+            + '        value="' + esc(c.descripcion || "") + '" required'
+            + '        data-admin-cod-f="descripcion" data-error="rd-cod-desc-error"'
+            + '        placeholder="Falla eléctrica · disparo MCC" autocomplete="off"></label>'
+            + '    <label for="rd-cod-tipo">Tipo'
+            + '      <select id="rd-cod-tipo" name="tipo" data-admin-cod-f="tipo">'
+            + opciones + "</select></label>"
+            + '    <label for="rd-cod-orden">Orden'
+            + '      <input type="number" id="rd-cod-orden" name="orden" min="0" max="9999"'
+            + '        data-admin-cod-f="orden" inputmode="numeric"'
             + '        value="' + esc(c.orden == null ? "" : c.orden) + '"></label>'
             + "  </div>"
-            + '  <label class="rd-admin-cod-check">'
-            + '    <input type="checkbox" data-admin-cod-f="activo"'
-            + (c.activo !== false ? " checked" : "") + "> Activo (disponible en registros nuevos)</label>"
+            + '  <p class="rd-admin-cod-ayuda">Los campos marcados con '
+            + '<span aria-hidden="true">*</span> son obligatorios.</p>'
+            + '  <div class="rd-admin-cod-errores">'
+            + '    <p class="rd-admin-cod-error" id="rd-cod-codigo-error">'
+            + '<span role="img" aria-label="Error">&#10060;</span> '
+            + "El código es obligatorio.</p>"
+            + '    <p class="rd-admin-cod-error" id="rd-cod-desc-error">'
+            + '<span role="img" aria-label="Error">&#10060;</span> '
+            + "La descripción es obligatoria.</p>"
+            + "  </div>"
+            + '  <label class="rd-admin-cod-check" for="rd-cod-activo">'
+            + '    <input type="checkbox" id="rd-cod-activo" name="activo"'
+            + '      data-admin-cod-f="activo"'
+            + (c.activo !== false ? " checked" : "") + ">"
+            + "    <span>Activo (disponible en registros nuevos)</span></label>"
             + '  <div class="rd-admin-cod-form-btns">'
-            + '    <button type="button" class="rd-admin-btn-mini" data-admin-cod-cancelar>Cancelar</button>'
-            + '    <button type="button" class="rd-admin-btn-mini rd-admin-btn-primario"'
-            + '      data-admin-cod-guardar><i class="fas fa-check" aria-hidden="true"></i>'
-            + " Guardar</button>"
-            + "  </div></div>";
+            + '    <button type="button" class="rd-admin-btn-mini rd-admin-btn-texto"'
+            + '      data-admin-cod-cancelar>Cancelar</button>'
+            + '    <button type="submit" class="rd-admin-btn-mini rd-admin-btn-texto'
+            + ' rd-admin-btn-primario" data-admin-cod-guardar>'
+            + '<i class="fas fa-check" aria-hidden="true"></i> Guardar</button>'
+            + "  </div></form>";
     }
 
     function vistaUsuarios() {
@@ -695,7 +726,7 @@
                     activo: true, orden: null
                 };
                 pintar();
-                var ci = document.querySelector('[data-admin-cod-f="codigo"]');
+                var ci = document.getElementById("rd-cod-codigo");
                 if (ci) ci.focus();
                 return;
             }
@@ -766,6 +797,26 @@
             if (ev.target.id === "rd-admin-agregar-input" && ev.key === "Enter") {
                 ev.preventDefault();
             }
+            /* Enter en un campo del formulario de códigos envía el formulario;
+               Escape lo cancela sin guardar. */
+            if (ev.target.closest && ev.target.closest("[data-admin-cod-form]")) {
+                if (ev.key === "Escape") {
+                    ev.preventDefault();
+                    ui.codigoEditando = null;
+                    pintar();
+                }
+            }
+        });
+
+        /* El formulario de códigos se envía con Enter o con el botón Guardar.
+           `novalidate` evita la burbuja nativa del navegador; la validez se
+           comprueba aquí y se enfoca el primer campo inválido para que su
+           mensaje se anuncie. */
+        raiz.addEventListener("submit", function (ev) {
+            var form = ev.target.closest && ev.target.closest("[data-admin-cod-form]");
+            if (!form) return;
+            ev.preventDefault();
+            guardarCodigo();
         });
     }
 
@@ -790,11 +841,45 @@
         if (!c) return;
         var codigo = String(c.codigo || "").trim();
         var desc = String(c.descripcion || "").trim();
+
+        /* Validación con la API nativa del formulario: marca `:user-invalid`
+           en los campos vacíos (el CSS los resalta y muestra el mensaje) y
+           enfoca el primero, para que el lector de pantalla lo anuncie. */
+        var form = document.querySelector("[data-admin-cod-form]");
+        if (form && typeof form.reportValidity === "function") {
+            if (!form.checkValidity()) {
+                form.reportValidity();
+                var malo = form.querySelector(":user-invalid, :invalid");
+                if (malo && malo.focus) malo.focus();
+                return;
+            }
+        }
         if (!codigo) { toast("El código no puede estar vacío.", "aviso"); return; }
         if (!desc) { toast("La descripción no puede estar vacía.", "aviso"); return; }
 
+        /* Duplicado ANTES de llamar a SharePoint: el aviso es inmediato y no
+           gasta una petición. La capa REST lo vuelve a comprobar, así que un
+           cambio hecho por otra persona entre medias tampoco se cuela. */
+        var clave = codigo.toLowerCase();
+        var choque = (ui.codigos || []).filter(function (x) {
+            return String(x.codigo).trim().toLowerCase() === clave
+                && Number(x.itemId) !== Number(c.itemId || 0);
+        })[0];
+        if (choque) {
+            toast("Ya existe el código «" + choque.codigo + "» ("
+                + (ETIQUETA_TIPO[choque.tipo] || choque.tipo) + "). "
+                + "No se permiten duplicados.", "error");
+            var campoCodigo = document.getElementById("rd-cod-codigo");
+            if (campoCodigo) { campoCodigo.focus(); campoCodigo.select(); }
+            return;
+        }
+
         var btn = document.querySelector("[data-admin-cod-guardar]");
-        if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> Guardando…'; }
+        if (btn) {
+            btn.disabled = true;
+            btn.setAttribute("aria-busy", "true");
+            btn.innerHTML = '<i class="fas fa-circle-notch fa-spin" aria-hidden="true"></i> Guardando…';
+        }
 
         API.guardarCodigoBombeo({
             codigo: codigo, descripcion: desc, tipo: c.tipo,
@@ -810,6 +895,7 @@
             toast(String((error && error.message) || error), "error");
             if (btn) {
                 btn.disabled = false;
+                btn.removeAttribute("aria-busy");
                 btn.innerHTML = '<i class="fas fa-check" aria-hidden="true"></i> Guardar';
             }
         });
@@ -848,6 +934,64 @@
                     + ((error && error.message) || error), "error");
             });
         });
+    }
+
+    /* ------------------------------------------------------------------
+       Sincronización de aria-invalid con :user-invalid
+       ------------------------------------------------------------------
+       `:user-invalid` es un estado visual: el lector de pantalla no lo ve.
+       Este puente copia ese estado a `aria-invalid` y enlaza el mensaje de
+       error con `aria-describedby` SOLO mientras el campo es inválido — si
+       se referenciara siempre en el marcado, el lector leería el error desde
+       la carga de la página, cuando el campo aún no se ha tocado.
+
+       Se inicializa una vez y se engancha a nivel de documento para que
+       siga funcionando aunque el panel se repinte entero. */
+    var invalidFlagged = typeof WeakSet === "function" ? new WeakSet() : null;
+
+    function enlazarError(el, mostrar) {
+        var id = el.getAttribute("data-error");
+        if (!id) return;
+        var ids = String(el.getAttribute("aria-describedby") || "")
+            .split(/\s+/).filter(function (x) { return x && x !== id; });
+        if (mostrar) ids.push(id);
+        if (ids.length) el.setAttribute("aria-describedby", ids.join(" "));
+        else el.removeAttribute("aria-describedby");
+    }
+
+    function sincronizarAria(el) {
+        if (!el || !el.matches) return;
+        if (!el.matches("[data-admin-cod-f]")) return;
+        if (!el.matches("input, select, textarea")) return;
+        var invalido = false;
+        try { invalido = el.matches(":user-invalid"); } catch (e) { invalido = false; }
+        if (invalido) {
+            el.setAttribute("aria-invalid", "true");
+            enlazarError(el, true);
+            if (invalidFlagged) invalidFlagged.add(el);
+        } else {
+            el.setAttribute("aria-invalid", "false");
+            enlazarError(el, false);
+            if (invalidFlagged) invalidFlagged.delete(el);
+        }
+    }
+
+    function iniciarAria() {
+        if (iniciarAria.hecho) return;
+        iniciarAria.hecho = true;
+        document.addEventListener("blur", function (e) {
+            if (e.target && e.target.closest && e.target.closest("[data-admin-cod-form]")) {
+                sincronizarAria(e.target);
+            }
+        }, true);
+        document.addEventListener("input", function (e) {
+            if (e.target && e.target.getAttribute && e.target.getAttribute("aria-invalid")) {
+                sincronizarAria(e.target);
+            }
+        });
+        document.addEventListener("invalid", function (e) {
+            sincronizarAria(e.target);
+        }, true);
     }
 
     function alternarGlobal(clave) {

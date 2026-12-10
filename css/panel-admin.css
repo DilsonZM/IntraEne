@@ -590,6 +590,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    gap: 6px;
     width: 30px;
     height: 30px;
     padding: 0;
@@ -599,12 +600,42 @@
     color: #334155;
     cursor: pointer;
     font-size: .78rem;
+    font-family: inherit;
+    font-weight: 600;
     appearance: none;
 }
+
+/* Variante CON TEXTO. `.rd-admin-btn-mini` fija 30×30 para los botones de
+   icono de la tabla; al añadir texto («Nuevo código», «Guardar», «Cancelar»)
+   ese ancho los aplastaba y el texto se salía. Esta variante deja que el
+   botón mida lo que mide su contenido. */
+.rd-admin-btn-mini.rd-admin-btn-texto {
+    width: auto;
+    min-height: 32px;
+    height: auto;
+    padding: 0 13px;
+    white-space: nowrap;
+}
+
 .rd-admin-btn-mini:hover { background: #f8fafc; border-color: #94a3b8; }
 .rd-admin-btn-mini i { font-weight: 900; }
 .rd-admin-btn-peligro { color: #BC3D17; }
 .rd-admin-btn-peligro:hover { background: #FDF3F0; border-color: #F3C9BC; }
+
+/* Botón primario: acción principal del formulario. */
+.rd-admin-btn-primario {
+    background: #00649E;
+    border-color: #00649E;
+    color: #fff;
+}
+.rd-admin-btn-primario:hover { background: #00527f; border-color: #00527f; color: #fff; }
+
+/* Foco visible para teclado en todos los botones del panel. 3:1 contra el
+   fondo, como exige WCAG 1.4.11. */
+.rd-admin-btn-mini:focus-visible {
+    outline: 2px solid #00AFAA;
+    outline-offset: 2px;
+}
 
 /* ---------- Responsive ---------- */
 
@@ -760,6 +791,8 @@
     background: #EDEDED;
     border: 1px solid #BEA791;
     border-radius: 8px;
+    /* Tinta nativa de checkbox y radio con el color corporativo. */
+    accent-color: #00AFAA;
 }
 
 .rd-admin-cod-form h4 {
@@ -770,9 +803,9 @@
 
 .rd-admin-cod-form-filas {
     display: grid;
-    grid-template-columns: 110px 1fr 150px 90px;
+    grid-template-columns: 130px minmax(0, 1fr) 160px 100px;
     gap: 10px;
-    margin-bottom: 10px;
+    margin-bottom: 8px;
 }
 
 .rd-admin-cod-form-filas label,
@@ -785,6 +818,11 @@
     color: #3f4b57;
 }
 
+.rd-admin-cod-form-filas label > span[aria-hidden] {
+    color: #BC3D17;
+    margin-left: 2px;
+}
+
 .rd-admin-cod-form-filas input,
 .rd-admin-cod-form-filas select {
     padding: 7px 9px;
@@ -794,18 +832,81 @@
     font-size: .8rem;
     font-family: inherit;
     color: #1b262f;
+    min-width: 0;
 }
 
-.rd-admin-cod-form-filas input[readonly] { background: #f4f4f4; color: #6b7681; }
+.rd-admin-cod-form-filas input[readonly] {
+    background: #f4f4f4;
+    color: #6b7681;
+    cursor: not-allowed;
+}
+
+.rd-admin-cod-form-filas input:focus-visible,
+.rd-admin-cod-form-filas select:focus-visible {
+    outline: 2px solid #00AFAA;
+    outline-offset: 1px;
+}
+
+/* Validación: el campo solo se marca DESPUÉS de que el usuario interactuó.
+   `:user-invalid` no coincide al cargar la página, a diferencia de `:invalid`.
+   `:is()` mantiene la regla si el navegador no soporta `:user-invalid`: en una
+   lista de selectores, uno no soportado anula toda la regla. */
+:is(.rd-admin-cod-form input:user-invalid, .rd-admin-cod-form input.user-invalid-fallback) {
+    border-color: #BC3D17;
+    background: #fdf3ef;
+}
+
+/* Mensaje de error: oculto hasta que el campo es inválido para el usuario. */
+.rd-admin-cod-error {
+    display: none;
+    margin: 0 0 6px;
+    color: #8a2c11;
+    font-size: .74rem;
+    font-weight: 600;
+}
+
+/* El mensaje se muestra solo si SU campo es inválido. Se resuelve con :has()
+   en el contenedor para no duplicar reglas por cada campo. */
+.rd-admin-cod-form:has(#rd-cod-codigo:user-invalid) #rd-cod-codigo-error,
+.rd-admin-cod-form:has(#rd-cod-desc:user-invalid) #rd-cod-desc-error {
+    display: block;
+}
+
+/* Sin :has() se cae a la clase que pone el puente de JavaScript. */
+@supports not selector(:has(*)) {
+    .rd-admin-cod-form .user-invalid-fallback ~ .rd-admin-cod-errores .rd-admin-cod-error {
+        display: block;
+    }
+}
+
+.rd-admin-cod-ayuda {
+    margin: 0 0 8px;
+    color: #6b7681;
+    font-size: .7rem;
+}
 
 .rd-admin-cod-check {
     flex-direction: row;
     align-items: center;
     gap: 7px;
     margin-bottom: 12px;
+    cursor: pointer;
 }
 
-.rd-admin-cod-form-btns { display: flex; gap: 8px; justify-content: flex-end; }
+.rd-admin-cod-check input {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    cursor: pointer;
+}
+
+.rd-admin-cod-form-btns {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+}
+
+.rd-admin-cod-form-btns .rd-admin-btn-texto { min-width: 96px; }
 
 .rd-admin-dd-cuenta {
     padding: 6px 12px;
@@ -821,4 +922,9 @@
     .rd-admin-cod-form-filas { grid-template-columns: 1fr 1fr; }
     .rd-admin-buscar-cod { min-width: 0; width: 100%; }
     .rd-admin-btn-nuevo { margin-left: 0; width: 100%; justify-content: center; }
+    .rd-admin-cod-form-btns .rd-admin-btn-texto { flex: 1; }
+}
+
+@media (max-width: 460px) {
+    .rd-admin-cod-form-filas { grid-template-columns: 1fr; }
 }
