@@ -303,13 +303,23 @@ const CONFIG = {
             bombas: ["L3-B1", "L3-B2", "L3-B3"]
         },
 
-        /* ---- La Puente: 2 líneas × 3 niveles (KMZ 6.0) ----
-           REEMPLAZO COMPLETO. El KMZ 6.0 sustituye el modelo anterior de tres
-           líneas con una bomba genérica cada una (`BOM-30/31/32`) por DOS
-           líneas reales que recorren los tres niveles del frente:
+        /* ---- La Puente: 2 líneas × 3 niveles (KMZ 6.1, OFICIAL) ----
+           REEMPLAZO COMPLETO con el KMZ 6.1. El modelo de prueba anterior
+           (`PUENTE-E140-1/2/3`, una línea con una bomba genérica) queda fuera:
+           las líneas oficiales son DOS, y cada una recorre los tres niveles
+           del frente:
 
-             L1: 5000154 (Sumidero) → 5000117 (−90) → 5000119 (+20)
-             L2: 5000266 (Sumidero) → 5000129 (−90) → 5000109 (+20)
+             L1: 5000154 (−180 N) → 5000117 (−90 N) → 5000119 (+20 N)
+             L2: 5000266 (−180 N) → 5000129 (−90 N) → 5000109 (+20 N)
+
+           SENTIDO DEL FLUJO: La Puente → Embalse 140. Confirmado por
+           operación y por la geometría: el último vértice de `(+20)` coincide
+           con el arranque de `Emablse140-CRS`.
+
+           El KMZ rotula el primer nivel como «SUMIDERO» en el nombre del
+           tramo, pero el nivel es **−180 N**: es la misma cota del fondo de
+           Tabaco. Se usa −180 N para que el eje de niveles ordene de fondo
+           hacia arriba (−180 → −90 → +20) y no por el texto del nombre.
 
            Cada nivel es un TRAMO con su propia geometría, igual que EWP: la
            bomba de un nivel cubre solo su tramo, así que si cae una bomba se
@@ -321,22 +331,22 @@ const CONFIG = {
         {
             id: "PUENTE-L1", tajoOrigen: "LA-PUENTE", sistema: "La Puente", esquema: "L1",
             nombre: "L1 · La Puente → Embalse 140",
-            origen: "Sumidero La Puente", destino: "Embalse 140",
+            origen: "La Puente −180 N", destino: "Embalse 140",
             tramos: ["L1 - LA PUENTE - SUMIDERO", "L1 - LA PUENTE (-90)", "L1 - LA PUENTE (+20)"],
-            bombas: ["L1-SUMIDERO", "L1-90", "L1+20"]
+            bombas: ["L1-180", "L1-90", "L1+20"]
         },
         {
             id: "PUENTE-L2", tajoOrigen: "LA-PUENTE", sistema: "La Puente", esquema: "L2",
             nombre: "L2 · La Puente → Embalse 140",
-            origen: "Sumidero La Puente", destino: "Embalse 140",
+            origen: "La Puente −180 N", destino: "Embalse 140",
             tramos: ["L2 - LA PUENTE - SUMIDERO", "L2 - LA PUENTE (-90)", "L2 - LA PUENTE (+20)"],
-            bombas: ["L2-SUMIDERO", "L2-90", "L2+20"]
+            bombas: ["L2-180", "L2-90", "L2+20"]
         },
         {
-            /* L3 fuera del KMZ 6.0: se conserva en gris, sin dibujar. */
+            /* L3 fuera del KMZ 6.1: se conserva en gris, sin dibujar. */
             id: "PUENTE-L3", tajoOrigen: "LA-PUENTE", sistema: "La Puente", esquema: "L3",
             nombre: "L3 · La Puente → Embalse 140",
-            origen: "Sumidero La Puente", destino: "Embalse 140",
+            origen: "La Puente −180 N", destino: "Embalse 140",
             inactiva: true,
             tramos: ["PUENTE-E140-3"], bombas: ["L3-FONDO"]
         },
@@ -1163,39 +1173,44 @@ const CONFIG = {
                 ]
             },
 
-            /* ================= LA PUENTE (KMZ 6.0) =================
+            /* ================= LA PUENTE (KMZ 6.1, OFICIAL) =================
                2 líneas × 3 niveles. Cada nivel tiene su bomba, igual que EWP:
                la bomba de un nivel cubre solo su tramo. L3 queda INACTIVA
                (ver `lineasCompletas`), así que no se declara aquí.
-               Códigos completos: el KMZ trae 154/266/117/129/119/109 y el
-               equipo real es 5000 + ese número. */
+
+               NIVELES: −180 N / −90 N / +20 N. El KMZ llama «SUMIDERO» al
+               primer tramo, pero su cota es −180 N, la misma del fondo de
+               Tabaco; se declara así para que el eje ordene de fondo hacia
+               arriba.
+
+               FLUJO: La Puente → Embalse 140, en ese orden de niveles. */
             { sistema: "La Puente", esquema: "L1",
               lineas: ["L1 - LA PUENTE - SUMIDERO", "L1 - LA PUENTE (-90)", "L1 - LA PUENTE (+20)"],
-              origen: "Sumidero La Puente", destino: "Embalse 140",
+              origen: "La Puente −180 N", destino: "Embalse 140",
               bombas: [
-                  { linea: "L1 - LA PUENTE - SUMIDERO", codigo: "5000154", nivel: "Sumidero", papel: "origen" },
-                  { linea: "L1 - LA PUENTE (-90)",      codigo: "5000117", nivel: "-90",      papel: "intermedia" },
-                  { linea: "L1 - LA PUENTE (+20)",      codigo: "5000119", nivel: "+20",      papel: "intermedia" }
+                  { linea: "L1 - LA PUENTE - SUMIDERO", codigo: "5000154", nivel: "-180 N", papel: "origen" },
+                  { linea: "L1 - LA PUENTE (-90)",      codigo: "5000117", nivel: "-90 N",  papel: "intermedia" },
+                  { linea: "L1 - LA PUENTE (+20)",      codigo: "5000119", nivel: "+20 N",  papel: "intermedia" }
               ],
               serie: { si: true, bombas: 3 },
               tramos: [
-                  { desde: "Sumidero", hasta: "-90", linea: "L1 - LA PUENTE - SUMIDERO", bomba: "5000154" },
-                  { desde: "-90",      hasta: "+20", linea: "L1 - LA PUENTE (-90)",      bomba: "5000117" },
-                  { desde: "+20",      hasta: "Embalse 140", linea: "L1 - LA PUENTE (+20)", bomba: "5000119" }
+                  { desde: "-180 N", hasta: "-90 N", linea: "L1 - LA PUENTE - SUMIDERO", bomba: "5000154" },
+                  { desde: "-90 N",  hasta: "+20 N", linea: "L1 - LA PUENTE (-90)",      bomba: "5000117" },
+                  { desde: "+20 N",  hasta: "Embalse 140", linea: "L1 - LA PUENTE (+20)", bomba: "5000119" }
               ] },
             { sistema: "La Puente", esquema: "L2",
               lineas: ["L2 - LA PUENTE - SUMIDERO", "L2 - LA PUENTE (-90)", "L2 - LA PUENTE (+20)"],
-              origen: "Sumidero La Puente", destino: "Embalse 140",
+              origen: "La Puente −180 N", destino: "Embalse 140",
               bombas: [
-                  { linea: "L2 - LA PUENTE - SUMIDERO", codigo: "5000266", nivel: "Sumidero", papel: "origen" },
-                  { linea: "L2 - LA PUENTE (-90)",      codigo: "5000129", nivel: "-90",      papel: "intermedia" },
-                  { linea: "L2 - LA PUENTE (+20)",      codigo: "5000109", nivel: "+20",      papel: "intermedia" }
+                  { linea: "L2 - LA PUENTE - SUMIDERO", codigo: "5000266", nivel: "-180 N", papel: "origen" },
+                  { linea: "L2 - LA PUENTE (-90)",      codigo: "5000129", nivel: "-90 N",  papel: "intermedia" },
+                  { linea: "L2 - LA PUENTE (+20)",      codigo: "5000109", nivel: "+20 N",  papel: "intermedia" }
               ],
               serie: { si: true, bombas: 3 },
               tramos: [
-                  { desde: "Sumidero", hasta: "-90", linea: "L2 - LA PUENTE - SUMIDERO", bomba: "5000266" },
-                  { desde: "-90",      hasta: "+20", linea: "L2 - LA PUENTE (-90)",      bomba: "5000129" },
-                  { desde: "+20",      hasta: "Embalse 140", linea: "L2 - LA PUENTE (+20)", bomba: "5000109" }
+                  { desde: "-180 N", hasta: "-90 N", linea: "L2 - LA PUENTE - SUMIDERO", bomba: "5000266" },
+                  { desde: "-90 N",  hasta: "+20 N", linea: "L2 - LA PUENTE (-90)",      bomba: "5000129" },
+                  { desde: "+20 N",  hasta: "Embalse 140", linea: "L2 - LA PUENTE (+20)", bomba: "5000109" }
               ] },
 
             /* ================= EMBALSE 140 =================
@@ -2151,8 +2166,11 @@ const CONFIG = {
         textoBomba: "Bomba",
         /* Separador entre el nombre base y el equipo: "L1-FONDO · Bomba X" */
         separadorBomba: " · ",
-        /* Niveles que se escriben con nombre propio en vez de número. */
-        nombresDeNivel: { "fondo": "FONDO" }
+        /* Niveles que se escriben con nombre propio en vez de número.
+           `sumidero` se incluye porque el KMZ 6.1 rotula así el primer tramo
+           de La Puente; su cota real es −180 N, así que se escribe como
+           «180» igual que el fondo de Tabaco y no como texto suelto. */
+        nombresDeNivel: { "fondo": "FONDO", "sumidero": "180" }
     },
 
     estadosEstacion: {

@@ -957,9 +957,19 @@
        en un número comparable. «Fondo» es el origen del bombeo, así que va
        ANTES que cualquier nivel numérico: recibe el valor más bajo. Sin nivel,
        se va al final. */
+    /* Orden de un nivel en el eje del diagrama: de FONDO hacia arriba.
+       `nivelOrden` solo devuelve un número comparable; el signo ya ordena
+       bien los niveles numéricos (−180 < −90 < +20).
+
+       NIVELES NO NUMÉRICOS. Antes solo se reconocía «fondo», así que
+       «Sumidero» caía en el 9999 final y el eje quedaba −90 → +20 → Sumidero.
+       Ahora se reconoce cualquier sinónimo de fondo/sumidero y se le da el
+       mismo valor que a «Fondo», que es lo que es: el punto más bajo. */
     function nivelOrden(nivel) {
         var s = String(nivel == null ? "" : nivel).trim();
-        if (/fondo/i.test(s)) return -99999;
+        if (!s) return 9999;
+        /* Sinónimos del nivel más bajo. */
+        if (/fondo|sumidero|sif[oó]n|bajo/i.test(s)) return -99999;
         s = s.replace(/\s+/g, "").replace(",", ".");
         var m = s.match(/^([+-]?\d+(?:\.\d+)?)/);
         if (!m) return 9999;
