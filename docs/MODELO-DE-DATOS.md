@@ -237,6 +237,47 @@ Se **deriva** de sus bombas con `SPApi.estadoLineaDesdeBombas()`:
 Guardar el estado de la línea obligaría a sincronizarlo cada vez que cambia una
 bomba. Derivarlo garantiza que nunca contradiga el color de sus bombas.
 
+### La Puente: modelo oficial (KMZ 6.1)
+
+Las filas de prueba `PUENTE-E140-1/2/3` quedaron fuera del modelo activo. Las
+oficiales son **dos líneas × tres niveles**, cada nivel con su propia geometría
+en `BomLineas`:
+
+| Tramo en `BomLineas` | Nivel | Bomba |
+|---|---|---|
+| `L1 - LA PUENTE - SUMIDERO` | −180 N | `5000266` |
+| `L1 - LA PUENTE (-90)` | −90 N | `5000139` |
+| `L1 - LA PUENTE (+20)` | +20 N | `5000119` |
+| `L2 - LA PUENTE - SUMIDERO` | −180 N | `5000154` |
+| `L2 - LA PUENTE (-90)` | −90 N | `5000117` |
+| `L2 - LA PUENTE (+20)` | +20 N | `5000109` |
+
+Flujo: **La Puente → Embalse 140**, de −180 N hacia +20 N.
+
+> **Las bombas NO coinciden con las del KMZ.** El KMZ 6.1 rotula los puntos con
+> la línea equivocada (asigna las de `L2` a `L1` y viceversa). La tabla de arriba
+> es la corregida por operación el 2026-12-10. Los **nombres de los tramos sí se
+> conservan** porque son la clave de `BomLineas` y renombrarlos rompería el
+> vínculo con los registros históricos.
+
+> **5000139:** el KMZ trae el punto como «129 - L2 (-90)». El equipo correcto es
+> `5000139`.
+
+**El nivel se llama «SUMIDERO» en el nombre del tramo, pero su cota es −180 N.**
+Se declara así para que el eje del diagrama ordene de fondo hacia arriba. Si se
+dejara el texto, `nivelOrden()` lo mandaría al final del eje.
+
+### Regenerar el payload desde el KMZ
+
+```powershell
+python tools\kmz61-a-payload.py
+```
+
+Produce `tools/kmz61-payload.json` con las **22 filas** (6 de La Puente + 16 de
+EWP con la geometría corregida) y las **6 bombas**. Se copia a `data/` para
+poder cargarlo desde la página autenticada, porque `tools/` no se publica en
+SharePoint.
+
 ---
 
 ## 6.1 `BomCod` — catálogo de motivos

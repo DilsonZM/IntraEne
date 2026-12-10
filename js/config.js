@@ -303,14 +303,28 @@ const CONFIG = {
             bombas: ["L3-B1", "L3-B2", "L3-B3"]
         },
 
-        /* ---- La Puente: 2 líneas × 3 niveles (KMZ 6.1, OFICIAL) ----
-           REEMPLAZO COMPLETO con el KMZ 6.1. El modelo de prueba anterior
+        /* ---- La Puente: 2 líneas × 3 niveles (KMZ 6.1 + corrección) ----
+           REEMPLAZO COMPLETO. El modelo de prueba anterior
            (`PUENTE-E140-1/2/3`, una línea con una bomba genérica) queda fuera:
            las líneas oficiales son DOS, y cada una recorre los tres niveles
-           del frente:
+           del frente.
 
-             L1: 5000154 (−180 N) → 5000117 (−90 N) → 5000119 (+20 N)
-             L2: 5000266 (−180 N) → 5000129 (−90 N) → 5000109 (+20 N)
+           ASIGNACIÓN DE BOMBAS CORREGIDA POR OPERACIÓN (2026-12-10). El KMZ
+           6.1 rotula las bombas de los puntos con la línea EQUIVOCADA; el
+           orden válido es el siguiente, y es el que manda:
+
+             L1: 5000266 (−180 N) → 5000139 (−90 N) → 5000119 (+20 N)
+             L2: 5000154 (−180 N) → 5000117 (−90 N) → 5000109 (+20 N)
+
+           O sea: los tramos que el KMZ llama `L1` llevan las bombas que el
+           KMZ marcaba como `L2`, y al revés. Los NOMBRES de los tramos NO se
+           tocan: son la clave de `BomLineas` y renombrarlos rompería el
+           vínculo con los registros históricos. Lo que se corrige es qué
+           equipo va en cada uno.
+
+           NOTA sobre 5000139: el KMZ trae el punto como «129 - L2 (-90)»,
+           pero el equipo correcto es 5000139. Se usa el código que confirmó
+           operación.
 
            SENTIDO DEL FLUJO: La Puente → Embalse 140. Confirmado por
            operación y por la geometría: el último vértice de `(+20)` coincide
@@ -1173,10 +1187,19 @@ const CONFIG = {
                 ]
             },
 
-            /* ================= LA PUENTE (KMZ 6.1, OFICIAL) =================
+            /* ================= LA PUENTE (KMZ 6.1 + corrección) =================
                2 líneas × 3 niveles. Cada nivel tiene su bomba, igual que EWP:
                la bomba de un nivel cubre solo su tramo. L3 queda INACTIVA
                (ver `lineasCompletas`), así que no se declara aquí.
+
+               BOMBAS: el KMZ 6.1 las tenía cruzadas. El orden válido, dado por
+               operación, es:
+
+                 L1: 5000266 (−180 N) → 5000139 (−90 N) → 5000119 (+20 N)
+                 L2: 5000154 (−180 N) → 5000117 (−90 N) → 5000109 (+20 N)
+
+               Los nombres de los tramos NO cambian (son la clave de
+               `BomLineas`); lo que cambia es el equipo de cada uno.
 
                NIVELES: −180 N / −90 N / +20 N. El KMZ llama «SUMIDERO» al
                primer tramo, pero su cota es −180 N, la misma del fondo de
@@ -1188,28 +1211,28 @@ const CONFIG = {
               lineas: ["L1 - LA PUENTE - SUMIDERO", "L1 - LA PUENTE (-90)", "L1 - LA PUENTE (+20)"],
               origen: "La Puente −180 N", destino: "Embalse 140",
               bombas: [
-                  { linea: "L1 - LA PUENTE - SUMIDERO", codigo: "5000154", nivel: "-180 N", papel: "origen" },
-                  { linea: "L1 - LA PUENTE (-90)",      codigo: "5000117", nivel: "-90 N",  papel: "intermedia" },
+                  { linea: "L1 - LA PUENTE - SUMIDERO", codigo: "5000266", nivel: "-180 N", papel: "origen" },
+                  { linea: "L1 - LA PUENTE (-90)",      codigo: "5000139", nivel: "-90 N",  papel: "intermedia" },
                   { linea: "L1 - LA PUENTE (+20)",      codigo: "5000119", nivel: "+20 N",  papel: "intermedia" }
               ],
               serie: { si: true, bombas: 3 },
               tramos: [
-                  { desde: "-180 N", hasta: "-90 N", linea: "L1 - LA PUENTE - SUMIDERO", bomba: "5000154" },
-                  { desde: "-90 N",  hasta: "+20 N", linea: "L1 - LA PUENTE (-90)",      bomba: "5000117" },
+                  { desde: "-180 N", hasta: "-90 N", linea: "L1 - LA PUENTE - SUMIDERO", bomba: "5000266" },
+                  { desde: "-90 N",  hasta: "+20 N", linea: "L1 - LA PUENTE (-90)",      bomba: "5000139" },
                   { desde: "+20 N",  hasta: "Embalse 140", linea: "L1 - LA PUENTE (+20)", bomba: "5000119" }
               ] },
             { sistema: "La Puente", esquema: "L2",
               lineas: ["L2 - LA PUENTE - SUMIDERO", "L2 - LA PUENTE (-90)", "L2 - LA PUENTE (+20)"],
               origen: "La Puente −180 N", destino: "Embalse 140",
               bombas: [
-                  { linea: "L2 - LA PUENTE - SUMIDERO", codigo: "5000266", nivel: "-180 N", papel: "origen" },
-                  { linea: "L2 - LA PUENTE (-90)",      codigo: "5000129", nivel: "-90 N",  papel: "intermedia" },
+                  { linea: "L2 - LA PUENTE - SUMIDERO", codigo: "5000154", nivel: "-180 N", papel: "origen" },
+                  { linea: "L2 - LA PUENTE (-90)",      codigo: "5000117", nivel: "-90 N",  papel: "intermedia" },
                   { linea: "L2 - LA PUENTE (+20)",      codigo: "5000109", nivel: "+20 N",  papel: "intermedia" }
               ],
               serie: { si: true, bombas: 3 },
               tramos: [
-                  { desde: "-180 N", hasta: "-90 N", linea: "L2 - LA PUENTE - SUMIDERO", bomba: "5000266" },
-                  { desde: "-90 N",  hasta: "+20 N", linea: "L2 - LA PUENTE (-90)",      bomba: "5000129" },
+                  { desde: "-180 N", hasta: "-90 N", linea: "L2 - LA PUENTE - SUMIDERO", bomba: "5000154" },
+                  { desde: "-90 N",  hasta: "+20 N", linea: "L2 - LA PUENTE (-90)",      bomba: "5000117" },
                   { desde: "+20 N",  hasta: "Embalse 140", linea: "L2 - LA PUENTE (+20)", bomba: "5000109" }
               ] },
 

@@ -51,15 +51,33 @@ NIVELES_LA_PUENTE = {
     "(+20)": "+20 N",
 }
 
-# Bombas oficiales de La Puente. Se leen del KMZ; esta tabla solo fija el
-# nivel visible, porque el nombre del Placemark no lo trae.
+# Bombas oficiales de La Puente. ASIGNACION CORREGIDA POR OPERACION
+# (2026-12-10): el KMZ 6.1 rotula los puntos con la linea equivocada. Los
+# tramos conservan su nombre; lo que cambia es que equipo va en cada uno.
+#
+#   L1: 5000266 (-180 N) -> 5000139 (-90 N) -> 5000119 (+20 N)
+#   L2: 5000154 (-180 N) -> 5000117 (-90 N) -> 5000109 (+20 N)
+#
+# El KMZ trae el punto "129 - L2 (-90)"; el equipo correcto es 5000139.
 BOMBAS_LA_PUENTE = {
-    "5000154": ("L1 - LA PUENTE - SUMIDERO", "-180 N"),
-    "5000117": ("L1 - LA PUENTE (-90)", "-90 N"),
+    "5000266": ("L1 - LA PUENTE - SUMIDERO", "-180 N"),
+    "5000139": ("L1 - LA PUENTE (-90)", "-90 N"),
     "5000119": ("L1 - LA PUENTE (+20)", "+20 N"),
-    "5000266": ("L2 - LA PUENTE - SUMIDERO", "-180 N"),
-    "5000129": ("L2 - LA PUENTE (-90)", "-90 N"),
+    "5000154": ("L2 - LA PUENTE - SUMIDERO", "-180 N"),
+    "5000117": ("L2 - LA PUENTE (-90)", "-90 N"),
     "5000109": ("L2 - LA PUENTE (+20)", "+20 N"),
+}
+
+# Coordenada de cada equipo: la del punto que el KMZ registra para ese codigo.
+# La posicion fisica NO se toca (es la que levanto topografia); lo unico que
+# estaba mal era a que linea pertenece cada bomba.
+PUNTOS_LA_PUENTE = {
+    "5000154": (-72.5395058, 11.1473654),   # "154- L1 - SUMIDERO"
+    "5000266": (-72.5395004, 11.1472053),   # "266 - L2 - SUMIDERO"
+    "5000117": (-72.5520887, 11.1483165),   # "117 - L1 (-90)"
+    "5000139": (-72.5520857, 11.1480971),   # "129 - L2 (-90)"
+    "5000119": (-72.5587004, 11.1521200),   # "119 - L1 (+20)"
+    "5000109": (-72.5586925, 11.1518909),   # "109 - L2 (+20)"
 }
 
 
@@ -133,16 +151,10 @@ def main():
     # LineaId y su Nivel para que el mapa y el diagrama las ubiquen.
     salida_bombas = []
     for codigo, (linea_id, nivel) in BOMBAS_LA_PUENTE.items():
-        clave = next((k for k in puntos if k.strip().startswith(codigo[:3])
-                      and codigo[-2:] in k), None)
-        # El KMZ nombra los puntos con el numero corto (154, 117...).
-        corto = codigo[-3:]
-        candidatos = [k for k in puntos if corto in k and "L" in k.upper()]
-        clave = candidatos[0] if candidatos else None
-        lon, lat = (puntos[clave] if clave else (None, None))
+        lon, lat = PUNTOS_LA_PUENTE[codigo]
         salida_bombas.append({
             "accion": "reemplazar",
-            "motivo": "La Puente oficial KMZ 6.1",
+            "motivo": "La Puente: asignacion corregida por operacion",
             "codigo": codigo,
             "Title": codigo,
             "Tajo": "LA-PUENTE",

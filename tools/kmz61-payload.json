@@ -210,29 +210,29 @@
   "bombas": [
     {
       "accion": "reemplazar",
-      "motivo": "La Puente oficial KMZ 6.1",
-      "codigo": "5000154",
-      "Title": "5000154",
+      "motivo": "La Puente: asignacion corregida por operacion",
+      "codigo": "5000266",
+      "Title": "5000266",
       "Tajo": "LA-PUENTE",
       "LineaId": "L1 - LA PUENTE - SUMIDERO",
       "Nivel": "-180 N",
-      "Latitud": 11.1473654,
-      "Longitud": -72.5395058
+      "Latitud": 11.1472053,
+      "Longitud": -72.5395004
     },
     {
       "accion": "reemplazar",
-      "motivo": "La Puente oficial KMZ 6.1",
-      "codigo": "5000117",
-      "Title": "5000117",
+      "motivo": "La Puente: asignacion corregida por operacion",
+      "codigo": "5000139",
+      "Title": "5000139",
       "Tajo": "LA-PUENTE",
       "LineaId": "L1 - LA PUENTE (-90)",
       "Nivel": "-90 N",
-      "Latitud": 11.1483165,
-      "Longitud": -72.5520887
+      "Latitud": 11.1480971,
+      "Longitud": -72.5520857
     },
     {
       "accion": "reemplazar",
-      "motivo": "La Puente oficial KMZ 6.1",
+      "motivo": "La Puente: asignacion corregida por operacion",
       "codigo": "5000119",
       "Title": "5000119",
       "Tajo": "LA-PUENTE",
@@ -243,29 +243,29 @@
     },
     {
       "accion": "reemplazar",
-      "motivo": "La Puente oficial KMZ 6.1",
-      "codigo": "5000266",
-      "Title": "5000266",
+      "motivo": "La Puente: asignacion corregida por operacion",
+      "codigo": "5000154",
+      "Title": "5000154",
       "Tajo": "LA-PUENTE",
       "LineaId": "L2 - LA PUENTE - SUMIDERO",
       "Nivel": "-180 N",
-      "Latitud": 11.1472053,
-      "Longitud": -72.5395004
+      "Latitud": 11.1473654,
+      "Longitud": -72.5395058
     },
     {
       "accion": "reemplazar",
-      "motivo": "La Puente oficial KMZ 6.1",
-      "codigo": "5000129",
-      "Title": "5000129",
+      "motivo": "La Puente: asignacion corregida por operacion",
+      "codigo": "5000117",
+      "Title": "5000117",
       "Tajo": "LA-PUENTE",
       "LineaId": "L2 - LA PUENTE (-90)",
       "Nivel": "-90 N",
-      "Latitud": 11.1480971,
-      "Longitud": -72.5520857
+      "Latitud": 11.1483165,
+      "Longitud": -72.5520887
     },
     {
       "accion": "reemplazar",
-      "motivo": "La Puente oficial KMZ 6.1",
+      "motivo": "La Puente: asignacion corregida por operacion",
       "codigo": "5000109",
       "Title": "5000109",
       "Tajo": "LA-PUENTE",
