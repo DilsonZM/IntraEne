@@ -8880,6 +8880,35 @@
         });
     }
 
+    /* Texto del tooltip de una estación: EQUIPO · LÍNEA · NIVEL.
+       El nombre de la estación en `BomEstaciones` suele ser el mismo código
+       del equipo (Title), así que pintar `id · nombre` repetía el número dos
+       veces («5000154 · 5000154»). Lo útil en el mapa es a qué línea y a qué
+       nivel pertenece la bomba.
+
+       SIN DUPLICAR EL NIVEL. El nombre del tramo de La Puente ya lleva la cota
+       entre paréntesis —«L1 - LA PUENTE (-90)»—, así que añadir «· -90 N»
+       repite el dato. El nivel solo se agrega cuando el tramo NO lo menciona
+       (Tabaco: «LIN-1-B1» + «-180 N»; el sumidero de La Puente, cuyo tramo se
+       llama «SUMIDERO» pero cuya cota es -180 N). */
+    function tooltipEstacion(station) {
+        if (!station) return "";
+        const partes = [station.id];
+        const linea = String(station.lineaId || "").trim();
+        if (linea && linea !== String(station.id)) partes.push(linea);
+
+        const nivel = String(station.nivel || "").trim();
+        if (nivel) {
+            /* Se compara por el número de la cota y también por el texto
+               literal, para cubrir «-90», «- 90», «+20» y «Fondo». */
+            const clave = nivelClave(nivel);
+            const enLinea = (clave && linea.indexOf(clave) !== -1)
+                || (linea && linea.toUpperCase().indexOf(nivel.toUpperCase()) !== -1);
+            if (!enLinea) partes.push(nivel);
+        }
+        return partes.join(" · ");
+    }
+
     /* Nombre de CARPETA de fotos de un nivel: "B1"/"B2"/"B3".
        Solo Tabaco organiza sus panorámicas por banco (`TABACOB1`, ...). Para
        los demás tajos devuelve "", y `carpetaNivel()` simplemente no encuentra
@@ -11720,7 +11749,7 @@
                     icon: stationIcon(CONFIG.estadosEstacion[station.estado] || { color: "#6c757d" }, station.id, 1, showLabel, map.getZoom(), station.tipo, "", ladoEtiquetaEstacion(station)),
                     bubblingMouseEvents: false
                 })
-                .bindTooltip(`${station.id} · ${station.nombre}`)
+                .bindTooltip(tooltipEstacion(station))
                 .on("click", () => {
                     if (operationalMapState.stationClickInterceptor && operationalMapState.stationClickInterceptor(station)) return;
                     showEstacion(station.id);
@@ -12132,7 +12161,7 @@
                     icon: stationIcon(CONFIG.estadosEstacion[station.estado] || { color: "#6c757d" }, station.id, 1, showLabel, zoom, station.tipo, "", ladoEtiquetaEstacion(station)),
                     bubblingMouseEvents: false
                 })
-                    .bindTooltip(`${station.id} · ${station.nombre}`)
+                    .bindTooltip(tooltipEstacion(station))
                     .on("click", () => {
                         if (operationalMapState.stationClickInterceptor && operationalMapState.stationClickInterceptor(station)) return;
                         showEstacion(station.id);
@@ -12258,7 +12287,7 @@
                     icon: stationIcon(state, d.station.id, 1, false, zoom, d.station.tipo, d.station.paraleloEtiqueta || "?"),
                     bubblingMouseEvents: false
                 })
-                    .bindTooltip(`${d.station.id} · ${d.station.nombre}`)
+                    .bindTooltip(tooltipEstacion(d.station))
                     .on("click", () => {
                         if (operationalMapState.stationClickInterceptor && operationalMapState.stationClickInterceptor(d.station)) return;
                         showEstacion(d.station.id);
