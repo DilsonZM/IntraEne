@@ -5771,6 +5771,16 @@ body.mapa-disponibilidad-activo .back-to-top { display: none !important; }
     color: #222;
     word-break: break-word;
 }
+/* Aclaración del dato: «Del tramo seleccionado», «La Puente L1 completo».
+   La ficha mezcla dos longitudes (tramo y recorrido), así que cada una dice
+   a qué se refiere en vez de dejar dos cifras sin contexto. */
+.linea-dato-nota {
+    display: block;
+    margin-top: 2px;
+    font-size: .66rem;
+    line-height: 1.25;
+    color: #6c757d;
+}
 
 /* La barra de fechas es el componente .historia-toolbar sin cambios; solo se
    ajusta el margen para que quede pegada a los datos de la línea. */

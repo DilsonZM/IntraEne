@@ -8909,6 +8909,51 @@
         return partes.join(" · ");
     }
 
+    /* Nivel o posición de una línea, para el dato «Tramo seleccionado».
+       La Puente: «L1 - LA PUENTE (-90)» -> «-90 N».
+       Tabaco: «LIN-1-B1» -> «B1».
+       Se toma el nivel declarado en el recorrido; si no está, se deduce del
+       nombre. Devuelve "" cuando no hay nada que decir. */
+    function nivelDeLineaTexto(line) {
+        if (!line) return "";
+        const ref = recorridoDeLinea(line.id);
+        if (ref && ref.recorrido) {
+            const idx = ref.index;
+            const bombas = ref.recorrido.bombas || [];
+            const porLinea = bombas.filter(b => b.linea === line.id);
+            const nivel = (porLinea[0] && porLinea[0].nivel)
+                || (bombas[idx] && bombas[idx].nivel) || "";
+            if (nivel) return String(nivel);
+        }
+        const m = String(line.id || "").match(/\(\s*([+-]?\s*\d+)\s*\)/);
+        if (m) return m[1].replace(/\s+/g, "") + " N";
+        const b = String(line.id || "").match(/B\s*(\d+)\s*$/i);
+        if (b) return "B" + b[1];
+        return "";
+    }
+
+    /* MOTIVO de estado de una estación, ya resuelto contra el catálogo.
+       La API entrega el motivo en `estadoMotivo` (código) y su descripción en
+       `estadoMotivoTexto`, que `SPApi.etiquetaMotivo()` resuelve contra
+       `BomCod`. La ficha leía `motivoEstado`/`motivo`, que no existen en la
+       normalización de estaciones, así que SIEMPRE caía en «Motivo no
+       registrado» aunque el código estuviera reportado.
+
+       Devuelve el texto listo para pintar, o "" si no hay motivo. */
+    function motivoDeEstacion(est) {
+        if (!est) return "";
+        const codigo = String(est.estadoMotivo || "").trim();
+        const texto = String(est.estadoMotivoTexto || "").trim();
+        /* El texto ya trae la descripción del catálogo; si solo hay código,
+           se resuelve por el mismo camino central (BomCod incluido). */
+        if (texto && texto !== codigo) return texto;
+        if (codigo && window.SPApi && typeof SPApi.etiquetaMotivo === "function") {
+            const resuelto = SPApi.etiquetaMotivo(codigo);
+            if (resuelto && resuelto !== codigo) return resuelto;
+        }
+        return texto || codigo;
+    }
+
     /* Nombre de CARPETA de fotos de un nivel: "B1"/"B2"/"B3".
        Solo Tabaco organiza sus panorámicas por banco (`TABACOB1`, ...). Para
        los demás tajos devuelve "", y `carpetaNivel()` simplemente no encuentra
@@ -16565,7 +16610,7 @@
         const agregarAfectado = (desde, hasta, fila, pres) => {
             if (!pres || pres.clave === "operativo") return;
             const est = fila ? fila.estacion : null;
-            const motivoRegistrado = est ? (est.motivoEstado || est.motivo || null) : null;
+            const motivoRegistrado = motivoDeEstacion(est);
             const codigo = est ? String(est.id) : "[POR DEFINIR]";
             filasAfectadas.push({
                 tramo: `${desde} → ${hasta}`,
@@ -16824,7 +16869,6 @@
 
         /* ---------- 2. Recorrido ----------
            DOS CASOS:
-
            a) La línea pertenece a un recorrido CONFIRMADO (CONFIG.geometria
               .recorridos). Entonces el recorrido se pinta tal como lo
               confirma el usuario: Origen → bombas en orden → Destino. Los
@@ -16857,6 +16901,30 @@
         const ref = recorridoDeLinea(line.id);
         const rec = ref ? ref.recorrido : null;
         const esRecorridoConfirmado = !!rec;
+
+        /* LONGITUD DEL RECORRIDO COMPLETO.
+           `lineLength(line)` mide SOLO el tramo pulsado, porque cada nivel de
+           La Puente y cada banco de Tabaco es una fila de `BomLineas` con su
+           propia geometría. La ficha necesita distinguir las dos: el tramo
+           seleccionado y la suma del recorrido. Se suman las longitudes de las
+           líneas del recorrido; si alguna no tiene geometría, se avisa en vez
+           de mostrar un total incompleto como si fuera exacto. */
+        let sumaRecorrido = 0;
+        let longitudRecorridoCompleta = true;
+        if (esRecorridoConfirmado) {
+            const ids = (rec.lineas || []).slice();
+            (rec.bombas || []).forEach(b => {
+                if (b.linea && ids.indexOf(b.linea) === -1) ids.push(b.linea);
+            });
+            ids.forEach(id => {
+                const l = (operationalMapState.lines || []).find(x => x.id === id);
+                const m = l ? lineLength(l) : null;
+                if (m) sumaRecorrido += m;
+                else longitudRecorridoCompleta = false;
+            });
+        }
+        const longitudRecorrido = longitudRecorridoCompleta && sumaRecorrido
+            ? Math.round(sumaRecorrido) : null;
 
         const nombreNodo = st => st ? st.id : "Por identificar";
 
@@ -17054,7 +17122,7 @@
                 const pres = t.presentacion;
                 if (pres.clave === "operativo") return;
                 const est = t.estacion;
-                const motivoRegistrado = est ? (est.motivoEstado || est.motivo || null) : null;
+                const motivoRegistrado = motivoDeEstacion(est);
                 const etiqueta = datosEtiquetaBomba(t.fila);
                 /* El equipo listado es el que reporta el estado HOY, pero el
                    nombre del tramo no lo lleva: se usa la posición dinámica. */
@@ -17089,7 +17157,7 @@
 
             if (estadoTramo !== "Disponible" || bombasDetenidas.length) {
                 bombasDetenidas.forEach(b => {
-                    const motivoRegistrado = b.motivoEstado || b.motivo || null;
+                    const motivoRegistrado = motivoDeEstacion(b);
                     filasAfectadas.push({
                         tramo: etiquetaTramoActual,
                         estado: "No disponible",
@@ -17356,15 +17424,35 @@
         detail.innerHTML = `<div class="card-institutional linea-panel" data-linea-panel="${escaparAtributo(lineId)}">
             <header class="linea-head">
                 <div class="linea-head-txt">
-                    <h4 class="linea-titulo">${escaparAtributo(etiquetaDeLinea(line))}</h4>
-                    ${esRecorridoConfirmado ? `<p class="linea-subtitulo">${escaparAtributo(rec.sistema)} ${escaparAtributo(rec.esquema)}</p>` : ""}
+                    ${esRecorridoConfirmado
+                ? `<h4 class="linea-titulo">${escaparAtributo(rec.sistema)} ${escaparAtributo(rec.esquema)}</h4>
+                           <p class="linea-subtitulo">${escaparAtributo(rec.origen || "")}${rec.origen && rec.destino ? " → " : ""}${escaparAtributo(rec.destino || "")}</p>`
+                : `<h4 class="linea-titulo">${escaparAtributo(etiquetaDeLinea(line))}</h4>`}
                 </div>
                 <span class="linea-estado-grande" style="--estado-bg:${estadoGlobal.color}">${escaparAtributo(estadoGlobal.etiqueta)}</span>
             </header>
 
             <div class="linea-datos">
                 <div class="linea-dato"><span>Tajo</span><b>${escaparAtributo(line.tajo || "[TAJO]")}</b></div>
-                <div class="linea-dato"><span>Longitud</span><b>${length ? length + " m" : "[POR DEFINIR]"}</b></div>
+                ${esRecorridoConfirmado
+                ? `<div class="linea-dato">
+                       <span>Tramo seleccionado</span>
+                       <b>${escaparAtributo(etiquetaDeLinea(line))}</b>
+                       <small class="linea-dato-nota">${escaparAtributo(nivelDeLineaTexto(line))}</small>
+                   </div>`
+                : ""}
+                <div class="linea-dato">
+                    <span>Longitud</span>
+                    <b>${length ? length + " m" : "[POR DEFINIR]"}</b>
+                    <small class="linea-dato-nota">${esRecorridoConfirmado ? "Del tramo seleccionado" : "De la línea"}</small>
+                </div>
+                ${(esRecorridoConfirmado && longitudRecorrido)
+                ? `<div class="linea-dato">
+                       <span>Longitud del recorrido</span>
+                       <b>${longitudRecorrido} m</b>
+                       <small class="linea-dato-nota">${escaparAtributo(rec.sistema)} ${escaparAtributo(rec.esquema)} completo</small>
+                   </div>`
+                : ""}
                 <div class="linea-dato"><span>Bombas del recorrido</span><b>${bombasUnicas.size}</b></div>
                 ${(estadoGlobal.etiqueta !== "Disponible" && estadoGlobal.composicion)
                 ? `<div class="linea-dato"><span>Composición</span><b>${escaparAtributo(estadoGlobal.composicion)}</b></div>`
