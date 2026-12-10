@@ -692,3 +692,133 @@
     font-weight: 700;
     vertical-align: middle;
 }
+
+/* ============================================================
+   PESTAÑA DE CÓDIGOS DOWN Y STANDBY
+   ------------------------------------------------------------
+   Mantiene la línea visual del administrador de usuarios: mismos
+   contadores, mismos botones mini, misma tabla.
+   ============================================================ */
+
+.rd-admin-buscar-cod { min-width: 260px; }
+
+.rd-admin-cod-filtros {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 0 18px 12px;
+}
+
+.rd-admin-cod-filtros select {
+    padding: 7px 10px;
+    border: 1px solid #BEA791;
+    border-radius: 6px;
+    background: #fff;
+    color: #33404a;
+    font-size: .78rem;
+    font-family: inherit;
+}
+
+.rd-admin-btn-nuevo { margin-left: auto; }
+
+.rd-admin-tabla td .rd-admin-cod {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: #EDEDED;
+    color: #1b262f;
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-size: .78rem;
+    font-weight: 700;
+    letter-spacing: .02em;
+}
+
+.rd-admin-tag {
+    display: inline-block;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: .68rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+/* Un color por tipo, dentro de la paleta corporativa. */
+.rd-admin-tag-down { background: #f7e3dd; color: #8a2c11; }
+.rd-admin-tag-standby { background: #fbf0cc; color: #7a5c00; }
+.rd-admin-tag-operativa { background: #e0f0e2; color: #21662a; }
+.rd-admin-tag-fuera { background: #e8e2ee; color: #4d2a58; }
+.rd-admin-tag-ambos { background: #dfeaf3; color: #0b4a72; }
+
+/* Fila inactiva: se atenúa pero no se oculta, para poder reactivarla. */
+.rd-admin-tabla tr.is-inactivo td { opacity: .55; }
+.rd-admin-tabla tr.is-inactivo td:last-child { opacity: 1; }
+
+.rd-admin-cod-form {
+    margin: 0 18px 14px;
+    padding: 14px 16px;
+    background: #EDEDED;
+    border: 1px solid #BEA791;
+    border-radius: 8px;
+}
+
+.rd-admin-cod-form h4 {
+    margin: 0 0 12px;
+    font-size: .9rem;
+    color: #1b262f;
+}
+
+.rd-admin-cod-form-filas {
+    display: grid;
+    grid-template-columns: 110px 1fr 150px 90px;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.rd-admin-cod-form-filas label,
+.rd-admin-cod-check {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: .72rem;
+    font-weight: 600;
+    color: #3f4b57;
+}
+
+.rd-admin-cod-form-filas input,
+.rd-admin-cod-form-filas select {
+    padding: 7px 9px;
+    border: 1px solid #BEA791;
+    border-radius: 5px;
+    background: #fff;
+    font-size: .8rem;
+    font-family: inherit;
+    color: #1b262f;
+}
+
+.rd-admin-cod-form-filas input[readonly] { background: #f4f4f4; color: #6b7681; }
+
+.rd-admin-cod-check {
+    flex-direction: row;
+    align-items: center;
+    gap: 7px;
+    margin-bottom: 12px;
+}
+
+.rd-admin-cod-form-btns { display: flex; gap: 8px; justify-content: flex-end; }
+
+.rd-admin-dd-cuenta {
+    padding: 6px 12px;
+    border-bottom: 1px solid #EDEDED;
+    color: #6b7681;
+    font-size: .7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+}
+
+@media (max-width: 720px) {
+    .rd-admin-cod-form-filas { grid-template-columns: 1fr 1fr; }
+    .rd-admin-buscar-cod { min-width: 0; width: 100%; }
+    .rd-admin-btn-nuevo { margin-left: 0; width: 100%; justify-content: center; }
+}

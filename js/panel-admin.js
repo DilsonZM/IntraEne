@@ -32,7 +32,14 @@
         cargando: false,
         rolEditando: null,      // { id, Title, ... } o null para rol nuevo
         usuarioEditando: null,
-        busquedaPersonas: ""
+        busquedaPersonas: "",
+        /* Catálogo de códigos: lista completa, filtros y borrador de edición. */
+        codigos: null,
+        codigosCargando: false,
+        codigosFiltro: "",
+        codigosTipo: "todos",
+        codigosEstado: "todos",
+        codigoEditando: null
     };
 
     function $(sel, raiz) {
@@ -115,10 +122,14 @@
         }
         if (ui.pestana === "global") cont.innerHTML = vistaGlobal();
         else if (ui.pestana === "roles") cont.innerHTML = vistaRoles();
+        else if (ui.pestana === "codigos") cont.innerHTML = vistaCodigos();
         else cont.innerHTML = vistaUsuarios();
         /* Los avatares necesitan el DOM ya insertado para medir la imagen. */
         hidratarAvatares(cont);
         if (ui.pestana === "usuarios") enlazarAgregar();
+        if (ui.pestana === "codigos" && ui.codigos === null && !ui.codigosCargando) {
+            cargarCodigos();
+        }
     }
 
     function pestanasHtml() {
@@ -126,7 +137,8 @@
         var defs = [
             ["global", "Acceso global", "fa-toggle-on"],
             ["roles", "Roles y permisos", "fa-user-shield"],
-            ["usuarios", "Usuarios", "fa-users"]
+            ["usuarios", "Usuarios", "fa-users"],
+            ["codigos", "Códigos Down y Standby", "fa-tags"]
         ];
         return defs.map(function (d) {
             return '<button type="button" class="rd-admin-tab'
@@ -375,6 +387,172 @@
         return html;
     }
 
+    /* ---------- Pestaña 4: códigos Down y Standby ----------
+       Administra la lista `BomCod`. Es independiente de usuarios, roles y
+       permisos: no lee ni escribe BomUsers, BomRoles ni BomConfig.
+
+       Los formularios operativos consumen esta lista por
+       `SPApi.codigosSeleccionables()`, que solo devuelve ACTIVOS y del tipo
+       pedido. Desactivar un código lo retira de las selecciones nuevas sin
+       romper los registros históricos que ya lo usan. */
+
+    var ETIQUETA_TIPO = {
+        down: "Down",
+        standby: "Standby",
+        operativa: "Operativa",
+        fuera: "Fuera de operación",
+        ambos: "Ambos"
+    };
+
+    function cargarCodigos() {
+        if (ui.codigosCargando) return;
+        ui.codigosCargando = true;
+        pintar();
+        API.getCatalogoCodigos(true).then(function (cache) {
+            ui.codigos = (cache && cache.lista) || [];
+            ui.codigosCargando = false;
+            pintar();
+        }).catch(function (error) {
+            ui.codigosCargando = false;
+            ui.codigos = [];
+            pintar();
+            toast("No se pudo leer el catálogo: " + ((error && error.message) || error), "error");
+        });
+    }
+
+    function codigosFiltrados() {
+        var lista = ui.codigos || [];
+        var q = normalizarTexto(ui.codigosFiltro);
+        var partes = q ? q.split(" ") : [];
+        return lista.filter(function (c) {
+            if (ui.codigosTipo !== "todos" && c.tipo !== ui.codigosTipo) return false;
+            if (ui.codigosEstado === "activos" && !c.activo) return false;
+            if (ui.codigosEstado === "inactivos" && c.activo) return false;
+            if (!partes.length) return true;
+            var texto = normalizarTexto(c.codigo + " " + c.descripcion);
+            return partes.every(function (p) { return texto.indexOf(p) !== -1; });
+        });
+    }
+
+    function vistaCodigos() {
+        if (ui.codigosCargando && ui.codigos === null) {
+            return '<div class="rd-admin-cargando">'
+                + '<i class="fas fa-circle-notch fa-spin" aria-hidden="true"></i>'
+                + "<span>Cargando el catálogo de códigos…</span></div>";
+        }
+        var todos = ui.codigos || [];
+        var activos = todos.filter(function (c) { return c.activo; }).length;
+        var inactivos = todos.length - activos;
+        var filtrados = codigosFiltrados();
+
+        var filas = filtrados.map(function (c) {
+            var id = Number(c.itemId) || 0;
+            return '<tr data-admin-cod-row="' + id + '"'
+                + (c.activo ? "" : ' class="is-inactivo"') + ">"
+                + '<td><code class="rd-admin-cod">' + esc(c.codigo) + "</code></td>"
+                + "<td>" + esc(c.descripcion || "—") + "</td>"
+                + '<td><span class="rd-admin-tag rd-admin-tag-' + esc(c.tipo) + '">'
+                + esc(ETIQUETA_TIPO[c.tipo] || c.tipo) + "</span></td>"
+                + '<td><button type="button" class="rd-admin-switch rd-admin-switch-mini'
+                + (c.activo ? " is-on" : "") + '" data-admin-cod-activo="' + id + '"'
+                + ' role="switch" aria-checked="' + (c.activo ? "true" : "false") + '"'
+                + ' title="' + (c.activo ? "Desactivar" : "Activar") + '">'
+                + '<span class="rd-admin-switch-bola"></span></button></td>'
+                + '<td><button type="button" class="rd-admin-btn-mini"'
+                + ' data-admin-cod-editar="' + id + '" title="Editar">'
+                + '<i class="fas fa-pen" aria-hidden="true"></i></button></td>'
+                + "</tr>";
+        }).join("");
+
+        var sinFilas = filtrados.length ? "" :
+            '<tr><td colspan="5"><em>'
+                + (todos.length ? "Ningún código coincide con el filtro."
+                    : "El catálogo está vacío. Crea el primer código.")
+                + "</em></td></tr>";
+
+        var opcionesTipo = ["todos", "down", "standby", "operativa", "fuera"]
+            .map(function (t) {
+                return '<option value="' + t + '"'
+                    + (ui.codigosTipo === t ? " selected" : "") + ">"
+                    + (t === "todos" ? "Todos los tipos" : ETIQUETA_TIPO[t]) + "</option>";
+            }).join("");
+
+        var opcionesEstado = [["todos", "Todos"], ["activos", "Activos"],
+            ["inactivos", "Inactivos"]].map(function (e) {
+                return '<option value="' + e[0] + '"'
+                    + (ui.codigosEstado === e[0] ? " selected" : "") + ">"
+                    + e[1] + "</option>";
+            }).join("");
+
+        return ''
+            + '<div class="rd-admin-usuarios-top">'
+            + '  <span class="rd-admin-contador">' + activos + " activos · "
+            + inactivos + " inactivos · " + todos.length + " en total</span>"
+            + '  <div class="rd-admin-agregar rd-admin-buscar-cod">'
+            + '    <i class="fas fa-search" aria-hidden="true"></i>'
+            + '    <input type="text" id="rd-admin-cod-buscar" autocomplete="off"'
+            + '      placeholder="Buscar por código o descripción…"'
+            + '      value="' + esc(ui.codigosFiltro) + '"'
+            + '      aria-label="Buscar código">'
+            + "  </div>"
+            + "</div>"
+            + '<div class="rd-admin-cod-filtros">'
+            + '  <select id="rd-admin-cod-tipo" aria-label="Filtrar por tipo">'
+            + opcionesTipo + "</select>"
+            + '  <select id="rd-admin-cod-estado" aria-label="Filtrar por estado">'
+            + opcionesEstado + "</select>"
+            + '  <button type="button" class="rd-admin-btn-mini rd-admin-btn-nuevo"'
+            + ' data-admin-cod-nuevo><i class="fas fa-plus" aria-hidden="true"></i>'
+            + " Nuevo código</button>"
+            + "</div>"
+            + (ui.codigoEditando ? formularioCodigo() : "")
+            + '<div class="rd-admin-tabla-wrap"><table class="rd-admin-tabla">'
+            + "<thead><tr><th>Código</th><th>Descripción</th><th>Tipo</th>"
+            + "<th>Estado</th><th>Acciones</th></tr></thead>"
+            + "<tbody>" + filas + sinFilas + "</tbody></table></div>"
+            + '<p class="rd-admin-nota"><i class="fas fa-circle-info" aria-hidden="true"></i>'
+            + " Los códigos inactivos no aparecen en los formularios nuevos, pero se"
+            + " conservan para interpretar los registros históricos. No se eliminan.</p>";
+    }
+
+    function formularioCodigo() {
+        var c = ui.codigoEditando || {};
+        var esNuevo = !c.itemId;
+        var opciones = ["down", "standby", "operativa", "fuera", "ambos"]
+            .map(function (t) {
+                return '<option value="' + t + '"'
+                    + (String(c.tipo || "down") === t ? " selected" : "") + ">"
+                    + ETIQUETA_TIPO[t] + "</option>";
+            }).join("");
+        return ''
+            + '<div class="rd-admin-cod-form">'
+            + '  <h4>' + (esNuevo ? "Nuevo código" : "Editar código") + "</h4>"
+            + '  <div class="rd-admin-cod-form-filas">'
+            + '    <label>Código'
+            + '      <input type="text" data-admin-cod-f="codigo" maxlength="20"'
+            + '        value="' + esc(c.codigo || "") + '"'
+            + (esNuevo ? "" : " readonly") + ' placeholder="Ej. 6101"></label>'
+            + '    <label>Descripción'
+            + '      <input type="text" data-admin-cod-f="descripcion" maxlength="255"'
+            + '        value="' + esc(c.descripcion || "") + '"'
+            + '        placeholder="Falla eléctrica · disparo MCC"></label>'
+            + '    <label>Tipo'
+            + '      <select data-admin-cod-f="tipo">' + opciones + "</select></label>"
+            + '    <label>Orden'
+            + '      <input type="number" data-admin-cod-f="orden" min="0" max="9999"'
+            + '        value="' + esc(c.orden == null ? "" : c.orden) + '"></label>'
+            + "  </div>"
+            + '  <label class="rd-admin-cod-check">'
+            + '    <input type="checkbox" data-admin-cod-f="activo"'
+            + (c.activo !== false ? " checked" : "") + "> Activo (disponible en registros nuevos)</label>"
+            + '  <div class="rd-admin-cod-form-btns">'
+            + '    <button type="button" class="rd-admin-btn-mini" data-admin-cod-cancelar>Cancelar</button>'
+            + '    <button type="button" class="rd-admin-btn-mini rd-admin-btn-primario"'
+            + '      data-admin-cod-guardar><i class="fas fa-check" aria-hidden="true"></i>'
+            + " Guardar</button>"
+            + "  </div></div>";
+    }
+
     function vistaUsuarios() {
         var users = (ui.datos.usuarios || []);
         var roles = (ui.datos.roles || []);
@@ -510,10 +688,52 @@
 
             var uAdd = t.closest("[data-admin-add-persona]");
             if (uAdd) { agregarPersona(uAdd); return; }
+
+            if (t.closest("[data-admin-cod-nuevo]")) {
+                ui.codigoEditando = {
+                    itemId: 0, codigo: "", descripcion: "", tipo: "down",
+                    activo: true, orden: null
+                };
+                pintar();
+                var ci = document.querySelector('[data-admin-cod-f="codigo"]');
+                if (ci) ci.focus();
+                return;
+            }
+            if (t.closest("[data-admin-cod-cancelar]")) {
+                ui.codigoEditando = null; pintar(); return;
+            }
+            if (t.closest("[data-admin-cod-guardar]")) { guardarCodigo(); return; }
+
+            var cEd = t.closest("[data-admin-cod-editar]");
+            if (cEd) { editarCodigo(Number(cEd.getAttribute("data-admin-cod-editar"))); return; }
+
+            var cAct = t.closest("[data-admin-cod-activo]");
+            if (cAct) {
+                alternarCodigoActivo(Number(cAct.getAttribute("data-admin-cod-activo")), cAct);
+                return;
+            }
         });
 
         /* Los cambios de texto del rol se guardan en el borrador en memoria. */
         raiz.addEventListener("input", function (ev) {
+            /* Buscador de códigos: filtra en vivo sobre la lista ya cargada. */
+            if (ev.target.id === "rd-admin-cod-buscar") {
+                ui.codigosFiltro = String(ev.target.value || "");
+                pintar();
+                var vuelta = document.getElementById("rd-admin-cod-buscar");
+                if (vuelta) {
+                    vuelta.focus();
+                    try { vuelta.setSelectionRange(vuelta.value.length, vuelta.value.length); }
+                    catch (e) { /* type=search en algunos navegadores */ }
+                }
+                return;
+            }
+            var cf = ev.target.getAttribute && ev.target.getAttribute("data-admin-cod-f");
+            if (cf && ui.codigoEditando) {
+                if (cf === "activo") ui.codigoEditando.activo = !!ev.target.checked;
+                else ui.codigoEditando[cf] = ev.target.value;
+                return;
+            }
             var f = ev.target.getAttribute && ev.target.getAttribute("data-admin-f");
             if (!f || !ui.rolEditando) return;
             if (f === "tajos") {
@@ -525,6 +745,19 @@
         });
 
         raiz.addEventListener("change", function (ev) {
+            /* Filtros del catálogo de códigos. */
+            if (ev.target.id === "rd-admin-cod-tipo") {
+                ui.codigosTipo = ev.target.value; pintar(); return;
+            }
+            if (ev.target.id === "rd-admin-cod-estado") {
+                ui.codigosEstado = ev.target.value; pintar(); return;
+            }
+            var cf = ev.target.getAttribute && ev.target.getAttribute("data-admin-cod-f");
+            if (cf && ui.codigoEditando) {
+                if (cf === "activo") ui.codigoEditando.activo = !!ev.target.checked;
+                else ui.codigoEditando[cf] = ev.target.value;
+                return;
+            }
             var sel = ev.target.getAttribute && ev.target.getAttribute("data-admin-user-rol");
             if (sel) { cambiarRolUsuario(sel, ev.target.value, ev.target); return; }
         });
@@ -533,6 +766,87 @@
             if (ev.target.id === "rd-admin-agregar-input" && ev.key === "Enter") {
                 ev.preventDefault();
             }
+        });
+    }
+
+    /* ------------------------------------------------------------------
+       Acciones del catálogo de códigos
+       ------------------------------------------------------------------ */
+
+    function editarCodigo(itemId) {
+        var c = (ui.codigos || []).filter(function (x) {
+            return Number(x.itemId) === Number(itemId);
+        })[0];
+        if (!c) { toast("Ese código ya no está en el catálogo.", "aviso"); return; }
+        ui.codigoEditando = {
+            itemId: c.itemId, codigo: c.codigo, descripcion: c.descripcion,
+            tipo: c.tipo, activo: c.activo, orden: c.orden
+        };
+        pintar();
+    }
+
+    function guardarCodigo() {
+        var c = ui.codigoEditando;
+        if (!c) return;
+        var codigo = String(c.codigo || "").trim();
+        var desc = String(c.descripcion || "").trim();
+        if (!codigo) { toast("El código no puede estar vacío.", "aviso"); return; }
+        if (!desc) { toast("La descripción no puede estar vacía.", "aviso"); return; }
+
+        var btn = document.querySelector("[data-admin-cod-guardar]");
+        if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> Guardando…'; }
+
+        API.guardarCodigoBombeo({
+            codigo: codigo, descripcion: desc, tipo: c.tipo,
+            activo: c.activo !== false, orden: c.orden
+        }, c.itemId || 0).then(function () {
+            ui.codigoEditando = null;
+            ui.codigos = null;
+            toast(c.itemId ? "Código actualizado." : "Código creado.", "ok");
+            cargarCodigos();
+            /* Los desplegables del formulario operativo abierto se refrescan
+               solos: escuchan el evento `bomcod:cambio`. */
+        }).catch(function (error) {
+            toast(String((error && error.message) || error), "error");
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fas fa-check" aria-hidden="true"></i> Guardar';
+            }
+        });
+    }
+
+    function alternarCodigoActivo(itemId, control) {
+        var c = (ui.codigos || []).filter(function (x) {
+            return Number(x.itemId) === Number(itemId);
+        })[0];
+        if (!c) return;
+        var nuevo = !c.activo;
+
+        /* Desactivar un código en uso no rompe históricos, pero conviene
+           avisar: deja de estar disponible para registros nuevos. */
+        var pregunta = nuevo
+            ? "¿Reactivar el código «" + c.codigo + "»? Volverá a aparecer en los formularios."
+            : "¿Desactivar el código «" + c.codigo + "»? Dejará de aparecer en los "
+                + "formularios nuevos, pero los registros históricos que lo usan se conservan.";
+
+        confirmar({
+            titulo: nuevo ? "Reactivar código" : "Desactivar código",
+            texto: pregunta,
+            confirmar: nuevo ? "Reactivar" : "Desactivar",
+            tipo: nuevo ? "ok" : "aviso"
+        }).then(function (ok) {
+            if (!ok) return;
+            if (control) control.disabled = true;
+            API.activarCodigoBombeo(itemId, nuevo).then(function () {
+                c.activo = nuevo;
+                ui.codigos = null;
+                toast(nuevo ? "Código reactivado." : "Código desactivado.", "ok");
+                cargarCodigos();
+            }).catch(function (error) {
+                if (control) control.disabled = false;
+                toast("No se pudo cambiar el estado: "
+                    + ((error && error.message) || error), "error");
+            });
         });
     }
 
@@ -962,14 +1276,21 @@
     function normalizarTexto(v) {
         return String(v == null ? "" : v)
             .toLowerCase()
-            .normalize("NFD").replace(/[\u0300-\u036f]/g, "");   // quita tildes
+            .normalize("NFD").replace(/[\u0300-\u036f]/g, "")   // quita tildes
+            .replace(/\s+/g, " ")                              // normaliza espacios
+            .trim();
     }
 
+    /* Filtro de la tabla. Admite VARIAS PALABRAS en cualquier orden: «garcia
+       luis» encuentra «Luis García» y «García, Luis». Antes se comparaba la
+       frase completa como subcadena y «Hernandez Gary» no encontraba nada. */
     function coincideFiltro(u, q) {
-        if (!q) return true;
-        var texto = normalizarTexto([u.Title, u.Persona, u.Email, u.LoginName,
-            u.Rol].join(" "));
-        return texto.indexOf(q) !== -1;
+        var qn = normalizarTexto(q);
+        if (!qn) return true;
+        var texto = normalizarTexto([u.Title, u.Persona, u.Email, u.LoginName, u.Rol].join(" "));
+        return qn.split(" ").every(function (parte) {
+            return !parte || texto.indexOf(parte) !== -1;
+        });
     }
 
     function enlazarAgregar() {
@@ -989,19 +1310,20 @@
             /* 1) Filtrado inmediato de la tabla, desde la primera letra. */
             aplicarFiltroTabla(q);
 
-            /* 2) Sugerencias del directorio, desde 3 letras. */
-            if (q.length < 3) {
+            /* 2) Sugerencias del directorio, desde 2 letras. Antes eran 3 y el
+               usuario que escribía «Ru» no veía nada. */
+            if (q.length < 2) {
                 cerrarDropdown(drop, input);
-                drop.innerHTML = q.length && q.length < 3
-                    ? '<div class="rd-admin-dd-estado">Escribe 3 letras para buscar en el directorio…</div>'
+                drop.innerHTML = q.length
+                    ? '<div class="rd-admin-dd-estado">Escribe 2 letras para buscar en el directorio…</div>'
                     : "";
-                if (q.length && q.length < 3) abrirDropdown(drop, input);
+                if (q.length) abrirDropdown(drop, input);
                 return;
             }
             drop.innerHTML = '<div class="rd-admin-dd-estado">'
-                + '<i class="fas fa-circle-notch fa-spin" aria-hidden="true"></i> Buscando…</div>';
+                + '<i class="fas fa-circle-notch fa-spin" aria-hidden="true"></i> Buscando en el directorio…</div>';
             abrirDropdown(drop, input);
-            buscarTimer = setTimeout(function () { buscarSugerencias(q); }, 300);
+            buscarTimer = setTimeout(function () { buscarSugerencias(q); }, 280);
         });
 
         input.addEventListener("keydown", function (ev) {
@@ -1043,9 +1365,13 @@
         if (!filas.length) return;
         var qn = normalizarTexto(q);
         var visibles = 0;
+        /* Varias palabras en cualquier orden, igual que coincideFiltro(). */
+        var partes = qn ? qn.split(" ") : [];
         filas.forEach(function (tr) {
             var texto = normalizarTexto(tr.textContent);
-            var coincide = !qn || texto.indexOf(qn) !== -1;
+            var coincide = !qn || partes.every(function (p) {
+                return !p || texto.indexOf(p) !== -1;
+            });
             tr.hidden = !coincide;
             tr.style.display = coincide ? "" : "none";
             if (coincide) visibles += 1;
@@ -1089,35 +1415,52 @@
         input.setAttribute("aria-expanded", "false");
     }
 
+    /* Marca de la última búsqueda lanzada. Si llega una respuesta de una
+       consulta anterior después de que el usuario siga escribiendo, se
+       descarta: sin esto, teclear rápido dejaba en pantalla los resultados
+       de un término ya obsoleto. */
+    var busquedaSeq = 0;
+
     function buscarSugerencias(q) {
         var drop = document.querySelector("[data-admin-dropdown]");
         if (!drop) return;
+        var miSeq = ++busquedaSeq;
+
         API.buscarPersonas(q).then(function (personas) {
+            if (miSeq !== busquedaSeq) return;   // respuesta vieja: se ignora
             var ya = {};
             (ui.datos.usuarios || []).forEach(function (u) {
                 ya[String(u.LoginName || "").toLowerCase()] = true;
             });
-            var lista = personas.slice(0, 8);
+            /* Se muestran hasta 20: con 8 el administrador no veía homónimos
+               del mismo apellido y creía que la búsqueda estaba rota. */
+            var lista = personas.slice(0, 20);
+            var extra = personas.length > lista.length
+                ? '<div class="rd-admin-dd-estado">Mostrando ' + lista.length
+                    + " de " + personas.length + " coincidencias. Afina la búsqueda.</div>"
+                : "";
             if (!lista.length) {
-                drop.innerHTML = '<div class="rd-admin-dd-estado">Sin coincidencias. '
-                    + "Si la persona nunca ha entrado al sitio, pídele que abra la intranet una vez.</div>";
+                drop.innerHTML = '<div class="rd-admin-dd-estado">Sin coincidencias en el directorio. '
+                    + "Prueba con el apellido o con el correo.</div>";
                 return;
             }
-            drop.innerHTML = lista.map(function (p) {
-                var agregado = ya[String(p.LoginName || "").toLowerCase()];
-                return '<button type="button" class="rd-admin-dd-item'
-                    + (agregado ? " is-agregado" : "") + '"'
-                    + ' data-admin-add-persona="' + esc(p.LoginName) + '"'
-                    + ' data-admin-add-titulo="' + esc(p.Title) + '"'
-                    + ' data-admin-add-email="' + esc(p.Email) + '"'
-                    + (agregado ? " disabled" : "") + ">"
-                    + avatarHtml(p.Title, p.Email, p.LoginName, 30)
-                    + '<span class="rd-admin-dd-txt">'
-                    + '<span class="rd-admin-dd-nombre">' + esc(p.Title) + "</span>"
-                    + '<span class="rd-admin-dd-mail">' + esc(p.Email) + "</span></span>"
-                    + (agregado ? '<span class="rd-admin-dd-tag">Ya agregado</span>' : "")
-                    + "</button>";
-            }).join("");
+            drop.innerHTML = '<div class="rd-admin-dd-cuenta">' + personas.length
+                + (personas.length === 1 ? " coincidencia" : " coincidencias") + "</div>"
+                + lista.map(function (p) {
+                    var agregado = ya[String(p.LoginName || "").toLowerCase()];
+                    return '<button type="button" class="rd-admin-dd-item'
+                        + (agregado ? " is-agregado" : "") + '"'
+                        + ' data-admin-add-persona="' + esc(p.LoginName) + '"'
+                        + ' data-admin-add-titulo="' + esc(p.Title) + '"'
+                        + ' data-admin-add-email="' + esc(p.Email) + '"'
+                        + (agregado ? " disabled" : "") + ">"
+                        + avatarHtml(p.Title, p.Email, p.LoginName, 30)
+                        + '<span class="rd-admin-dd-txt">'
+                        + '<span class="rd-admin-dd-nombre">' + esc(p.Title) + "</span>"
+                        + '<span class="rd-admin-dd-mail">' + esc(p.Email) + "</span></span>"
+                        + (agregado ? '<span class="rd-admin-dd-tag">Ya agregado</span>' : "")
+                        + "</button>";
+                }).join("") + extra;
             hidratarAvatares(drop);
             var input = document.getElementById("rd-admin-agregar-input");
             if (input) abrirDropdown(drop, input);

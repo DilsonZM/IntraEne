@@ -660,16 +660,34 @@ const SPApi = (function () {
 
     /* Normaliza el valor de la columna `Tipo` a la clave interna. Tolerante a
        mayúsculas y a tildes porque la columna es una Elección de SharePoint y
-       el valor puede venir como se escribió al crearla. */
+       el valor puede venir como se escribió al crearla.
+
+       TIPOS DEL GOBIERNO DEL TUM (PRO-TE-059 v5):
+         Down · Standby · Operativa · Fuera de operación
+
+       Los dos últimos NO son motivos de parada: describen el estado normal y
+       el estado administrativo. Se reconocen para poder administrarlos desde
+       el panel, pero NO se ofrecen en los desplegables de Down ni de Standby.
+       Antes cualquier valor desconocido caía en "ambos", y eso habría metido
+       los 3 códigos nuevos en ambos formularios. */
     function tipoCodigoNormalizado(valor) {
-        const t = String(valor == null ? "" : valor).trim().toLowerCase();
+        const t = String(valor == null ? "" : valor).trim().toLowerCase()
+            .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
         if (!t) return "ambos";
         if (t === "down" || t === "d" || t === "parada") return "down";
         if (t === "standby" || t === "sb" || t === "s") return "standby";
         if (t === "ambos" || t === "both" || t === "a") return "ambos";
+        if (t === "operativa" || t === "operativo") return "operativa";
+        if (t.indexOf("fuera") === 0 || t === "fuera de operacion") return "fuera";
         /* Un valor inesperado NO se descarta: se trata como Ambos para no
            ocultar un código que alguien acaba de crear. */
         return "ambos";
+    }
+
+    /* Tipos que SÍ pueden elegirse como motivo de una parada. `operativa` y
+       `fuera` existen en el catálogo pero no son motivos de Down/Standby. */
+    function tipoEsMotivoDeParada(tipo) {
+        return tipo === "down" || tipo === "standby" || tipo === "ambos";
     }
 
     /* `Activo` es una columna Sí/No. Un ítem sin el campo se considera activo
@@ -878,7 +896,9 @@ const SPApi = (function () {
         const clave = tipoCodigoNormalizado(estado);
         if (clave !== "down" && clave !== "standby") return [];
         const delCatalogo = (catalogoCodigosCache.lista || [])
-            .filter(c => c.activo && (c.tipo === clave || c.tipo === "ambos"))
+            .filter(c => c.activo
+                && (c.tipo === clave || c.tipo === "ambos")
+                && tipoEsMotivoDeParada(c.tipo))
             .map(c => ({
                 codigo: c.codigo, descripcion: c.descripcion,
                 tipo: c.tipo, activo: c.activo, orden: c.orden
@@ -914,6 +934,117 @@ const SPApi = (function () {
                lo usa para avisar que el catálogo oficial aún no está. */
             respaldo: !cargado && tieneRespaldo
         };
+    }
+
+    /* ---------- ESCRITURA DEL CATÁLOGO (`BomCod`) ----------
+       CRUD del panel de administración. Todas las operaciones invalidan la
+       caché y releen, para que el panel y los formularios operativos queden
+       sincronizados sin recargar la página.
+
+       DUPLICADOS: se valida en el servidor leyendo el código ya existente.
+       La comprobación vive aquí y no en el panel para que ningún camino
+       (otro botón, consola, futura vista) pueda crear un duplicado.
+
+       BORRADO: no existe. `Activo = false` es la desactivación lógica; los
+       registros históricos siguen apuntando al código y se conserva. */
+    const TIPO_CODIGO = "SP.Data.BomCodListItem";
+
+    function listarCodigosCompletos() {
+        return getCatalogoCodigos(true).then(cache => (cache.lista || []).slice());
+    }
+
+    function guardarCodigoBombeo(datos, itemId) {
+        const codigo = String((datos && datos.codigo) || "").trim();
+        const descripcion = String((datos && datos.descripcion) || "").trim();
+        const tipo = tipoCodigoNormalizado(datos && datos.tipo);
+        const activo = datos && datos.activo !== false;
+        const orden = Number(datos && datos.orden);
+
+        if (!codigo) return Promise.reject(new Error("El código no puede estar vacío."));
+        if (!descripcion) return Promise.reject(new Error("La descripción no puede estar vacía."));
+
+        const lista = CONFIG && CONFIG.sharePoint && CONFIG.sharePoint.lists
+            ? CONFIG.sharePoint.lists.codigos : "";
+        if (!lista) return Promise.reject(new Error("La lista de códigos no está configurada."));
+
+        /* Duplicado por código: se compara sin distinguir mayúsculas ni
+           espacios, y se excluye la propia fila al editar. */
+        const clave = codigo.toLowerCase();
+        return listarCodigosCompletos().then(catalogo => {
+            const choque = catalogo.filter(c =>
+                String(c.codigo).trim().toLowerCase() === clave
+                && Number(c.itemId) !== Number(itemId || 0))[0];
+            if (choque) {
+                throw new Error("Ya existe un código «" + choque.codigo
+                    + "» (" + choque.tipo + "). No se permiten duplicados.");
+            }
+
+            const cuerpo = {
+                "__metadata": { "type": TIPO_CODIGO },
+                "Title": codigo,
+                "Descripcion": descripcion,
+                "Tipo": tipo === "down" ? "Down"
+                    : tipo === "standby" ? "Standby"
+                        : tipo === "operativa" ? "Operativa"
+                            : tipo === "fuera" ? "Fuera de operacion" : "Ambos",
+                "Activo": activo,
+                "Orden": isFinite(orden) ? orden : null
+            };
+            const url = itemId
+                ? "web/" + refLista(lista) + "/items(" + itemId + ")"
+                : "web/" + refLista(lista) + "/items";
+            const headers = {
+                "X-RequestDigest": getDigest(),
+                "Content-Type": "application/json;odata=verbose"
+            };
+            if (itemId) {
+                headers["X-HTTP-Method"] = "MERGE";
+                headers["IF-MATCH"] = "*";
+            }
+            return fetchJson(url, { method: "POST", headers, body: JSON.stringify(cuerpo) });
+        }).then(() => {
+            invalidarCatalogoCodigos();
+            return getCatalogoCodigos(true);
+        }).then(() => {
+            /* Los formularios operativos ya abiertos deben ver el cambio. */
+            if (typeof window.dispatchEvent === "function") {
+                try {
+                    window.dispatchEvent(new CustomEvent("bomcod:cambio"));
+                } catch (e) { /* navegador sin CustomEvent: se ignora */ }
+            }
+            return true;
+        }).catch(error => {
+            const m = String((error && error.message) || error);
+            if (m.indexOf("403") !== -1) {
+                throw new Error("Solo los administradores pueden modificar el catálogo (403).");
+            }
+            throw error;
+        });
+    }
+
+    /* Activar o desactivar sin tocar el resto de campos. */
+    function activarCodigoBombeo(itemId, activo) {
+        const lista = CONFIG && CONFIG.sharePoint && CONFIG.sharePoint.lists
+            ? CONFIG.sharePoint.lists.codigos : "";
+        if (!lista || !itemId) return Promise.reject(new Error("Código no válido."));
+        const headers = {
+            "X-RequestDigest": getDigest(),
+            "Content-Type": "application/json;odata=verbose",
+            "X-HTTP-Method": "MERGE",
+            "IF-MATCH": "*"
+        };
+        return fetchJson("web/" + refLista(lista) + "/items(" + itemId + ")", {
+            method: "POST", headers,
+            body: JSON.stringify({ "__metadata": { "type": TIPO_CODIGO }, "Activo": !!activo })
+        }).then(() => {
+            invalidarCatalogoCodigos();
+            return getCatalogoCodigos(true);
+        }).then(() => {
+            if (typeof window.dispatchEvent === "function") {
+                try { window.dispatchEvent(new CustomEvent("bomcod:cambio")); } catch (e) { }
+            }
+            return true;
+        });
     }
 
     /* ---------- ESTADO DERIVADO DE UNA LÍNEA (regla única) ----------
@@ -2695,27 +2826,137 @@ const SPApi = (function () {
         });
     }
 
-    /* Busca personas del directorio para añadirlas a BomUsers sin escribir el
-       LoginName a mano. `web/siteusers` devuelve a quienes ya han entrado al
-       sitio; es la fuente fiable de LoginName en este tenant. */
+    /* Busca personas en el DIRECTORIO CORPORATIVO (no solo en el sitio).
+
+       POR QUÉ NO SE USA `web/siteusers`
+       `siteusers` devuelve únicamente a quienes ya han entrado a ESTE sitio
+       (113 personas en este tenant). El administrador necesita agregar a
+       cualquier empleado, aunque nunca haya abierto la intranet. Buscar ahí
+       explicaba el síntoma reportado: «Hernandez» devolvía una sola persona
+       — la única que ya había entrado — mientras el directorio tiene 104.
+
+       POR QUÉ NO SE USA EL PEOPLE PICKER
+       `clientPeoplePickerSearchUser` responde 403 («La validación de seguridad
+       de esta página no es válida») en estas páginas .aspx servidas desde
+       SiteAssets: no son páginas con master page y no emiten el digest que el
+       picker exige. Verificado con digest de contextinfo y de página.
+
+       FUENTE: índice de personas del tenant (`sourceid` de People).
+       - Devuelve el directorio completo, con LoginName y correo.
+       - `trimduplicates=false` para no perder homónimos.
+       - Se pagina con `startrow` hasta agotar `TotalRows`.
+
+       Devuelve [{ Title, LoginName, Email }] sin duplicados por LoginName. */
+    const PEOPLE_SOURCE_ID = "b09a7990-05ea-4af9-81ef-edfab16c4e31";
+    const PEOPLE_PAGINA = 100;      // filas por petición
+    const PEOPLE_TOPE = 400;        // tope de seguridad: 4 páginas
+
+    function normalizarBusquedaPersona(texto) {
+        return String(texto == null ? "" : texto)
+            .toLowerCase()
+            .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+            .replace(/\s+/g, " ")
+            .trim();
+    }
+
+    /* Con `odata=verbose` las colecciones llegan como `{ results: [...] }`,
+       no como arrays. Sin desenvuelve, `Rows` es un objeto y `rows.length`
+       es undefined: la búsqueda devolvía 0 resultados en silencio. */
+    function listaVerbose(valor) {
+        if (!valor) return [];
+        if (Array.isArray(valor)) return valor;
+        return Array.isArray(valor.results) ? valor.results : [];
+    }
+
+    /* Convierte la fila del índice en el objeto que espera el panel. El índice
+       entrega las celdas como colección de { Key, Value }, no como objeto. */
+    function filaPersonaDesdeIndice(celdas) {
+        const lista = listaVerbose(celdas);
+        const v = k => {
+            const c = lista.filter(x => x.Key === k)[0];
+            return c && c.Value != null ? String(c.Value) : "";
+        };
+        const login = v("AccountName") || "";
+        if (!login || login.indexOf("membership|") === -1) return null;
+        return {
+            Title: v("PreferredName") || v("Title") || login,
+            LoginName: login,
+            Email: v("WorkEmail") || ""
+        };
+    }
+
+    /* Una petición al índice de personas. Devuelve { filas, total }. */
+    function consultarIndicePersonas(termino, inicio) {
+        const consulta = String(termino || "").replace(/'/g, "''");
+        const props = "PreferredName,AccountName,WorkEmail,Title";
+        const endpoint = "https://glencore.sharepoint.com/_api/search/query"
+            + "?querytext='" + encodeURIComponent(consulta) + "'"
+            + "&sourceid='" + PEOPLE_SOURCE_ID + "'"
+            + "&rowlimit=" + PEOPLE_PAGINA
+            + "&startrow=" + (inicio || 0)
+            + "&trimduplicates=false"
+            + "&selectproperties='" + props + "'";
+
+        return fetchJson(endpoint, { cache: "no-store" }).then(j => {
+            /* RUTA REAL DE LA RESPUESTA: con `odata=verbose` el objeto viene
+               como `d.query.PrimaryQueryResult.RelevantResults`. Se probaron
+               `d.PrimaryQueryResult` y `PrimaryQueryResult` y ambas devolvían
+               undefined, así que la búsqueda devolvía 0 resultados en
+               silencio. Se admiten las tres formas para no romper si el
+               servidor cambia de envoltorio. */
+            const raiz = (j && j.d) ? j.d : j;
+            const consulta = (raiz && raiz.query) ? raiz.query : raiz;
+            const rel = (consulta && consulta.PrimaryQueryResult
+                && consulta.PrimaryQueryResult.RelevantResults) || {};
+            const filas = listaVerbose(rel.Table && rel.Table.Rows);
+            return {
+                filas: filas.map(f => filaPersonaDesdeIndice(f.Cells)).filter(Boolean),
+                total: Number(rel.TotalRows) || filas.length
+            };
+        });
+    }
+
+    /* Busca en el directorio paginando hasta cubrir `PEOPLE_TOPE`. */
     function buscarPersonas(termino) {
-        const q = String(termino || "").trim().toLowerCase();
-        return fetchJson("web/siteusers?$select=Id,Title,LoginName,Email&$top=500", { cache: "no-store" })
-            .then(j => {
-                const filas = (j && j.d && j.d.results) || [];
-                return filas.filter(u => {
-                    if (!u.LoginName) return false;
-                    if (!q) return true;
-                    return String(u.Title || "").toLowerCase().indexOf(q) !== -1
-                        || String(u.Email || "").toLowerCase().indexOf(q) !== -1
-                        || String(u.LoginName || "").toLowerCase().indexOf(q) !== -1;
-                }).map(u => ({
-                    Title: String(u.Title || ""),
-                    LoginName: String(u.LoginName || ""),
-                    Email: String(u.Email || "")
-                }));
-            })
-            .catch(() => []);
+        const q = normalizarBusquedaPersona(termino);
+        if (!q) return Promise.resolve([]);
+
+        const vistos = Object.create(null);
+        const salida = [];
+        let inicio = 0;
+
+        function paso() {
+            return consultarIndicePersonas(termino, inicio).then(r => {
+                (r.filas || []).forEach(p => {
+                    const clave = p.LoginName.toLowerCase();
+                    if (vistos[clave]) return;
+                    vistos[clave] = true;
+                    salida.push(p);
+                });
+                inicio += PEOPLE_PAGINA;
+                const quedan = inicio < r.total && inicio < PEOPLE_TOPE;
+                return quedan ? paso() : salida;
+            });
+        }
+
+        return paso().catch(() => {
+            /* Sin índice de personas no se deja al administrador sin nada:
+               se cae a los usuarios del sitio, que sí funciona siempre. */
+            return fetchJson("web/siteusers?$select=Id,Title,LoginName,Email&$top=500", { cache: "no-store" })
+                .then(j => {
+                    const filas = (j && j.d && j.d.results) || [];
+                    return filas.filter(u => {
+                        if (!u.LoginName) return false;
+                        const t = normalizarBusquedaPersona(u.Title);
+                        return t.indexOf(q) !== -1;
+                    }).map(u => ({
+                        Title: String(u.Title || ""),
+                        LoginName: String(u.LoginName || ""),
+                        Email: String(u.Email || "")
+                    }));
+                })
+                .catch(() => []);
+        });
     }
 
     /* ---------- Adjuntos (fotos de campo) ----------
@@ -4591,6 +4832,8 @@ const SPApi = (function () {
         codigosSeleccionables,
         codigoEnCatalogo,
         estadoCatalogoCodigos,
+        guardarCodigoBombeo,
+        activarCodigoBombeo,
         getTajosBombeo,
         getEstacionesBombeo,
         /* Estado vigente: el del último registro del formulario manda sobre
