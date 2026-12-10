@@ -283,16 +283,21 @@ SharePoint.
 ## 6.1 `BomCod` — catálogo de motivos
 
 Fuente **oficial** de los códigos de motivo de **Down** y **Standby**. Agregar,
-editar, desactivar o reordenar un código se hace **en SharePoint**, sin tocar ni
+editar, desactivar o reordenar un código se hace **en SharePoint** o desde la
+pestaña **Códigos Down y Standby** del panel de administración, sin tocar ni
 publicar la aplicación.
 
 URL: `https://glencore.sharepoint.com/sites/colmnm365superintendenciaenergia/Lists/BomCod`
+
+> **Estado: CREADA y POBLADA el 2026-12-10 (v15.95).** 29 filas verificadas.
+> La lista no existía: se creó por REST y se cargaron los códigos del documento
+> oficial. Antes de eso los formularios usaban el respaldo de `config.js`.
 
 | Nombre interno | Tipo | Uso |
 |---|---|---|
 | `Title` | Texto, obligatorio y único | El **código**. Se muestra como «Código» |
 | `Descripcion` | Texto, obligatorio | Descripción legible del motivo |
-| `Tipo` | Elección: `Down` \| `Standby` \| `Ambos` | A qué estado aplica |
+| `Tipo` | Elección: `Down` \| `Standby` \| `Operativa` \| `Fuera de operacion` \| `Ambos` | A qué estado aplica |
 | `Activo` | Sí/No (predeterminado **Sí**) | Si puede elegirse en registros nuevos |
 | `Orden` | Número, opcional | Orden de presentación |
 
@@ -305,8 +310,15 @@ URL: `https://glencore.sharepoint.com/sites/colmnm365superintendenciaenergia/Lis
 | El código se guarda en `COD_STANDBY` / `COD_DOWN` / `MOTIVO_STANDBY` / `MOTIVO_DOWN` | **Nunca** el `Id` de la fila ni la descripción |
 | Retirar = `Activo = No` | Sigue disponible para interpretar registros históricos |
 | Un código inexistente se muestra como «Descripción no disponible» | No se borra ni se reemplaza automáticamente |
+| `Operativa` y `Fuera de operacion` **no** son motivos de parada | Existen en el catálogo pero no se ofrecen en los desplegables de Down ni Standby |
 
-### Catálogo inicial (26 códigos)
+> **Sobre `Operativa` y `Fuera de operacion`:** hasta v15.94
+> `tipoCodigoNormalizado()` mandaba cualquier valor desconocido a `ambos`. Al
+> añadir esos dos tipos, los 3 códigos nuevos (`8001`, `9001`, `9002`) se habrían
+> ofrecido como motivo válido en ambos formularios. Ahora se reconocen como tipos
+> propios y `codigosSeleccionables()` los excluye con `tipoEsMotivoDeParada()`.
+
+### Catálogo inicial (29 códigos)
 
 Origen: «Estados operacionales y códigos de reporte — Definiciones del Gobierno
 del TUM (PRO-TE-059, v.5, p. 3)».
@@ -315,9 +327,15 @@ del TUM (PRO-TE-059, v.5, p. 3)».
 
 **Standby — 15:** `029` `033` `037` `039` `2029` `7002` `7003` `7004` `7006` `7007` `7008` `7009` `7010` `7011` `7012`
 
-> Los códigos de OPERATIVA (`8001`) y FUERA DE OPERACIÓN (`9001`, `9002`) del
-> documento **no** entran: la lista clasifica motivos para estados que los
-> exigen, y «Operativo» no lleva motivo.
+**Operativa — 1:** `8001`
+
+**Fuera de operación — 2:** `9001` `9002`
+
+> Los códigos de OPERATIVA y FUERA DE OPERACIÓN **sí están en la lista** (se
+> administran como cualquier otro), pero **no se ofrecen** en los desplegables de
+> Down ni de Standby: `codigosSeleccionables()` los excluye con
+> `tipoEsMotivoDeParada()`. «Operativo» no lleva motivo de parada, y «Fuera de
+> operación» es un estado administrativo, no una causa.
 
 ### Lectura central
 
