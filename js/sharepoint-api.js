@@ -4325,7 +4325,13 @@ const SPApi = (function () {
         if (!niv) return Promise.resolve(null);
         return carpetaTajo(tajoId, sistemaId).then(rutaTajo =>
             fotosDeCarpeta(rutaTajo).then(({ carpetas }) => {
-                const patron = new RegExp("B\\s*" + niv.replace(/^B/, "") + "$", "i");
+                /* Solo se buscan carpetas de BANCO («B1», «B2»...). Cualquier
+                   otro valor (una cota como «+20 N») no es nombre de carpeta:
+                   se devuelve null en vez de construir una expresion con «+»,
+                   que es un cuantificador y rompe el RegExp. */
+                const numero = niv.replace(/^B/, "").match(/^\d+$/);
+                if (!numero) return null;
+                const patron = new RegExp("B\\s*" + numero[0] + "$", "i");
                 return subcarpetaQueCoincide(carpetas, patron);
             }));
     }

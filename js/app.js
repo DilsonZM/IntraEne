@@ -8233,12 +8233,32 @@
     /* Nivel de una estacion. Se prefiere la columna Nivel ("-180 N") pero se
        normaliza a "B1"/"B2"/"B3" usando el LineaId (LIN-1-B2 -> B2), que es
        lo que nombra las carpetas de la biblioteca. */
+    /* Clave canónica de un nivel: el NÚMERO de la cota, sin unidad.
+         "-180 N" -> "-180"      "+20 N" -> "+20"
+         "-20 (unión 231)" -> "-20"
+       Devuelve "" si no hay número. Es la forma en que se comparan niveles
+       entre `BomEstaciones.Nivel`, el nombre del tramo y `CONFIG.nivelesTajos`,
+       porque cada uno lo escribe distinto. */
+    function nivelClave(texto) {
+        const s = String(texto == null ? "" : texto).replace(/[−–]/g, "-");
+        const m = s.match(/([+-]?\d+(?:[.,]\d+)?)/);
+        if (!m) return "";
+        return m[1].replace(",", ".").replace(/^(\d)/, "+$1");
+    }
+
+    /* Nivel de una estación, en la clave canónica.
+       ORDEN: primero la columna `Nivel` (es el dato real del equipo), luego el
+       sufijo B<n> del `LineaId` (formato de Tabaco, que se conserva como
+       respaldo). Antes SOLO se miraba el patrón B<n>, así que las bombas de La
+       Puente —cuyo LineaId es «L1 - LA PUENTE (+20)»— devolvían "" y el panel
+       de nivel las listaba TODAS en los tres niveles. */
     function nivelDeEstacion(station) {
+        const porCampo = nivelClave(station && station.nivel);
+        if (porCampo) return porCampo;
         const id = String(station && station.lineaId || "");
         const m = id.match(/B\s*(\d+)\s*$/i);
         if (m) return "B" + m[1];
-        const campo = String(station && station.nivel || "");
-        const m2 = campo.match(/B\s*(\d+)/i);
+        const m2 = String(station && station.nivel || "").match(/B\s*(\d+)/i);
         if (m2) return "B" + m2[1];
         return "";
     }
@@ -8716,7 +8736,7 @@
             /* Hover: globo con el nombre del banco y su primera foto
                (panoramica del nivel; si no hay, la del tajo). */
             engancharHoverPreview(marker, {
-                clave: "nivel:" + claveTajo(nivel.tajo) + "|" + nivelDeTexto(nivel.nivel),
+                clave: "nivel:" + claveTajo(nivel.tajo) + "|" + nivelClave(nivel.nivel),
                 titulo: nivel.nombre,
                 subtitulo: (nivel.nivel || ""),
                 fotos: () => hoverFotoNivel(nivel.tajo, nivel.nivel)
@@ -8746,10 +8766,14 @@
         const tajo = (CONFIG.tajos || []).find(t => t.id === tajoId);
         const niveles = (CONFIG.nivelesTajos || []).filter(n => claveTajo(n.tajo) === claveTajo(tajoId));
         const nivel = niveles.find(n => n.nivel === nivelEtiqueta) || niveles[0] || {};
-        const nivelCorto = nivelDeTexto(nivel.nivel || nivelEtiqueta);
+        /* Se compara por la CLAVE del nivel (el número de la cota), no por el
+           texto: `BomEstaciones.Nivel` puede traer «-180 N» y el marcador
+           «−180 N» con otro signo. */
+        const claveNivel = nivelClave(nivel.nivel || nivelEtiqueta);
 
-        /* Bombas del nivel: se cruzan por LineaId (LIN-<n>-B<k>) para no
-           depender de la columna Nivel, que puede venir vacia.
+        /* Bombas del nivel: se comparan por la cota del equipo. Para Tabaco
+           `Nivel` y el sufijo B<n> del LineaId dicen lo mismo; para La Puente
+           la cota es el único dato que distingue los tres niveles.
            El tajo se compara con claveTajo() porque CONFIG.tajos y
            BomEstaciones no siempre escriben igual ("EMBALSE-140" vs
            "EMBALSE 140"). */
@@ -8757,7 +8781,7 @@
         const claveBuscada = claveTajo(tajoId);
         const bombas = estaciones.filter(s => {
             if (claveTajo(s.tajoId) !== claveBuscada) return false;
-            return nivelDeEstacion(s) === nivelCorto;
+            return nivelDeEstacion(s) === claveNivel;
         }).sort((a, b) => Number(b.lat) - Number(a.lat));
 
         const filas = bombas.length
@@ -8809,11 +8833,19 @@
         /* Fotos del nivel: SOLO las panoramicas del banco (archivos sueltos
            en la carpeta del nivel). Las carpetas internas contienen fotos de
            las BOMBAS y de los TRENES y solo deben verse en la ficha de cada
-           bomba, nunca aqui. Si el banco no tiene panoramica, se avisa. */
+           bomba, nunca aqui. Si el banco no tiene panoramica, se avisa.
+
+           La carpeta del banco se llama «B1»/«B2»/«B3» y solo Tabaco la tiene.
+           Para un nivel de cota («+20 N») no hay carpeta: se avisa sin
+           consultar, porque pedirla construia una expresion invalida. */
         const contFotosNivel = detail.querySelector("[data-fotos-nivel]");
         const seqNivel = nuevaSeleccionFotos();
-        if (contFotosNivel && window.SPApi && SPApi.getFotosNivel && SPApi.puedeConsultar()) {
-            SPApi.getFotosNivel(tajoId, nivelCorto)
+        const carpetaBanco = nivelCarpeta(nivel.nivel);
+        if (contFotosNivel && !carpetaBanco) {
+            contFotosNivel.innerHTML = `<p class="mapa-empty">Sin fotografía del banco.<br>
+                <span class="detalle-nota">Este nivel no tiene carpeta de banco en la biblioteca de fotos.</span></p>`;
+        } else if (contFotosNivel && window.SPApi && SPApi.getFotosNivel && SPApi.puedeConsultar()) {
+            SPApi.getFotosNivel(tajoId, carpetaBanco)
                 .then(fotos => {
                     /* Si el usuario ya cambio de nivel o de tajo, esta
                        respuesta llego tarde: no se pinta. */
@@ -8848,13 +8880,16 @@
         });
     }
 
-    /* Normaliza el texto de un nivel a "B1"/"B2"/"B3".
-       Acepta "-180 N", "B1", "Tabaco B1"... */
-    function nivelDeTexto(texto) {
+    /* Nombre de CARPETA de fotos de un nivel: "B1"/"B2"/"B3".
+       Solo Tabaco organiza sus panorámicas por banco (`TABACOB1`, ...). Para
+       los demás tajos devuelve "", y `carpetaNivel()` simplemente no encuentra
+       carpeta: es correcto, no hay fotos de banco.
+       NO se usa para comparar niveles — para eso está `nivelClave()`. */
+    function nivelCarpeta(texto) {
         const crudo = String(texto || "");
         const m = crudo.match(/B\s*(\d+)/i);
         if (m) return "B" + m[1];
-        // "-180 N" -> B1, "-60 N" -> B2, "+60 N" -> B3 (cotas de Tabaco).
+        // Cotas de Tabaco.
         if (/-\s*180/.test(crudo)) return "B1";
         if (/-\s*60/.test(crudo)) return "B2";
         if (/\+\s*60/.test(crudo)) return "B3";
@@ -10066,14 +10101,14 @@
         let filas = "";
         if (niveles.length) {
             niveles.forEach(n => {
-                const corto = nivelDeTexto(n.nivel);
+                const corto = nivelClave(n.nivel);
                 const delNivel = bombas.filter(s => nivelDeEstacion(s) === corto);
                 filas += `<div class="tajo-grupo-nivel">
                     <span class="tajo-grupo-titulo">${n.nombre}</span>
                     ${delNivel.length ? delNivel.map(filaBomba).join("") : `<p class="detalle-nota">Sin bombas en este nivel.</p>`}
                 </div>`;
             });
-            const sueltas = bombas.filter(s => !niveles.some(n => nivelDeTexto(n.nivel) === nivelDeEstacion(s)));
+            const sueltas = bombas.filter(s => !niveles.some(n => nivelClave(n.nivel) === nivelDeEstacion(s)));
             if (sueltas.length) {
                 filas += `<div class="tajo-grupo-nivel">
                     <span class="tajo-grupo-titulo">Sin nivel asignado</span>
@@ -10267,7 +10302,7 @@
                        el tajo tiene niveles declarados pero todavia no tiene
                        imagen en su carpeta raiz (caso Tabaco). Nunca se usan
                        aqui las fotos de bombas ni de trenes. */
-                    const claves = niveles.map(n => nivelDeTexto(n.nivel)).filter(Boolean);
+                    const claves = niveles.map(n => nivelCarpeta(n.nivel) || nivelClave(n.nivel)).filter(Boolean);
                     const probar = i => {
                         if (i >= claves.length) return Promise.resolve([]);
                         return SPApi.getFotosNivel(tajoId, claves[i]).then(f => {
@@ -12601,15 +12636,17 @@
        hay, la del tajo: nunca una foto de bomba (esas viven en las carpetas
        internas y solo salen en la ficha de la bomba). */
     function hoverFotoNivel(tajoId, nivelEtiqueta) {
-        const corto = nivelDeTexto(nivelEtiqueta);
-        const clave = "nivel:" + claveTajo(tajoId) + "|" + corto;
+        /* La carpeta usa el nombre de banco (B1/B2/B3) cuando existe; la
+           clave de caché usa la cota, que es única para cualquier tajo. */
+        const carpeta = nivelCarpeta(nivelEtiqueta) || nivelClave(nivelEtiqueta);
+        const clave = "nivel:" + claveTajo(tajoId) + "|" + nivelClave(nivelEtiqueta);
         if (HOVER.cacheFotos[clave]) return Promise.resolve(HOVER.cacheFotos[clave]);
         if (!window.SPApi || !SPApi.puedeConsultar || !SPApi.puedeConsultar()) {
             HOVER.cacheFotos[clave] = [];
             return Promise.resolve([]);
         }
-        const pedirNivel = SPApi.getFotosNivel
-            ? SPApi.getFotosNivel(tajoId, corto).catch(() => [])
+        const pedirNivel = (SPApi.getFotosNivel && carpeta)
+            ? SPApi.getFotosNivel(tajoId, carpeta).catch(() => [])
             : Promise.resolve([]);
         return pedirNivel
             .then(fotos => (fotos && fotos.length) ? fotos : hoverFotoTajo(tajoId))

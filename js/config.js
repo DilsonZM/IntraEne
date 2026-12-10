@@ -2431,6 +2431,47 @@ const CONFIG = {
             lng: -72.65753473415649,
             color: "#00649E",
             fuente: "[WGS84] Punto +80-EWP del KmlRutasV4.kml — referencia del nivel +80"
+        },
+
+        /* ---------- Niveles de LA PUENTE (KMZ 6.1) ----------
+           Tres puntos de referencia del KML (`-90-LAPUENTE`, `+20-LAPUENTE` y
+           `B1-LAPUENTE-180-FONDO`). NO son bombas: marcan el banco por el que
+           pasa cada tramo, igual que los de Tabaco y EWP.
+
+           El KMZ trae además un punto por nivel rotulado con el número de una
+           bomba (`117 - L1 (-90)`, `129 - L2 (-90)`, `119 - L1 (+20)`,
+           `109 - L2 (+20)`). Esos NO se dibujan aquí: duplicarían el marcador
+           de la estación, que ya sale de `BomEstaciones`. Solo se usan los
+           puntos de banco, que son los que aportan información nueva. */
+        {
+            id: "PUENTE-180",
+            nombre: "La Puente −180 N",
+            tajo: "LA-PUENTE",
+            nivel: "-180 N",
+            lat: 11.1478955,
+            lng: -72.5401715,
+            color: "#763F84",
+            fuente: "[WGS84] Punto B1-LAPUENTE-180-FONDO del KmlRutas6.1.kmz — referencia del nivel −180 N"
+        },
+        {
+            id: "PUENTE-90",
+            nombre: "La Puente −90 N",
+            tajo: "LA-PUENTE",
+            nivel: "-90 N",
+            lat: 11.1487813,
+            lng: -72.5521002,
+            color: "#763F84",
+            fuente: "[WGS84] Punto -90-LAPUENTE del KmlRutas6.1.kmz — referencia del nivel −90 N"
+        },
+        {
+            id: "PUENTE-P20",
+            nombre: "La Puente +20 N",
+            tajo: "LA-PUENTE",
+            nivel: "+20 N",
+            lat: 11.1526006,
+            lng: -72.5587137,
+            color: "#763F84",
+            fuente: "[WGS84] Punto +20-LAPUENTE del KmlRutas6.1.kmz — referencia del nivel +20 N"
         }
     ],
     /* Visibilidad de los marcadores de nivel.
