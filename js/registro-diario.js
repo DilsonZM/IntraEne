@@ -6701,6 +6701,11 @@
                 observaciones: comentario,
                 tecnico: estado.tecnico || "",
                 turnoRef: turnoActual().turno,
+                /* Intención de comisionar: la decide AQUÍ, que es donde existe
+                   la observación de comisionamiento. `guardarEventoEstado` no
+                   tiene acceso a ella y antes la leía por nombre, lo que
+                   lanzaba un ReferenceError tras el POST. */
+                comisionar: !!observacionComision,
                 fechaHora: new Date().toISOString()
             };
 
@@ -6795,8 +6800,15 @@
                falla, no se habilita nada. Se hace DESPUÉS de la bitácora para
                que la transición desde «en proceso» quede registrada aunque el
                segundo paso falle; en ese caso se avisa y se puede reintentar
-               el cambio de estado sin duplicar el evento. */
-            var comision = (observacionComision && comisionamientoDe(b).pendiente)
+               el cambio de estado sin duplicar el evento.
+
+               OJO: esta función NO recibe `b` ni `observacionComision` (son
+               parámetros de `enviarEstadoDesdeModal`). Leerlos aquí lanzaba un
+               ReferenceError DESPUÉS de que el POST ya había escrito en
+               SharePoint: el `.catch` de abajo lo interpretaba como fallo,
+               encolaba el evento y mostraba «Estado en cola» con el dato YA
+               guardado. La intención viaja en el propio evento. */
+            var comision = (evento.comisionar && comisionamientoDe(evento).pendiente)
                 ? api.comisionarBomba(estado.tajo, evento.bomba)
                     .then(function (r) { return r; })
                     .catch(function (err) {
@@ -6833,8 +6845,21 @@
             });
         }).catch(function (error) {
             /* El POST no confirmó: se revierte el reflejo optimista y el
-               evento pasa a la cola local. Nada se pierde. */
+               evento pasa a la cola local. Nada se pierde.
+               DISTINCIÓN CRÍTICA: si SharePoint ya confirmó el POST y el fallo
+               ocurrió DESPUÉS (por ejemplo un error de pintado), encolar
+               duplicaría el evento y mentiría al decir «en cola». En ese caso
+               solo se avisa; el estado ya está guardado. */
             ocultarGuardando();
+            if (previsual.itemId) {
+                console.error("[Registro diario] El estado se guardó (Id "
+                    + previsual.itemId + ") pero falló la actualización de la "
+                    + "vista: " + (error && error.message));
+                repintarVistaActiva();
+                mostrarToast("Estado reportado · " + evento.bomba + " · "
+                    + evento.estado + ". Actualiza para ver los cambios.", "aviso");
+                return null;
+            }
             delete estado.reportesEstado[evento.bomba];
             delete estado.estadosPorBomba[evento.bomba];
             repintarVistaActiva();
@@ -9380,6 +9405,11 @@
         var decision = decidirPuenteEstadoHoras(b.codigo, v.datos, fechaOp);
         var esEdicion = !!(previo && previo.itemId);
 
+        /* Bandera de confirmación: la pone el `.then` JUSTO al recibir la
+           respuesta del servidor. El `.catch` la consulta para distinguir un
+           fallo real de escritura de un error ocurrido DESPUÉS de guardar. */
+        var guardadoConfirmado = false;
+
         /* Velo de progreso mientras SharePoint confirma: bloquea el doble
            toque y deja claro que el envío está en curso. Se retira SIEMPRE al
            final de la cadena, también en el error. */
@@ -9406,6 +9436,11 @@
         }
 
         operacion.then(function (res) {
+            /* MARCA DE ÉXITO, lo primero. Si algo de lo que sigue falla (un
+               pintado, el puente, una función ausente), el `.catch` de abajo
+               DEBE saber que SharePoint ya confirmó y no puede encolar ni
+               decir «no se pudo guardar»: el dato ya está escrito. */
+            guardadoConfirmado = true;
             /* Éxito SOLO tras la respuesta del servidor. Se actualiza la memoria
                y se redibuja sin recargar la lista ni la página, conservando el
                zoom y el pan actuales. */
@@ -9465,6 +9500,18 @@
         }).catch(function (error) {
             ocultarGuardando();
             var msg = String((error && error.message) || error);
+            /* YA GUARDADO. El POST se confirmó y el fallo vino después (un
+               pintado, el puente, una función ausente). Encolar aquí duplicaría
+               el registro y diría «no se pudo guardar» sobre un dato que SÍ
+               está en SharePoint. */
+            if (guardadoConfirmado) {
+                console.error("[Registro diario] Registro guardado, pero falló la "
+                    + "actualización de la vista: " + msg);
+                repintarVistaActiva();
+                mostrarToast("Registro guardado · bomba " + b.codigo
+                    + ". Actualiza para ver los cambios.", "ok");
+                return;
+            }
             /* Se conserva TODO lo digitado: no se cierra el modal. */
             if (boton) { boton.disabled = false; boton.innerHTML = boton.dataset.original || "Guardar registro"; }
             if (msg.indexOf("DUPLICADO:") === 0) {
