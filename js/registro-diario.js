@@ -6516,6 +6516,13 @@
     function cerrarModalEstado() {
         var modal = $("[data-rd-modal]");
         if (!modal) return;
+        /* El aviso de comisionamiento registra un listener de Escape en
+           `document`; si no se retira queda vivo y cerraría modales futuros. */
+        if (modal.__rdEscBloqueo) {
+            document.removeEventListener("keydown", modal.__rdEscBloqueo);
+            modal.__rdEscBloqueo = null;
+        }
+        modal.__rdBloqueoComision = false;
         modal.hidden = true;
         modal.setAttribute("aria-hidden", "true");
         modal.innerHTML = "";
@@ -7045,6 +7052,35 @@
         modal.hidden = false;
         modal.removeAttribute("aria-hidden");
         document.body.classList.add("rd-modal-abierto");
+
+        /* CIERRE DEL AVISO. Este modal se construye aquí y NO pasa por
+           `abrirModal`, que es el único sitio donde se llamaba a
+           `enlazarModal`. Sin este enlace los botones «×» y «Entendido»
+           quedaban inertes: no había ningún listener. Se usa
+           `cerrarModalEstado()` porque no hay formulario ni borrador que
+           confirmar. */
+        modal.__rdBloqueoComision = true;
+        $$("[data-rd-cerrar]", modal).forEach(function (btn) {
+            btn.addEventListener("click", function (ev) {
+                ev.preventDefault();
+                cerrarModalEstado();
+            });
+        });
+        /* Escape y toque en el fondo: mismas salidas que la «×». */
+        modal.__rdEscBloqueo = function (ev) {
+            if (ev.key !== "Escape") return;
+            ev.preventDefault();
+            cerrarModalEstado();
+        };
+        document.addEventListener("keydown", modal.__rdEscBloqueo);
+        modal.addEventListener("mousedown", function (ev) {
+            if (ev.target === modal) cerrarModalEstado();
+        });
+        /* El foco entra en el diálogo: el aviso es lo único que hay. */
+        var cajaBloqueo = modal.querySelector(".rd-modal-caja");
+        if (cajaBloqueo) {
+            try { cajaBloqueo.focus({ preventScroll: true }); } catch (e) { }
+        }
     }
 
     function abrirModal(codigo) {
@@ -7684,6 +7720,13 @@
     function descartarBorradorYcerrar() {
         var modal = $("[data-rd-modal]");
         if (!modal) return;
+        /* Un modal normal toma el relevo del aviso de comisionamiento: si el
+           flag quedara encendido, sus botones de cierre no responderían. */
+        if (modal.__rdEscBloqueo) {
+            document.removeEventListener("keydown", modal.__rdEscBloqueo);
+            modal.__rdEscBloqueo = null;
+        }
+        modal.__rdBloqueoComision = false;
         destruir3D();
         modal.hidden = true;
         modal.innerHTML = "";
@@ -7748,12 +7791,28 @@
     }
 
     function enlazarModal(modal) {
-        var cerrar = $("[data-rd-cerrar]", modal);
         var cancelar = $("[data-rd-cancelar]", modal);
         var guardar = $("[data-rd-guardar]", modal);
         var form = $("[data-rd-form]", modal);
 
-        if (cerrar) cerrar.addEventListener("click", function () { cerrarModal(false); });
+        /* TODOS los botones de cierre. Antes se usaba `querySelector`, así que
+           solo el primero (la «×») respondía y «Cancelar» quedaba inerte.
+           Se enlazan por delegación sobre el modal: el contenido se reconstruye
+           en cada apertura y los botones inyectados después también funcionan.
+           El nodo del modal se reutiliza entre aperturas, así que el listener
+           se instala UNA sola vez (si no, se acumularía uno por apertura).
+           Si el modal es el aviso de comisionamiento, el cierre lo maneja
+           `mostrarBloqueoComisionamiento`: aquí se ignora para no competir. */
+        if (!modal.__rdCerrarDelegado) {
+            modal.__rdCerrarDelegado = true;
+            modal.addEventListener("click", function (ev) {
+                var btnCerrar = ev.target.closest("[data-rd-cerrar]");
+                if (!btnCerrar || !modal.contains(btnCerrar)) return;
+                if (modal.__rdBloqueoComision) return;
+                ev.preventDefault();
+                cerrarModal(false);
+            });
+        }
         if (cancelar) cancelar.addEventListener("click", function () { cerrarModal(false); });
 
         modal.addEventListener("mousedown", function (ev) {
@@ -8876,7 +8935,16 @@
                         + "recuperar Wi-Fi.", "aviso");
                     return;
                 }
+                /* DOS colas independientes. `sincronizarCola()` solo procesa la
+                   de HORAS y retorna de inmediato si está vacía, así que pulsar
+                   «Sincronizar ahora» con estados pendientes no hacía NADA
+                   aunque el panel mostrara el badge «En cola». La de estados se
+                   envía aparte, en cualquier caso. */
                 sincronizarCola();
+                sincronizarColaEstados().catch(function (error) {
+                    console.warn("[Registro diario] No se pudo sincronizar la cola "
+                        + "de estados: " + (error && error.message));
+                });
             });
         }
 
