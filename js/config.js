@@ -1133,9 +1133,13 @@ const CONFIG = {
            otro tajo, ni inventar una cota. Solo aplica cuando el tajo aparece
            en esta lista; el resto conserva «Nivel no configurado». */
         matrizMonitoreo: {
+            /* Etiqueta de la fila cuando la bomba no tiene nivel numérico.
+               El cliente pidió mostrarla como «Fondo», que es el nombre
+               operativo de ese punto del recorrido. Solo aplica a los tajos
+               listados aquí; el resto conserva «Nivel no configurado». */
             nivelSumidero: {
-                "CRS": "Sumidero",
-                "Embalse 140": "Sumidero"
+                "CRS": "Fondo",
+                "Embalse 140": "Fondo"
             },
             /* Orden de las filas cuando el nivel es texto libre. `Fondo` va
                primero porque es el punto más bajo del bombeo. Los niveles

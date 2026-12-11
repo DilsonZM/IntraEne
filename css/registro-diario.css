@@ -1241,29 +1241,89 @@
 /* ---------- Grilla panorámica de tajos ----------
    El número de columnas lo calcula el JS (`--matriz-cols`) repartiendo las
    unidades de ancho en 1–3 filas exactas, de modo que ningún tajo quede
-   recortado ni sobre hueco al final. Las FILAS se reparten el alto disponible
-   (`1fr`) para no dejar media pantalla en blanco. */
+   recortado ni sobre hueco al final.
+
+   ALTURA (v16.10): las filas de la grilla se reparten el alto disponible
+   (`1fr`), pero cada TARJETA conserva el alto de su contenido y se alinea
+   arriba. Así el tablero aprovecha la pantalla —las celdas crecen por la
+   variable `--rd-celda-alto`— sin estirar tarjetas con huecos internos. */
 .rd-matriz-grid {
     display: grid;
     grid-template-columns: repeat(var(--matriz-cols, 3), minmax(0, 1fr));
-    /* ALTURA AUTOMÁTICA por tarjeta: cada tajo ocupa el alto de sus filas
-       reales. Antes `minmax(0, 1fr)` las estiraba a todas por igual y dejaba
-       espacio vacío en las de una sola fila (CRS, Embalse 140). */
-    grid-auto-rows: auto;
-    gap: 8px;
-    align-content: start;
+    /* Las dos filas de tarjetas se reparten el alto disponible. `zoom-in` de
+       filas no estira la tarjeta: crece el CONTENIDO (celdas y tipografía) y
+       la tarjeta se alinea arriba con su alto natural. */
+    grid-template-rows: repeat(2, minmax(min-content, 1fr));
+    gap: clamp(8px, .62vw, 14px);
+    align-content: stretch;
     align-items: start;
     min-height: 0;
     width: 100%;
-    flex: 0 0 auto;
+    flex: 1 1 auto;
     overflow: visible;
+}
+
+/* ---------- ESCALA DEL TABLERO (v16.10) ----------
+   Tamaños como VARIABLES para que toda la matriz crezca en bloque y las
+   proporciones se mantengan. Es solo presentación: no cambia nada de la
+   lógica, los conteos ni la estructura de filas/niveles.
+
+   Se usa `clamp()` con topes reales para que el tablero tenga presencia en
+   monitores grandes sin desbordar en portátiles ni tabletas. NO se usa
+   `transform: scale()` ni `zoom`. */
+.rd-matriz-panel {
+    /* Alto de celda: en monitores grandes llega a 62 px. El tope por `vh`
+       evita que en pantallas bajas el tablero desborde. */
+    --rd-celda-alto: clamp(34px, 7.6vh, 65px);
+    --rd-codigo-tam: clamp(14px, 1.10vw + 6px, 24px);
+    --rd-tajo-tam: clamp(13px, .42vw + 9.5px, 18px);
+    --rd-etq-tam: clamp(11px, .22vw + 9px, 14.5px);
+    --rd-nivel-col: clamp(74px, 4.2vw, 104px);
+    --rd-gap: clamp(5px, .38vw, 10px);
+    --rd-tarjeta-pad: clamp(7px, .5vw, 14px);
+    --rd-head-alto: clamp(24px, 3.4vh, 34px);
+}
+/* Portátil y tableta horizontal: un punto por debajo del máximo. */
+@media (max-width: 1500px) {
+    .rd-matriz-panel {
+        --rd-celda-alto: clamp(32px, 7.2vh, 54px);
+        --rd-codigo-tam: clamp(14px, 1.05vw + 5px, 21px);
+        --rd-tajo-tam: clamp(12px, .42vw + 8px, 15.5px);
+        --rd-etq-tam: clamp(11px, .26vw + 9px, 13.5px);
+    }
+}
+/* Tableta vertical: se mantiene legible sin dominar la pantalla. */
+@media (max-width: 900px) {
+    .rd-matriz-panel {
+        --rd-celda-alto: clamp(38px, 4.6vw + 10px, 56px);
+        --rd-codigo-tam: clamp(16px, 2.1vw + 8px, 22px);
+        --rd-tajo-tam: clamp(13px, 1vw + 9px, 16px);
+        --rd-etq-tam: clamp(12px, .5vw + 10px, 14px);
+        --rd-nivel-col: clamp(70px, 6.6vw, 96px);
+    }
+}
+/* Móvil: una columna de tarjetas y celdas cómodas al tacto. */
+@media (max-width: 600px) {
+    .rd-matriz-grid {
+        /* Una sola columna de tarjetas en móvil: cada tajo se lee completo sin
+           competir por ancho. El desplazamiento horizontal —si hace falta—
+           queda DENTRO de la matriz de cada tajo. */
+        grid-template-columns: minmax(0, 1fr) !important;
+    }
+    .rd-matriz-tajo[data-ancho="2"] { grid-column: auto !important; }
+    .rd-matriz-panel {
+        --rd-celda-alto: 46px;
+        --rd-codigo-tam: 18px;
+        --rd-tajo-tam: 14.5px;
+        --rd-etq-tam: 12.5px;
+    }
 }
 
 .rd-matriz-tajo {
     display: flex;
     flex-direction: column;
-    gap: 5px;
-    padding: 6px 8px 7px;
+    gap: var(--rd-gap, 5px);
+    padding: var(--rd-tarjeta-pad, 6px) var(--rd-tarjeta-pad, 8px) var(--rd-tarjeta-pad, 7px);
     border: 1px solid #E2E8EC;
     border-radius: 12px;
     background: #ffffff;
@@ -1301,26 +1361,38 @@
     flex: 0 0 auto;
     padding-bottom: 5px;
     border-bottom: 1px solid #EEF3F6;
+    position: relative;
 }
 .rd-matriz-tajo-nom {
     margin: 0;
-    font-size: .68rem;
+    font-size: var(--rd-tajo-tam, .68rem);
     font-weight: 800;
     letter-spacing: .04em;
     color: #0f172a;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    /* Centrado real respecto de la tarjeta: la cabecera tiene el contador a
+       la derecha, así que se centra en el espacio libre sin desplazarse. */
+    position: absolute;
+    left: 0;
+    right: 0;
+    text-align: center;
+    pointer-events: none;
+    padding: 0 62px;
 }
 .rd-matriz-mini {
     display: inline-flex;
     align-items: center;
     gap: 3px;
     flex: 0 0 auto;
-    font-size: .62rem;
+    margin-left: auto;
+    font-size: clamp(.62rem, var(--rd-etq-tam, .62rem) - 1px, .82rem);
     font-weight: 700;
     color: #55636f;
     font-variant-numeric: tabular-nums;
+    position: relative;
+    z-index: 1;
 }
 .rd-matriz-punto {
     width: 6px;
@@ -1340,7 +1412,7 @@
     gap: 0;
     min-width: 0;
     min-height: 0;
-    flex: 0 0 auto;
+    flex: 1 1 auto;
     /* Sin `overflow: hidden`: recortaba las filas cuando el tajo tenía más
        niveles que alto disponible. Cada tarjeta crece lo que necesita. */
     overflow: visible;
@@ -1368,8 +1440,8 @@
     /* 1.ª columna: etiqueta del nivel. Ancho suficiente para «Sumidero» y
        «-180 N» sin recortar; el resto es una columna por línea. `--cols` lo
        pone el JS con el número real de líneas. */
-    grid-template-columns: 64px repeat(var(--cols, 3), minmax(0, 1fr));
-    gap: 4px;
+    grid-template-columns: var(--rd-nivel-col, 64px) repeat(var(--cols, 3), minmax(0, 1fr));
+    gap: var(--rd-gap, 4px);
     min-width: 0;
 }
 
@@ -1391,7 +1463,7 @@
     padding-left: 2px;
 }
 .rd-matriz-lhead-nivel .rd-matriz-lnom {
-    font-size: 10px;
+    font-size: clamp(10px, var(--rd-etq-tam, 11px), 15px);
     letter-spacing: .06em;
     color: #64748b;
     text-transform: uppercase;
@@ -1400,21 +1472,24 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 4px;
+    gap: 5px;
     min-width: 0;
-    padding: 2px 3px;
+    min-height: var(--rd-head-alto, 22px);
+    padding: 0 3px;
     border-radius: 5px 5px 0 0;
     background: #f1f5f9;
     border-bottom: 3px solid #94a3b8;
 }
 .rd-matriz-ldot {
-    width: 5px;
-    height: 5px;
+    width: 7px;
+    height: 7px;
     flex: 0 0 auto;
     border-radius: 50%;
 }
 .rd-matriz-lnom {
-    font-size: 11px;
+    /* Etiquetas L1/L2/L3: un punto más grandes que antes para leerse a
+       distancia en el tablero. */
+    font-size: clamp(12px, var(--rd-etq-tam, 13px) + 1.6px, 17px);
     font-weight: 800;
     letter-spacing: .02em;
     color: #334155;
@@ -1430,15 +1505,16 @@
 .rd-matriz-filas {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--rd-gap, 4px);
     min-width: 0;
     min-height: 0;
-    flex: 0 0 auto;
+    flex: 1 1 auto;
     overflow: visible;
 }
 .rd-matriz-fila {
     align-items: stretch;
     min-height: 0;
+    flex: 1 1 auto;
 }
 /* Etiqueta del nivel: estrecha, alineada a la izquierda y legible. */
 .rd-matriz-nivelcelda {
@@ -1446,7 +1522,7 @@
     align-items: center;
     min-width: 0;
     padding: 0 2px;
-    font-size: 11px;
+    font-size: var(--rd-etq-tam, 11px);
     font-weight: 800;
     letter-spacing: .01em;
     color: #475569;
@@ -1461,12 +1537,12 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    min-height: 30px;
+    min-height: var(--rd-celda-alto, 30px);
     border-radius: 6px;
     background: #F4F6F8;
     border: 1px dashed #DFE5EA;
     color: #B6BFC8;
-    font-size: 12px;
+    font-size: var(--rd-etq-tam, 12px);
     font-weight: 700;
     user-select: none;
     pointer-events: none;
@@ -1474,9 +1550,9 @@
 /* Marca de equipo compartido entre dos líneas (misma bomba, mismo nivel). */
 .rd-matriz-comp {
     position: absolute;
-    right: 3px;
-    bottom: 1px;
-    font-size: 8px;
+    right: 4px;
+    bottom: 2px;
+    font-size: clamp(8px, .55vw + 4px, 11px);
     font-weight: 800;
     letter-spacing: .02em;
     opacity: .72;
@@ -1486,7 +1562,7 @@
 /* Celdas: alto uniforme DENTRO de cada tajo, sin estirar la tarjeta. */
 .rd-matriz-fila .rd-matriz-celda {
     flex: 0 0 auto;
-    min-height: 30px;
+    min-height: var(--rd-celda-alto, 30px);
     max-height: none;
 }
 
@@ -1503,7 +1579,7 @@
     border: 0;
     border-radius: 6px;
     font-family: inherit;
-    font-size: 13.5px;
+    font-size: var(--rd-codigo-tam, 13.5px);
     font-weight: 800;
     letter-spacing: .015em;
     font-variant-numeric: tabular-nums;
@@ -1518,9 +1594,9 @@
     outline-offset: 1px;
 }
 
-/* Nivel administrable (BomEstaciones.Nivel) dentro de la celda de monitoreo.
-   Va como línea secundaria para que el código del equipo siga siendo lo
-   dominante. Si no hay nivel configurado, el texto lo dice. */
+/* El código del equipo es lo dominante: el nivel vive en la fila, no aquí.
+   `flex-direction: column` se conserva por si el badge compartido necesita
+   apilarse en pantallas estrechas. */
 .rd-matriz-celda {
     flex-direction: column;
     gap: 0;
@@ -1528,15 +1604,12 @@
 }
 .rd-matriz-nivel {
     display: block;
-    font-size: 9.5px;
+    font-size: clamp(8.5px, .5vw + 5px, 12px);
     font-weight: 600;
     letter-spacing: .01em;
     opacity: .78;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-}
-@media (max-width: 640px) {
-    .rd-matriz-nivel { font-size: 8.5px; }
 }
 
 /* Sin nivel configurado en BomEstaciones: se dice, no se deja vacío. Va en
@@ -2384,9 +2457,9 @@
     .rd-matriz-chip { min-height: 26px; font-size: .66rem; padding: 0 9px; }
     .rd-matriz-grid { gap: 6px; }
     .rd-matriz-tajo { padding: 6px 7px 7px; gap: 4px; }
-    .rd-matriz-tajo-nom { font-size: .64rem; }
-    .rd-matriz-celda { min-height: 22px; font-size: 12.5px; }
-    .rd-matriz-lnom { font-size: 10px; }
+    .rd-matriz-tajo-nom { font-size: var(--rd-tajo-tam, .64rem); }
+    .rd-matriz-celda { min-height: var(--rd-celda-alto, 22px); font-size: var(--rd-codigo-tam, 12.5px); }
+    .rd-matriz-lnom { font-size: var(--rd-etq-tam, 10px); }
     .rd-matriz-filas { gap: 3px; }
     .rd-matriz-heads { padding-bottom: 4px; margin-bottom: 4px; }
     .rd-matriz-lhead { padding: 1px 2px; }
@@ -2400,8 +2473,13 @@
 }
 
 @media (max-height: 700px) {
-    .rd-matriz-celda { min-height: 19px; font-size: 11.5px; }
-    .rd-matriz-lnom { font-size: 9.5px; }
+    .rd-matriz-panel {
+        /* Pantallas bajas: la escala vertical se reduce, pero nunca por debajo
+           de lo legible. Las variables siguen mandando sobre los tamaños. */
+        --rd-celda-alto: clamp(26px, 3.6vh, 40px);
+        --rd-codigo-tam: clamp(13px, 1.6vh, 17px);
+    }
+    .rd-matriz-lnom { font-size: var(--rd-etq-tam, 9.5px); }
     .rd-matriz-tajo { padding: 5px 6px 6px; }
     .rd-matriz-filas { gap: 2px; }
     .rd-bit-ev .rd-bit-fila4 { display: none; }
