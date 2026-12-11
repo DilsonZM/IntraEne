@@ -2364,6 +2364,15 @@
             } else {
                 txtDerecha = "";
             }
+            /* REPORTADO FUERA DE TURNO. Se está capturando sobre una fecha ya
+               cerrada: el dato es válido pero no pertenece al turno en curso.
+               Se dice explícitamente para que nadie lo confunda con una
+               captura extemporánea ni con el estado vivo de la bomba. La
+               franja mide ~136 px, así que va el texto corto; el turno y la
+               hora siguen en el `title` de la tarjeta. */
+            if (reg || e.estadoFecha) {
+                txtDerecha = "Fuera de turno";
+            }
         } else if (!esDeHoy && !reg) {
             /* Sin nada de hoy: espacio en blanco. NUNCA «Vigente ref.». */
             txtDerecha = "";
@@ -4033,6 +4042,13 @@
 
         var api = window.SPApi;
 
+        /* Cambió la fecha consultada: el registro guardado en esta sesión
+           pertenece a la anterior y ya no puede pisar el corte nuevo. */
+        if (registroLocalReciente
+            && fechaOperativaISO(registroLocalReciente.fecha) !== fecha) {
+            registroLocalReciente = null;
+        }
+
         /* Esqueletos: la matriz y el historial muestran shimmer mientras
            llega el corte. `bitListo` se pone en false para que el feed no
            pinte «sin cambios» antes de tiempo. */
@@ -4086,6 +4102,33 @@
         });
 
         return histEnCurso;
+    }
+
+    /* Resuelve el estado de una bomba desde el registro guardado en esta
+       sesión, cuando el corte histórico todavía no lo trae. Devuelve `null` si
+       no aplica (otra bomba, otra fecha u otro turno). */
+    function registroLocalRecientePara(cod, fecha, turnoPedido) {
+        var r = registroLocalReciente;
+        if (!r) return null;
+        if (String(r.codigo) !== String(cod)) return null;
+        var fechaR = fechaOperativaISO(r.fecha);
+        if (fechaR !== fecha) return null;
+        if (turnoPedido && r.turno !== turnoPedido) return null;
+        var norm = normalizarEstado(r.estado);
+        return {
+            etiqueta: r.estado,
+            norm: norm,
+            clase: claseMatriz(norm),
+            cuando: r.guardadoEn || "",
+            origen: "formulario",
+            motivo: r.codigoDown || r.codigoStandby || "",
+            noReportado: false,
+            reportadoTurno: true,
+            tieneHorasTurno: true,
+            /* Marca para la tarjeta: el dato se capturó con una fecha
+               anterior al día operativo en curso. */
+            fueraDeTurno: esFechaHistorica(fecha)
+        };
     }
 
     /* Cruza bitácora y formulario para obtener el estado de cada bomba al
@@ -4309,7 +4352,13 @@
         });
 
         if (!candidatos.length) {
-            /* CASO B: sin registros utilizables para esta fecha (y turno). */
+            /* CASO B: sin registros utilizables para esta fecha (y turno).
+               ANTES de rendirse, se mira el registro recién guardado en esta
+               sesión: SharePoint tarda unos segundos en devolver la fila
+               recién insertada y, sin esto, la tarjeta seguía en «No
+               reportado» justo después de guardar. */
+            var reciente = registroLocalRecientePara(cod, fecha, turnoPedido);
+            if (reciente) return reciente;
             return {
                 etiqueta: ETQ_NO_REPORTADO,
                 norm: normalizarEstado(""),
@@ -9464,6 +9513,22 @@
             pintarAvance();
             sincronizarSello();
 
+            /* FECHA HISTÓRICA: el diagrama lee `histCache`, no
+               `estado.registros`. Sin releer el corte, el registro recién
+               guardado no aparecía hasta recargar la página. Se relee y se
+               conserva el registro local mientras SharePoint indexa. */
+            if (esFechaHistorica(estado.fecha)) {
+                refrescarCorteTrasGuardado({
+                    codigo: b.codigo,
+                    fecha: estado.fecha,
+                    turno: normalizarTurno(estado.turno),
+                    estado: v.datos.estado,
+                    codigoDown: v.datos.codigoDown || "",
+                    codigoStandby: v.datos.codigoStandby || "",
+                    guardadoEn: new Date().toISOString()
+                });
+            }
+
             /* PUENTE: solo con cambio real y día operativo en curso. Va en
                segundo plano —el cierre de horas ya está confirmado— para no
                retrasar el cierre del modal ni el toast. */
@@ -9666,7 +9731,53 @@
            etiqueta y la HORA salgan del dato recién guardado. */
         aplicarEstadoEnModelo(codigo, datos.estado, new Date().toISOString(),
             "formulario", datos.codigoDown || datos.codigoStandby || "");
+
+        /* INVALIDAR EL CORTE HISTÓRICO.
+           Con una fecha histórica seleccionada (`esFechaHistorica`), el
+           diagrama NO lee `estado.registros`: lee `histCache.porBomba`, que se
+           cargó ANTES de este guardado. Sin invalidarlo, el registro recién
+           escrito no aparecía hasta refrescar la página entera: el dato estaba
+           en SharePoint y el diagrama seguía diciendo «No reportado».
+           Se marca la caché como obsoleta y `histEnCurso` se reinicia para que
+           la próxima lectura no reutilice una respuesta en vuelo anterior al
+           guardado. */
+        invalidarCorteHistorico();
         return fila;
+    }
+
+    /* Fila recién guardada que el corte todavía no trae. Vive solo en memoria
+       y se descarta en cuanto cambia la fecha consultada. */
+    var registroLocalReciente = null;
+
+    /* Marca el corte histórico como obsoleto sin borrar la fecha activa: el
+       llamador decide cuándo recargar. `cargando: true` evita que el resolutor
+       entregue datos viejos mientras la recarga está en curso. */
+    function invalidarCorteHistorico() {
+        if (!histCache || !histCache.fecha) return;
+        histCache.porBomba = {};
+        histCache.eventos = [];
+        histCache.cargando = true;
+        histEnCurso = null;
+    }
+
+    /* Relee el corte de la fecha activa y repinta. Se llama TRAS guardar un
+       registro con fecha histórica, para que la tarjeta muestre el dato sin
+       que el usuario tenga que recargar. `incluirRecienGuardado` permite que
+       el guardado local pise al corte mientras SharePoint termina de indexar
+       (`BomRegistrosForm` puede tardar unos segundos en devolver la fila). */
+    function refrescarCorteTrasGuardado(registroLocal) {
+        var fecha = esFechaHistorica(estado.fecha) ? fechaOperativaISO(estado.fecha) : "";
+        if (!fecha) {
+            repintarVistaActiva();
+            return Promise.resolve();
+        }
+        /* El registro recién guardado se conserva aparte: si la relectura aún
+           no lo trae, la tarjeta igual lo muestra. */
+        if (registroLocal) registroLocalReciente = registroLocal;
+        invalidarCorteHistorico();
+        return cargarCorteHistorico(fecha).catch(function () { }).then(function () {
+            repintarVistaActiva();
+        });
     }
 
     /* Refleja el estado recién guardado en el modelo en memoria.
