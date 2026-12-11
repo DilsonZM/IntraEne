@@ -71,6 +71,9 @@
         loginName: "",            // identidad de la sesión (para revalidar sin red)
         mapa: {},                 // ESTAxxx → { bomba, nivel, tajo, linea }
         estaciones: [],           // estaciones del mapa operativo
+        /* Código de bomba → `Nivel` de BomEstaciones. Se llena al arrancar; el
+           pintado es síncrono y no puede esperar a SharePoint. */
+        nivelesPorBomba: Object.create(null),
         definiciones: [],         // CONFIG.lineasCompletas del tajo
         lineas: [],               // líneas resueltas con sus equipos
         bombas: [],               // bombas únicas del tajo
@@ -1062,6 +1065,61 @@
         estadoEstacionPorBomba = Object.create(null);
     }
 
+    /* Nivel configurado de una bomba. FUENTE: `BomEstaciones.Nivel`, que es el
+       dato administrable. Antes se leía solo de `CONFIG.geometria.recorridos`,
+       donde la mayoría de bombas no declara nivel, así que la vista de
+       monitoreo mostraba celdas sin nivel aunque la lista sí lo tuviera.
+
+       Devuelve "" cuando no hay nivel configurado: NUNCA se inventa uno. */
+    function nivelConfiguradoBomba(codigo, nivelModelo) {
+        var propio = String(nivelModelo || "").trim();
+        if (propio) return propio;
+        var cod = codigoNumerico(codigo);
+        if (!cod) return "";
+        var mapa = estado.nivelesPorBomba;
+        if (!mapa) return "";
+        return String(mapa[cod] || "").trim();
+    }
+
+    /* Índice código de bomba → `Nivel` de BomEstaciones. Se carga una vez y se
+       reutiliza; el pintado de la matriz es síncrono y no puede esperar. */
+    var NIVELES_CARGADOS = false;
+
+    function cargarNivelesBomba() {
+        if (NIVELES_CARGADOS) return Promise.resolve(estado.nivelesPorBomba || {});
+        var api = window.SPApi;
+        if (!api || typeof api.getEstacionesBombeo !== "function") {
+            return Promise.resolve({});
+        }
+        return api.getEstacionesBombeo().then(function (lista) {
+            var arr = Array.isArray(lista) ? lista : (lista && lista.value) || [];
+            var idx = Object.create(null);
+            arr.forEach(function (f) {
+                if (!f) return;
+                var cod = codigoNumerico(f.Equipo || f.Bomba || f.Title);
+                if (!cod) return;
+                var nv = String(f.Nivel == null ? "" : f.Nivel).trim();
+                if (nv) idx[cod] = nv;
+            });
+            estado.nivelesPorBomba = idx;
+            NIVELES_CARGADOS = true;
+            return idx;
+        }).catch(function (error) {
+            /* Sin dato no se bloquea la vista: las celdas dirán «Nivel no
+               configurado», que es la verdad disponible. */
+            console.warn("[Registro diario] No se pudo leer BomEstaciones.Nivel: "
+                + (error && error.message));
+            return estado.nivelesPorBomba || {};
+        });
+    }
+
+    /* Texto de nivel para una celda o ficha. Sin nivel → «Nivel no
+       configurado», nunca un valor inventado ni vacío. */
+    function textoNivelBomba(codigo, nivelModelo) {
+        var nv = nivelConfiguradoBomba(codigo, nivelModelo);
+        return nv || "Nivel no configurado";
+    }
+
     /* Construye el modelo del tajo desde los recorridos: líneas con sus
        equipos y la lista de bombas ÚNICAS (una bomba compartida aparece una
        sola vez, aunque la usen dos recorridos). */
@@ -1125,7 +1183,7 @@
                     codigo: cod,
                     codigoCompleto: String(b.codigo || ""),
                     posicion: String(b.codigo || "").split("-")[0] || "",
-                    nivel: b.nivel || "",
+                    nivel: nivelConfiguradoBomba(cod, b.nivel),
                     lineaTramo: b.linea || "",
                     estado: e.estado || "sin estado",
                     estadoNorm: normalizarEstado(e.estado),
@@ -3788,7 +3846,8 @@
                        cifra que luego cambia sola. */
                     if (est.cargando) {
                         return { codigo: e.codigo, corto: cortoCodigo(e.codigo),
-                            nivel: e.nivel || "", estado: est, clase: "otro",
+                            nivel: nivelConfiguradoBomba(e.codigo, e.nivel),
+                            estado: est, clase: "otro",
                             noReportado: false, cargando: true,
                             enCola: estadoEnCola(e.codigo) };
                     }
@@ -3797,7 +3856,9 @@
                     return {
                         codigo: e.codigo,
                         corto: cortoCodigo(e.codigo),
-                        nivel: e.nivel || "",
+                        /* El nivel sale de BomEstaciones (administrable) y solo
+                           cae al de CONFIG si la lista no lo tiene. */
+                        nivel: nivelConfiguradoBomba(e.codigo, e.nivel),
                         estado: est,
                         clase: clase,
                         noReportado: noRep,
@@ -4714,6 +4775,7 @@
                     var etqCelda = esNoRep ? ETQ_NO_REPORTADO
                         : etiquetaEstado(e.estado.etiqueta);
                     var titulo = e.codigo + " · " + etqCelda
+                        + " · " + textoNivelBomba(e.codigo, e.nivel)
                         + (esHistorico
                             ? " · último estado reportado"
                                 + (e.estado.cuando ? " " + horaBitacora(e.estado.cuando) : "")
@@ -4733,6 +4795,11 @@
                         + ' title="' + escapar(titulo) + '">'
                         + escapar(e.corto)
                         + (e.enCola ? '<i class="rd-matriz-cola" aria-hidden="true"></i>' : "")
+                        /* NIVEL EN LA CELDA: dato administrable de
+                           BomEstaciones. Sin nivel configurado se dice, no se
+                           deja el hueco ni se inventa un valor. */
+                        + '<span class="rd-matriz-nivel">'
+                        + escapar(textoNivelBomba(e.codigo, e.nivel)) + "</span>"
                         + "</button>";
                 }).join("");
 
@@ -5000,6 +5067,11 @@
             + '<dl class="rd-matriz-pop-datos">'
             + "  <div><dt>Estado</dt><dd><span class=\"rd-matriz-pop-pill\" style=\"background:"
             + color.bg + ";color:" + color.fg + '">' + escapar(etiquetaEstado(est.etiqueta)) + "</span></dd></div>"
+            /* NIVEL: dato administrable de BomEstaciones. Sin configurar se
+               dice explícitamente; no se omite la fila ni se inventa valor. */
+            + "  <div><dt>Nivel</dt><dd"
+            + (nivelConfiguradoBomba(codigo, "") ? "" : ' class="is-sin-nivel"') + ">"
+            + escapar(textoNivelBomba(codigo, "")) + "</dd></div>"
             + (motivo ? "  <div><dt>Motivo</dt><dd>" + escapar(motivo) + "</dd></div>" : "")
             + (hora ? "  <div><dt>Reportado</dt><dd>" + (esVivo ? "En vivo · " : "") + escapar(hora) + "</dd></div>" : "")
             + (ultObs ? "  <div class=\"rd-matriz-pop-obs\"><dt>Observaciones</dt><dd>"
@@ -6974,6 +7046,31 @@
             cadena = cadena.then(function () {
                 var actual = leerColaEstados().filter(function (x) { return x.clave === it.clave; });
                 if (!actual.length) return null;
+                /* REVALIDACIÓN AL SINCRONIZAR (obligatoria).
+                   Un evento encolado con un código de parada sobre una bomba
+                   que sigue pendiente de comisionamiento NO debe llegar a
+                   SharePoint: cambiar su estado es la vía de habilitación y
+                   exige `PuedeCambiarEstadoEnProceso`. Se conserva en la cola
+                   con el motivo explicado, sin descartarlo. */
+                var crudo = (indiceEstadoEstacion() || {})[codigoNumerico(it.bomba)];
+                if (crudo && api.esBombaEnProceso && api.esBombaEnProceso(crudo)) {
+                    if (!puedeComisionarAhora()) {
+                        var motivoBloqueo = "Bomba " + it.bomba + " pendiente de "
+                            + "comisionamiento: se requiere un supervisor autorizado "
+                            + "para habilitarla. El reporte se conserva en la cola.";
+                        if (it.error !== motivoBloqueo) {
+                            var colaAct = leerColaEstados();
+                            colaAct.forEach(function (x) {
+                                if (x.clave === it.clave) {
+                                    x.sync = "bloqueado";
+                                    x.error = motivoBloqueo;
+                                }
+                            });
+                            escribirColaEstados(colaAct);
+                        }
+                        return null;
+                    }
+                }
                 return api.guardarEstadoBitacora({
                     bomba: it.bomba, tajo: it.tajo, estacion: it.estacion,
                     estado: it.estado, motivoStandby: it.motivoStandby,
@@ -7022,9 +7119,16 @@
            OPERATIVO vigente y puede ser «sin estado». */
         var crudo = bomba.estadoEstacion;
         if (crudo == null || crudo === "") {
-            /* Sin el dato crudo no se puede afirmar que esté pendiente: no se
-               bloquea. Un falso bloqueo impediría capturar bombas válidas. */
-            return { pendiente: false };
+            var cod = codigoNumerico(bomba.codigo);
+            var enLista = (indiceEstadoEstacion() || {})[cod];
+            if (enLista) crudo = enLista;
+        }
+        if (crudo == null || crudo === "") {
+            /* SIN DATO. No se puede afirmar que esté pendiente NI que esté
+               habilitada. La regla pedida es explícita: no asumir habilitada.
+               Se marca `sinVerificar` para que el llamador avise y conserve lo
+               digitado en vez de escribir a ciegas. */
+            return { pendiente: false, sinVerificar: true, estadoEstacion: "" };
         }
         return { pendiente: api.esBombaEnProceso(crudo), estadoEstacion: crudo };
     }
@@ -8407,6 +8511,13 @@
                 + "habilite su operación.", "error");
             return null;
         }
+        /* Condición no verificable: no se persiste nada a ciegas. */
+        if (comisionCola.sinVerificar) {
+            mostrarToast("No fue posible verificar el comisionamiento de la bomba "
+                + codigo + ". Lo digitado no se guardó; revisa la conexión e "
+                + "inténtalo de nuevo.", "error");
+            return null;
+        }
         /* El permiso se valida AQUÍ también, no solo en la interfaz: la cola
            es el último punto antes de que un dato quede en el dispositivo, y
            un perfil degradado (o con el tajo fuera de su alcance) no debe
@@ -9410,6 +9521,14 @@
         var comisionHoras = comisionamientoDe(b);
         if (comisionHoras.pendiente) {
             mostrarBloqueoComisionamiento(b, comisionHoras.estadoEstacion);
+            return;
+        }
+        /* CONDICIÓN NO VERIFICABLE. No se asume habilitada: se avisa y se
+           conserva TODO lo digitado (no se cierra el modal ni se encola). */
+        if (comisionHoras.sinVerificar) {
+            mostrarToast("No fue posible verificar el comisionamiento de la bomba "
+                + b.codigo + ". Revisa la conexión y vuelve a guardar; lo digitado "
+                + "se conserva.", "error");
             return;
         }
         /* Sin conexión: no se intenta red. Se encola directamente.
@@ -10656,6 +10775,9 @@
                 setTimeout(intentarSincronizacion, 900);
                 setTimeout(arrancarGate, 2500);
             });
+            /* Los niveles se leen de BomEstaciones y se repinta cuando llegan:
+               la matriz y el diagrama los necesitan y son síncronos. */
+            cargarNivelesBomba().then(function () { repintarVistaActiva(); });
             return;
         }).catch(function () {
             if (resuelto) return;

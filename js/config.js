@@ -673,7 +673,12 @@ const CONFIG = {
             "903": "Equipo inundado · motor / bomba",
             "004": "Mantenimiento programado · PM / SEIS",
             "6109": "Espera de recursos · repuesto / personal",
-            /* ---- STAND BY · 15 códigos ---- */
+            /* FUGA EN TUBERÍA · el cliente confirmó que es DOWN, no Standby.
+               Se conserva el código y la descripción; solo cambia a qué estado
+               pertenece. Los registros históricos que ya lo usaban como Standby
+               NO se reclasifican: su estado quedó escrito y se respeta. */
+            "7011": "Fuga en tubería · restricción externa",
+            /* ---- STAND BY · 14 códigos ---- */
             "029": "Grúas · espera de izaje de bomba",
             "033": "Sin combustible · espera de ACPM",
             "037": "Traslado de equipos · reubicar bomba",
@@ -687,7 +692,6 @@ const CONFIG = {
             "7008": "Stand by general · línea de reserva",
             "7009": "Lluvia · acceso restringido",
             "7010": "Embalse lleno · sin capacidad",
-            "7011": "Fuga en tubería · restricción externa",
             "7012": "Descarga no disponible · canal cerrado"
         },
         /* Clasificación por estado del respaldo anterior. Es la ÚNICA
@@ -702,10 +706,10 @@ const CONFIG = {
            `ambos`, no repetido en las dos listas. */
         codigosPorTipo: {
             down: ["6101", "6102", "6103", "6034", "941", "2030",
-                   "6105", "6106", "903", "004", "6109"],
+                   "6105", "6106", "903", "004", "6109", "7011"],
             standby: ["029", "033", "037", "039", "2029", "7002", "7003",
                       "7004", "7006", "7007", "7008", "7009", "7010",
-                      "7011", "7012"],
+                      "7012"],
             ambos: []
         },
         /* Etiqueta cuando el codigo llega vacio o no existe en la tabla.

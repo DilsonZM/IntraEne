@@ -543,12 +543,25 @@ const SPApi = (function () {
         const taj = String(tajo || "").trim();
         if (!bomba) return Promise.reject(new Error("Bomba no válida."));
 
-        const consulta = "$select=Id,Title,Tajo,Estado"
-            + (taj ? "&$filter=Tajo eq '" + taj.replace(/'/g, "''") + "'" : "");
+        const consulta = "$select=Id,Title,Tajo,Estado";
 
-        return getListItemsPaged(lista, consulta)
-            .then(filas => {
-                const fila = (filas || []).filter(f => String(f.Title).trim() === bomba)[0];
+        /* CONCURRENCIA REAL. Se pide el ETag de la fila para no sobrescribir un
+           cambio hecho por otra persona entre la lectura y la escritura.
+           `IF-MATCH: *` pisaba cualquier cambio concurrente (por ejemplo, que
+           otro supervisor ya la hubiera comisionado o puesto en Down).
+           Con el ETag real, SharePoint responde 412 y NO se aplica nada. */
+        const consultaConETag = consulta;
+        const conETag = { "Accept": "application/json;odata=verbose" };
+
+        return fetchJson("web/" + refLista(lista) + "/items?$select=Id,Title,Tajo,Estado"
+                + (taj ? "&$filter=Tajo eq '" + taj.replace(/'/g, "''") + "'" : "")
+                + "&$top=1000", { headers: conETag })
+            .then(respuesta => {
+                /* `fetchJson` con `odata=verbose` devuelve `{d:{results:[…]}}`;
+                   se aceptan las dos formas por si el cliente cambia. */
+                const crudo = respuesta && (respuesta.d || respuesta);
+                const filas = (crudo && (crudo.results || crudo.value)) || [];
+                const fila = filas.filter(f => String(f.Title).trim() === bomba)[0];
                 if (!fila) {
                     throw new Error("No se encontró la bomba " + bomba + " en BomEstaciones.");
                 }
@@ -556,12 +569,19 @@ const SPApi = (function () {
                     throw new Error("La bomba " + bomba + " ya no está pendiente de "
                         + "comisionamiento (estado actual: «" + (fila.Estado || "vacío") + "»).");
                 }
+                const etag = (fila.__metadata && fila.__metadata.etag) || "";
+                if (!etag) {
+                    /* Sin ETag no hay control de concurrencia posible: se
+                       aborta en vez de escribir a ciegas. */
+                    throw new Error("No se pudo obtener la versión (ETag) de la fila "
+                        + "de " + bomba + "; no se aplicó ningún cambio.");
+                }
 
                 const headers = {
                     "X-RequestDigest": getDigest(),
                     "Content-Type": "application/json;odata=verbose",
                     "X-HTTP-Method": "MERGE",
-                    "IF-MATCH": "*"
+                    "IF-MATCH": etag
                 };
                 /* `disponible` es el valor que la propia lista usa para una
                    bomba instalada y lista. No se inventa uno nuevo. */
@@ -581,6 +601,11 @@ const SPApi = (function () {
             })
             .catch(error => {
                 const m = String((error && error.message) || error);
+                if (m.indexOf("412") !== -1) {
+                    throw new Error("La bomba " + bomba + " cambió en otra sesión "
+                        + "mientras la habilitabas. No se aplicó el cambio: "
+                        + "actualiza y vuelve a intentarlo.");
+                }
                 if (m.indexOf("403") !== -1) {
                     throw new Error("Solo un supervisor autorizado puede habilitar "
                         + "una bomba en proceso (403).");
