@@ -250,6 +250,10 @@
             + esc(r.descripcion || "") + "</textarea></div>"
             + '<div class="rd-admin-tarjetas rd-admin-tarjetas-perm">'
             + tarjetaPermiso("Registrar", "Crear registros nuevos del día.", "puedeRegistrar", r.puedeRegistrar)
+            + tarjetaPermiso("Cambiar estado de bombas en proceso",
+                "Permite habilitar una bomba pendiente de comisionamiento "
+                + "mediante un cambio de estado autorizado.",
+                "puedeCambiarEstadoEnProceso", !!r.puedeCambiarEstadoEnProceso)
             + tarjetaPermiso("Editar existentes", "Corregir registros ya reportados a SharePoint.",
                 "puedeEditarExistentes", r.puedeEditarExistentes)
             + tarjetaPermiso("Editar diagrama", "Modificar la configuración del diagrama.", "puedeEditarDiagrama", r.puedeEditarDiagrama)
@@ -709,6 +713,7 @@
                 ui.rolEditando = {
                     id: 0, rol: "", descripcion: "", puedeRegistrar: true,
                     puedeEditarExistentes: false, puedeEditarDiagrama: false,
+                    puedeCambiarEstadoEnProceso: false,
                     soloVista: false, tajos: [], esSistema: false
                 };
                 pintar();
@@ -1063,6 +1068,7 @@
             puedeRegistrar: !!r.puedeRegistrar,
             puedeEditarExistentes: !!r.puedeEditarExistentes,
             puedeEditarDiagrama: !!r.puedeEditarDiagrama,
+            puedeCambiarEstadoEnProceso: !!r.puedeCambiarEstadoEnProceso,
             soloVista: !!r.soloVista,
             tajos: (r.tajos || []).slice(),
             esSistema: !!r.esSistema
@@ -1094,6 +1100,7 @@
             "PuedeRegistrar": si(r.puedeRegistrar),
             "PuedeEditarExistentes": si(r.puedeEditarExistentes),
             "PuedeEditarDiagrama": si(r.puedeEditarDiagrama),
+            "PuedeCambiarEstadoEnProceso": si(r.puedeCambiarEstadoEnProceso),
             "SoloVista": si(r.soloVista),
             "TajosPermitidos": (r.tajos || []).join(","),
             "EsSistema": r.id ? undefined : "No"

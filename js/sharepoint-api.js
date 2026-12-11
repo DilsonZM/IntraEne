@@ -516,6 +516,85 @@ const SPApi = (function () {
        Es decir, BomEstaciones ya NO es la fuente del estado para las bombas
        que se reportan; solo es el respaldo de las que nunca se han reportado.
        El resto de sus columnas (coordenadas, línea, nivel) siguen mandando. */
+    /* ---------- COMISIONAR UNA BOMBA (v15.98) ----------
+       Pone `Estado = disponible` en la fila de `BomEstaciones`, que es lo que
+       habilita la captura de horas. Se hace en DOS pasos deliberadamente:
+
+         1. Se lee la fila para confirmar que sigue `en proceso`. Si alguien la
+            comisionó entre medias, se aborta: nunca se pisa una decisión ajena.
+         2. Se escribe con MERGE y `IF-MATCH: *`.
+
+       NO se marca nada en local ni se encola: comisionar sin conexión dejaría
+       una bomba «habilitada» que el servidor no reconoce, y los técnicos
+       capturarían horas contra una bomba bloqueada. Si la escritura falla, la
+       promesa se rechaza y la UI lo dice; no hay habilitación falsa.
+
+       Devuelve { ok, itemId, estadoAnterior, estadoNuevo }. */
+    function comisionarBomba(tajo, codigo) {
+        if (!puedeConsultar()) {
+            return Promise.reject(new Error("Sin conexión: el comisionamiento "
+                + "debe confirmarse en SharePoint."));
+        }
+        const lista = CONFIG && CONFIG.sharePoint && CONFIG.sharePoint.lists
+            ? CONFIG.sharePoint.lists.estaciones : "";
+        if (!lista) return Promise.reject(new Error("La lista de estaciones no está configurada."));
+
+        const bomba = String(codigo || "").trim();
+        const taj = String(tajo || "").trim();
+        if (!bomba) return Promise.reject(new Error("Bomba no válida."));
+
+        const consulta = "$select=Id,Title,Tajo,Estado"
+            + (taj ? "&$filter=Tajo eq '" + taj.replace(/'/g, "''") + "'" : "");
+
+        return getListItemsPaged(lista, consulta)
+            .then(filas => {
+                const fila = (filas || []).filter(f => String(f.Title).trim() === bomba)[0];
+                if (!fila) {
+                    throw new Error("No se encontró la bomba " + bomba + " en BomEstaciones.");
+                }
+                if (!esBombaEnProceso(fila.Estado)) {
+                    throw new Error("La bomba " + bomba + " ya no está pendiente de "
+                        + "comisionamiento (estado actual: «" + (fila.Estado || "vacío") + "»).");
+                }
+
+                const headers = {
+                    "X-RequestDigest": getDigest(),
+                    "Content-Type": "application/json;odata=verbose",
+                    "X-HTTP-Method": "MERGE",
+                    "IF-MATCH": "*"
+                };
+                /* `disponible` es el valor que la propia lista usa para una
+                   bomba instalada y lista. No se inventa uno nuevo. */
+                return fetchJson("web/" + refLista(lista) + "/items(" + fila.Id + ")", {
+                    method: "POST", headers,
+                    body: JSON.stringify({
+                        "__metadata": { "type": "SP.Data.BomEstacionesListItem" },
+                        "Estado": "disponible",
+                        "FechaActualizacion": new Date().toISOString()
+                    })
+                }).then(() => ({
+                    ok: true,
+                    itemId: fila.Id,
+                    estadoAnterior: String(fila.Estado || ""),
+                    estadoNuevo: "disponible"
+                }));
+            })
+            .catch(error => {
+                const m = String((error && error.message) || error);
+                if (m.indexOf("403") !== -1) {
+                    throw new Error("Solo un supervisor autorizado puede habilitar "
+                        + "una bomba en proceso (403).");
+                }
+                throw error;
+            });
+    }
+
+    /* Inválida la caché de estaciones para que el siguiente pintado traiga el
+       estado nuevo. Sin esto el diagrama seguiría mostrando la bomba gris. */
+    function invalidarEstaciones() {
+        invalidarPermisos();
+    }
+
     function getEstacionesBombeo() {
         if (!puedeConsultar()) {
             return Promise.reject(new Error("SharePoint no disponible en este entorno."));
@@ -1047,6 +1126,52 @@ const SPApi = (function () {
         });
     }
 
+    /* ---------- COMISIONAMIENTO DE BOMBAS ----------
+       Una bomba PENDIENTE DE COMISIONAMIENTO es la que existe en el plano pero
+       todavía no está habilitada para operar. No puede registrar horas.
+
+       FUENTE DE VERDAD: `BomEstaciones.Estado` con el valor `en proceso`. Es
+       un campo persistido, no una deducción: `en proceso` significa
+       literalmente «instalada pero aún sin comisionar». NO se debe confundir
+       con «sin estado» (sin dato) ni con «sin reportes de hoy» (pendiente de
+       captura). Verificado: CRS 5000339 tiene Estado = `en proceso`.
+
+       POR QUÉ NO SE DEDUCE DEL ESTADO OPERATIVO
+       `getEstadoVigentePorBomba()` devuelve el estado del último reporte y
+       puede ser `sin estado` (gris). Usar ESO como condición haría que
+       cualquier bomba sin reportes quedara bloqueada. El indicador de
+       comisionamiento vive en la fila de la estación, no en la bitácora.
+
+       `Estado = "disponible"` es lo contrario: bomba comisionada y lista. */
+    function esBombaEnProceso(estadoEstacion) {
+        const n = normalizarEstadoBomba(estadoEstacion);
+        return n === "en proceso" || n === "en proceso de comisionamiento";
+    }
+
+    /* ¿Puede esta persona habilitar una bomba en proceso?
+       Se evalúa el PERMISO EFECTIVO del rol (`PuedeCambiarEstadoEnProceso`),
+       no el nombre del rol. Un rol nuevo con el permiso encendido también
+       califica; un Supervisor al que se le apague, no.
+       Requiere además escritura: sin escritura global o en la lista no hay
+       cambio posible, aunque el permiso esté encendido. */
+    function puedeCambiarEstadoEnProceso(permisos) {
+        const p = permisos || permisosCache || {};
+        /* `disponible: false` (fallo de red) invalida el permiso; un objeto
+           sin la clave es el de la vista, que ya resuelve su propio estado. */
+        if (p.disponible === false) return false;
+        if (p.sinVerificar) return false;
+        if (p.soloVista) return false;
+        if (p.escrituraGlobal === false) return false;
+        if (p.puedeEscribirLista === false) return false;
+        /* Se aceptan las dos formas: la respuesta cruda de
+           `getPermisosBombeo()` (anidada en `rolDetalle`) y el objeto ya
+           resuelto que usa la vista (`permisos`), que aplana las banderas.
+           Exigir solo la primera hacía que el permiso nunca se concediera. */
+        const d = p.rolDetalle || {};
+        return d.puedeCambiarEstadoEnProceso === true
+            || p.cambiarEstadoEnProceso === true;
+    }
+
     /* ---------- ESTADO DERIVADO DE UNA LÍNEA (regla única) ----------
        El estado de una línea NO se guarda en BomLineas ni se escribe: se deriva
        SIEMPRE de los estados vigentes de sus bombas
@@ -1237,9 +1362,16 @@ const SPApi = (function () {
        salió el color sin tener que adivinarlo. */
     function aplicarUltimoEstado(item, ultimos) {
         const codigo = codigoBombaDeTitulo(item.Title);
+        /* `Estado` de la FILA (BomEstaciones) es la condición administrativa:
+           `en proceso` = pendiente de comisionamiento, `disponible` = lista.
+           Se conserva aparte porque la línea siguiente lo pisa con el estado
+           OPERATIVO del último reporte, que es otra cosa. Sin este campo, la
+           app no podría distinguir «sin reportes» de «sin comisionar». */
+        const estadoEstacion = String(item.Estado == null ? "" : item.Estado);
         const dato = codigo ? (ultimos || {})[codigo] : null;
-        if (!dato) return item;
+        if (!dato) return Object.assign({}, item, { EstadoEstacion: estadoEstacion });
         return Object.assign({}, item, {
+            EstadoEstacion: estadoEstacion,
             Estado: dato.estado,
             /* `formulario` o `bitacora`: dice de dónde salió el color, para
                que la ficha pueda explicarlo sin adivinarlo. */
@@ -2089,8 +2221,8 @@ const SPApi = (function () {
         if (rolesCache) return Promise.resolve(rolesCache);
         return getListItemsResiliente(LS_ROLES,
             ["Id", "Title", "Descripcion", "PuedeRegistrar", "PuedeEditarExistentes",
-                "PuedeEditarDiagrama", "SoloVista", "TajosPermitidos", "EsSistema",
-                "Orden", "Notas"])
+                "PuedeEditarDiagrama", "PuedeCambiarEstadoEnProceso", "SoloVista",
+                "TajosPermitidos", "EsSistema", "Orden", "Notas"])
             .then(filas => {
                 const mapa = {};
                 (filas || []).forEach(f => {
@@ -2103,6 +2235,13 @@ const SPApi = (function () {
                         puedeRegistrar: siNo(f.PuedeRegistrar),
                         puedeEditarExistentes: siNo(f.PuedeEditarExistentes),
                         puedeEditarDiagrama: siNo(f.PuedeEditarDiagrama),
+                        /* Permiso NUEVO (v15.98): habilitar una bomba que
+                           está `en proceso`. Por defecto NO. La columna se
+                           crea sola si falta: `getListItemsResiliente` va
+                           quitando columnas ante un 400, así que una lista
+                           antigua no rompe la lectura, solo devuelve
+                           `undefined` aquí, que `siNo()` convierte en false. */
+                        puedeCambiarEstadoEnProceso: siNo(f.PuedeCambiarEstadoEnProceso),
                         soloVista: siNo(f.SoloVista),
                         tajos: txt(f.TajosPermitidos).split(/[,;|]/).map(x => x.trim()).filter(Boolean),
                         esSistema: siNo(f.EsSistema),
@@ -2124,6 +2263,12 @@ const SPApi = (function () {
 
     function invalidarRoles() {
         rolesCache = null;
+        /* El permiso efectivo se resuelve contra BomRoles y se guarda en
+           `permisosCache`. Sin esta limpieza, apagar
+           `PuedeCambiarEstadoEnProceso` en la lista no surtía efecto hasta
+           recargar la página entera: la vista seguía autorizando con el
+           valor viejo. */
+        permisosCache = null;
     }
 
     /* Resuelve el rol por nombre. Tolerante: si el rol no existe en el
@@ -2214,6 +2359,12 @@ const SPApi = (function () {
                 && (!nativo || nativo.editar);
             const puedeDiagrama = !soloVista
                 && !!definicion && definicion.puedeEditarDiagrama && escrituraGlobal;
+            /* Permiso de comisionamiento: NO se deriva de registrar ni de
+               editar. Es una facultad aparte y explícita del rol. */
+            const puedeComisionar = !soloVista
+                && !!definicion && definicion.puedeCambiarEstadoEnProceso === true
+                && escrituraGlobal
+                && (!nativo || nativo.editar);
 
             /* Tajos: SOLO los del rol. La columna por persona se eliminó en
                v14.45 porque duplicaba la definición del rol sin aportar nada;
@@ -2238,6 +2389,7 @@ const SPApi = (function () {
                     puedeRegistrar: definicion.puedeRegistrar,
                     puedeEditarExistentes: definicion.puedeEditarExistentes,
                     puedeEditarDiagrama: definicion.puedeEditarDiagrama,
+                    puedeCambiarEstadoEnProceso: definicion.puedeCambiarEstadoEnProceso === true,
                     soloVista: definicion.soloVista,
                     esSistema: definicion.esSistema
                 } : null,
@@ -2247,6 +2399,7 @@ const SPApi = (function () {
                 registrar: puedeRegistrar,
                 editarExistentes: puedeEditar,
                 editarDiagrama: puedeDiagrama,
+                cambiarEstadoEnProceso: puedeComisionar,
                 lecturaGlobal,
                 escrituraGlobal,
                 tajos,
@@ -4916,6 +5069,9 @@ const SPApi = (function () {
         getCortesReporte,
         codigoBombaDeTitulo,
         normalizarEstadoBomba,
+        esBombaEnProceso,
+        puedeCambiarEstadoEnProceso,
+        comisionarBomba,
         getAdjuntosItem,
         getGeoJson,
         getCurvasSecado,

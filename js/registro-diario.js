@@ -131,7 +131,12 @@
         lecturaGlobal: true,
         escrituraGlobal: true,
         puedeEscribirLista: true, // EffectiveBasePermissions.AddListItems
-        nativo: null
+        nativo: null,
+        /* Permiso EFECTIVO del rol para habilitar una bomba pendiente de
+           comisionamiento. Se resuelve desde
+           `BomRoles.PuedeCambiarEstadoEnProceso` en la capa REST y se aplana
+           aquí porque el resto de la vista no conoce `rolDetalle`. */
+        cambiarEstadoEnProceso: false
     };
 
     /* Un tajo concreto está permitido si no hay lista, o si está incluida.
@@ -196,6 +201,7 @@
                 lecturaGlobal: p.lecturaGlobal !== false,
                 escrituraGlobal: p.escrituraGlobal !== false,
                 puedeEscribirLista: !(p.nativo && p.nativo.agregar === false),
+                cambiarEstadoEnProceso: p.cambiarEstadoEnProceso === true,
                 nativo: p.nativo || null,
                 tajos: (p.tajos || []).slice(),
                 verificadoEn: new Date().toISOString(),
@@ -325,6 +331,11 @@
                 permisos.lecturaGlobal = cache.lecturaGlobal !== false;
                 permisos.escrituraGlobal = cache.escrituraGlobal !== false;
                 permisos.puedeEscribirLista = cache.puedeEscribirLista !== false;
+                /* El permiso de comisionamiento SÍ se cachea: es del rol, no
+                   del estado de la red, y sin él un supervisor no podría
+                   habilitar una bomba durante un corte. La escritura real
+                   sigue exigiendo conexión. */
+                permisos.cambiarEstadoEnProceso = cache.cambiarEstadoEnProceso === true;
                 permisos.nativo = cache.nativo || null;
                 permisos.sinRed = true;
                 permisos.sinVerificar = true;
@@ -379,6 +390,7 @@
             permisos.lecturaGlobal = p.lecturaGlobal !== false;
             permisos.escrituraGlobal = p.escrituraGlobal !== false;
             permisos.puedeEscribirLista = !(p.nativo && p.nativo.agregar === false);
+            permisos.cambiarEstadoEnProceso = p.cambiarEstadoEnProceso === true;
             permisos.nativo = p.nativo || null;
             permisos.sinRed = false;
             permisos.sinVerificar = false;
@@ -864,6 +876,11 @@
                 tajoId: String(f.tajo || "").trim(),
                 ubicacion: nombre,
                 estado: f.estado || "",
+                /* Condición administrativa de la fila de BomEstaciones. `en
+                   proceso` = pendiente de comisionamiento. Se propaga aparte
+                   porque `estado` de la estación es el operativo y la app los
+                   confunde si solo viaja uno. */
+                estadoEstacion: f.estado || "",
                 posicion: String(f.posicion || "").trim()
             });
         });
@@ -984,12 +1001,73 @@
         return "Fondo";
     }
 
+    /* Condición ADMINISTRATIVA de cada bomba según BomEstaciones.Estado
+       (`en proceso` = pendiente de comisionamiento, `disponible`/`operativo`
+       = habilitada).
+
+       FUENTE: `SPApi.getEstacionesBombeo()`, la lista real. NO sirve
+       `getMapaEstaciones()`: ese JSON estático trae un campo `estado` con
+       códigos operativos («DI», «NO») que NO es el estado de la fila y hacía
+       que la 5000339 pareciera comisionada.
+
+       Se carga una vez y se memoriza: los recorridos de CONFIG no declaran
+       esta condición y el pintado es síncrono. */
+    var estadoEstacionPorBomba = Object.create(null);
+    var estadoEstacionCargado = false;
+    var estadoEstacionCargando = null;
+
+    function indiceEstadoEstacion() {
+        return estadoEstacionPorBomba;
+    }
+
+    /* Carga el mapa código → Estado de BomEstaciones. Idempotente: las
+       llamadas concurrentes comparten la misma promesa. */
+    function cargarEstadoEstacion() {
+        if (estadoEstacionCargado) return Promise.resolve(estadoEstacionPorBomba);
+        if (estadoEstacionCargando) return estadoEstacionCargando;
+        var api = window.SPApi;
+        if (!api || typeof api.getEstacionesBombeo !== "function") {
+            return Promise.resolve(estadoEstacionPorBomba);
+        }
+        estadoEstacionCargando = api.getEstacionesBombeo().then(function (lista) {
+            var arr = Array.isArray(lista) ? lista : (lista && lista.value) || [];
+            var idx = Object.create(null);
+            arr.forEach(function (f) {
+                if (!f) return;
+                var cod = codigoNumerico(f.Equipo || f.Bomba || f.Title);
+                if (!cod) return;
+                var crudo = String(f.EstadoEstacion || f.Estado || "").trim();
+                if (!crudo || idx[cod]) return;
+                idx[cod] = crudo;
+            });
+            estadoEstacionPorBomba = idx;
+            estadoEstacionCargado = true;
+            estadoEstacionCargando = null;
+            return idx;
+        }).catch(function (error) {
+            /* Sin dato no se bloquea: un falso bloqueo impediría capturar
+               bombas válidas. Se reintenta en el próximo refresco. */
+            estadoEstacionCargando = null;
+            console.warn("[Registro diario] No se pudo leer BomEstaciones.Estado: "
+                + (error && error.message));
+            return estadoEstacionPorBomba;
+        });
+        return estadoEstacionCargando;
+    }
+
+    /* Fuerza una relectura (tras comisionar o al refrescar datos). */
+    function invalidarEstadoEstacion() {
+        estadoEstacionCargado = false;
+        estadoEstacionCargando = null;
+        estadoEstacionPorBomba = Object.create(null);
+    }
+
     /* Construye el modelo del tajo desde los recorridos: líneas con sus
        equipos y la lista de bombas ÚNICAS (una bomba compartida aparece una
        sola vez, aunque la usen dos recorridos). */
     function construirModelo(tajo) {
         var recs = recorridosDe(tajo);
-
+        var estadoEstaciones = indiceEstadoEstacion();
         /* Estado vigente = el más reciente entre `BomRegistrosForm` y
            `BomBitacoraEstados`, resuelto por `getEstadoVigentePorBomba()`.
            Se aplica sobre el código numérico.
@@ -1021,6 +1099,11 @@
                         lineaTramo: b.linea || "",
                         estado: res.etiqueta || ETQ_NO_REPORTADO,
                         estadoNorm: res.norm,
+                        /* La condición de comisionamiento es ADMINISTRATIVA y
+                           vigente, no histórica: una bomba en proceso sigue
+                           sin poder capturar horas aunque se consulte una
+                           fecha anterior. */
+                        estadoEstacion: estadoEstaciones[cod] || "",
                         estadoFecha: res.cuando || null,
                         estadoOrigen: res.origen || "",
                         estadoMotivo: codMotivoH,
@@ -1046,6 +1129,13 @@
                     lineaTramo: b.linea || "",
                     estado: e.estado || "sin estado",
                     estadoNorm: normalizarEstado(e.estado),
+                    /* Condición administrativa de BomEstaciones: `en proceso`
+                       significa pendiente de comisionamiento. Se acepta tanto
+                       la clave normalizada (`EstadoEstacion`) como el `Estado`
+                       crudo de la fila, porque el mapeo intermedio no siempre
+                       la propaga. */
+                    estadoEstacion: estadoEstaciones[cod]
+                        || b.EstadoEstacion || b.Estado || "",
                     /* `cuando` es el contrato nuevo; `fecha` se conserva por
                        compatibilidad con los consumidores antiguos. */
                     estadoFecha: e.cuando || e.fecha || null,
@@ -1133,6 +1223,11 @@
                         estadoOrigen: e.estadoOrigen,
                         estadoMotivo: e.estadoMotivo,
                         estadoMotivoTexto: e.estadoMotivoTexto,
+                        /* Condición ADMINISTRATIVA de la fila de BomEstaciones
+                           (`en proceso` = pendiente de comisionamiento,
+                           `disponible` = habilitada). Es distinta de `estado`,
+                           que es el estado operativo del último reporte. */
+                        estadoEstacion: e.estadoEstacion || e.estadoEstacionCrudo || "",
                         noReportado: !!e.noReportado,
                         lineas: [],
                         compartida: false,
@@ -2139,6 +2234,21 @@
            (que significa «aún no lo has guardado tú»). */
         var esNoRep = !!e.noReportado;
         if (esNoRep) color = COLOR_NO_REPORTADO.fg;
+        /* CONDICIÓN ADMINISTRATIVA: una bomba en proceso no está «sin
+           estado». Presentarla así hacía creer que solo faltaba reportarla,
+           cuando en realidad no puede capturar horas todavía. */
+        var esProceso = !!(e.estadoEstacion && window.SPApi
+            && typeof SPApi.esBombaEnProceso === "function"
+            && SPApi.esBombaEnProceso(e.estadoEstacion));
+        if (esProceso) {
+            color = COLORES["en proceso"] || color;
+        }
+        /* La banda de la tarjeta mide ~136 px: ahí no cabe la etiqueta
+           completa. El nombre largo va en el title y el aria-label. */
+        var etqEstado = esProceso
+            ? "Pendiente de comisionamiento"
+            : (esNoRep ? ETQ_NO_REPORTADO : etiquetaEstado(e.estado));
+        var etqCorta = esProceso ? "Sin comisionar" : etqEstado;
         var compartida = n.compartida && e.compartida !== false && n.lineas.length > 1;
 
         var x = n.x - TARJETA_W / 2;
@@ -2151,11 +2261,11 @@
         partes.push('<g class="rd-bomba" data-bomba="' + escapar(n.codigo) + '" '
             + 'tabindex="0" role="button" '
             + 'aria-label="' + escapar("Bomba " + n.codigo + ", "
-                + (esNoRep ? ETQ_NO_REPORTADO : etiquetaEstado(e.estado))
+                + etqEstado
                 + (reg ? ", ya reportada" : ", pendiente de registro")) + '">');
         partes.push("<title>" + escapar("Bomba " + n.codigo + " · " + lineaTxt
             + " · Nivel " + n.nivel + " · "
-            + (esNoRep ? ETQ_NO_REPORTADO : etiquetaEstado(e.estado))
+            + etqEstado
             + (reg
                 ? " · " + (normalizarTurno(reg.turno) || "Día completo")
                 : " · Pendiente de registro")) + "</title>");
@@ -2212,7 +2322,7 @@
             + escapar(color) + '"/>');
         partes.push('<text class="rd-tarjeta-estado-txt" x="' + (x + 31) + '" y="'
             + (y + 63.5) + '" fill="' + escapar(color) + '">'
-            + escapar(esNoRep ? ETQ_NO_REPORTADO : etiquetaEstado(e.estado)) + "</text>");
+            + escapar(etqCorta) + "</text>");
         /* Etiqueta DERECHA de la franja de estado. Regla estricta (v14.80):
              · Nunca se muestra «Vigente ref.»: sin dato, el espacio queda en
                blanco.
@@ -6283,6 +6393,7 @@
             + '            aria-label="Cerrar"><i class="fas fa-times" aria-hidden="true"></i></button>'
             + '  </div>'
             + '  <div class="rd-modal-cuerpo rd-cuerpo-estado">'
+            + bloqueoComisionamientoHtml(b, "estado")
             + (enCola
                 ? '<div class="rd-estado-en-cola"><i class="fas fa-clock" aria-hidden="true"></i>'
                     + " Hay un reporte de estado en cola para esta bomba: se enviará"
@@ -6368,6 +6479,25 @@
             }
             if (ev.target.closest("[data-rd-cerrar]")) { cerrarModalEstado(); return; }
             if (ev.target.closest("[data-rd-enviar-estado]")) {
+                /* BLOQUEO POR COMISIONAMIENTO (v15.98). Se revalida AQUÍ, en
+                   el único camino al POST, y no solo al pintar el aviso: si
+                   los permisos cambiaron con el modal abierto, o si la bomba
+                   pasó a `en proceso` entre medias, no se escribe. */
+                var com = comisionamientoDe(b);
+                if (com.pendiente && !puedeComisionarAhora()) {
+                    mostrarToast("No tienes permiso para cambiar el estado de una "
+                        + "bomba pendiente de comisionamiento. Solicita la "
+                        + "intervención de un supervisor autorizado.", "error");
+                    return;
+                }
+                if (com.pendiente) {
+                    /* Con permiso: confirmación explícita + observación
+                       obligatoria del comisionamiento. */
+                    confirmarComisionamiento(b, com.estadoEstacion, function (obs) {
+                        enviarEstadoDesdeModal(modal, b, sel, obs);
+                    });
+                    return;
+                }
                 enviarEstadoDesdeModal(modal, b, sel);
             }
         });
@@ -6426,7 +6556,60 @@
         }
     }
 
-    function enviarEstadoDesdeModal(modal, b, sel) {
+    /* Confirmación específica del COMISIONAMIENTO.
+       Pide una observación (obligatoria) y avisa de la consecuencia: al
+       guardar, la bomba deja de estar bloqueada para captura de horas.
+       Solo se llega aquí con el permiso efectivo ya comprobado. */
+    function confirmarComisionamiento(b, estadoEstacion, alConfirmar) {
+        var api = window.SPApi;
+        var obsPrevia = "";
+        var campo = document.querySelector("[data-rd-comentario]");
+        if (campo) obsPrevia = String(campo.value || "").trim();
+
+        if (!(window.Confirmar && typeof window.Confirmar.pedir === "function")) {
+            /* Sin el componente de confirmación no se inventa un flujo
+               silencioso: se usa el confirm nativo y se exige observación. */
+            var txt = "Bomba " + b.codigo + " · " + nombreTajo(estado.tajo)
+                + "\n\nEsta bomba está pendiente de comisionamiento "
+                + "(BomEstaciones.Estado = " + (estadoEstacion || "en proceso") + ").\n"
+                + "Al confirmar se HABILITARÁ la captura de horas.\n\n"
+                + "Observación del comisionamiento: " + (obsPrevia || "(sin observación)");
+            if (!window.confirm(txt)) return;
+            alConfirmar(obsPrevia);
+            return;
+        }
+
+        window.Confirmar.pedir({
+            titulo: "Habilitar bomba para captura de horas",
+            texto: "La bomba <b>" + escapar(b.codigo) + "</b> está pendiente de "
+                + "comisionamiento (<code>" + escapar(estadoEstacion || "en proceso")
+                + "</code>).<br><br>Al guardar el estado se <b>habilitará la captura "
+                + "de horas</b> para esta bomba y quedará registrado tu usuario y la "
+                + "fecha de habilitación.<br><br>"
+                + (obsPrevia
+                    ? "Observación: <i>" + escapar(obsPrevia) + "</i>"
+                    : "Escribe el motivo del comisionamiento en «Comentario» antes de continuar."),
+            confirmar: "Habilitar bomba",
+            tipo: "aviso"
+        }).then(function (ok) {
+            if (!ok) return;
+
+            if (obsPrevia) { alConfirmar(obsPrevia); return; }
+
+            /* Sin observación: se pide en un prompt simple, porque el
+               comisionamiento debe quedar trazado y no se puede inventar. */
+            var obs = window.prompt("Observación del comisionamiento (obligatoria):", "");
+            obs = String(obs == null ? "" : obs).trim();
+            if (!obs) {
+                mostrarToast("El comisionamiento necesita una observación para "
+                    + "quedar trazado. No se envió nada.", "aviso");
+                return;
+            }
+            alConfirmar(obs);
+        });
+    }
+
+    function enviarEstadoDesdeModal(modal, b, sel, observacionComision) {
         var elegido = String(sel.estado || "").trim();
         if (!elegido) {
             mostrarToast("Selecciona el estado de la bomba antes de enviar.", "aviso");
@@ -6436,6 +6619,12 @@
         var comentarioEl = modal.querySelector("[data-rd-comentario]");
         var motivo = elegido === "Operativo" ? "" : String((motivoSel && motivoSel.value) || "");
         var comentario = String((comentarioEl && comentarioEl.value) || "").trim();
+        /* En un comisionamiento manda la observación confirmada: es la que
+           queda en la bitácora como motivo de la habilitación. */
+        if (observacionComision) {
+            comentario = "[COMISIONAMIENTO] " + observacionComision
+                + (comentario ? " · " + comentario : "");
+        }
 
         /* MOTIVO OBLIGATORIO en Standby y Down. Un cambio a Standby o Down sin
            causa no se puede analizar después (ni en el historial ni en los
@@ -6594,6 +6783,27 @@
             if (estado.estadosPorBomba && estado.estadosPorBomba[evento.bomba]) {
                 estado.estadosPorBomba[evento.bomba].itemId = (res && res.ID) || 0;
             }
+
+            /* COMISIONAMIENTO (v15.98). Solo tras el POST confirmado: si
+               falla, no se habilita nada. Se hace DESPUÉS de la bitácora para
+               que la transición desde «en proceso» quede registrada aunque el
+               segundo paso falle; en ese caso se avisa y se puede reintentar
+               el cambio de estado sin duplicar el evento. */
+            var comision = (observacionComision && comisionamientoDe(b).pendiente)
+                ? api.comisionarBomba(estado.tajo, evento.bomba)
+                    .then(function (r) { return r; })
+                    .catch(function (err) {
+                        mostrarToast("El estado se registró, pero NO se pudo "
+                            + "habilitar la captura de horas: "
+                            + ((err && err.message) || err), "error");
+                        return null;
+                    })
+                : Promise.resolve(null);
+
+            return comision.then(function (resComision) {
+            /* Tras comisionar, el índice local sigue diciendo «en proceso»:
+               se invalida para que un nuevo clic ya no muestre el bloqueo. */
+            if (resComision) invalidarEstadoEstacion();
             /* El evento real ya viaja a la caché de la bitácora. Al soltar el
                pendiente y releer, el feed muestra la fila de SharePoint (con
                su ID) sin duplicar. */
@@ -6608,9 +6818,12 @@
             if (estado.modo === "matriz") refrescarBitacora();
             repintarVistaActiva();
             ocultarGuardando();
-            mostrarToast("Estado reportado · " + evento.bomba + " · "
-                + evento.estado, "ok");
+            mostrarToast(resComision
+                ? "Bomba " + evento.bomba + " habilitada · ya permite registrar horas."
+                : "Estado reportado · " + evento.bomba + " · " + evento.estado,
+                "ok");
             return res;
+            });
         }).catch(function (error) {
             /* El POST no confirmó: se revierte el reflejo optimista y el
                evento pasa a la cola local. Nada se pierde. */
@@ -6702,12 +6915,157 @@
         });
     }
 
+    /* ============================================================
+       BOMBAS PENDIENTES DE COMISIONAMIENTO (v15.98)
+       ------------------------------------------------------------
+       Una bomba está pendiente de comisionamiento cuando
+       `BomEstaciones.Estado` es `en proceso`. Es un dato persistido, no una
+       deducción: no se mira si tiene reportes, ni si se pinta gris, ni si
+       aparece como «Sin estado».
+
+       REGLAS
+         · HORAS: nadie registra horas, ni técnicos ni supervisores. Primero
+           hay que habilitarla cambiando su estado.
+         · ESTADO: solo quien tenga `PuedeCambiarEstadoEnProceso` en su rol
+           (permiso efectivo, no el nombre del rol).
+
+       La comprobación vive aquí, en el punto único de apertura, para que
+       valga para el clic del diagrama, el teclado y cualquier futura entrada. */
+    function comisionamientoDe(bomba) {
+        var api = window.SPApi;
+        if (!bomba || !api || typeof api.esBombaEnProceso !== "function") {
+            return { pendiente: false };
+        }
+        /* `b.estadoEstacion` es el valor CRUDO de BomEstaciones.Estado que
+           publica `getEstacionesBombeo()`. No es `b.estado`, que es el estado
+           OPERATIVO vigente y puede ser «sin estado». */
+        var crudo = bomba.estadoEstacion;
+        if (crudo == null || crudo === "") {
+            /* Sin el dato crudo no se puede afirmar que esté pendiente: no se
+               bloquea. Un falso bloqueo impediría capturar bombas válidas. */
+            return { pendiente: false };
+        }
+        return { pendiente: api.esBombaEnProceso(crudo), estadoEstacion: crudo };
+    }
+
+    function puedeComisionarAhora() {
+        var api = window.SPApi;
+        if (!api || typeof api.puedeCambiarEstadoEnProceso !== "function") return false;
+        return api.puedeCambiarEstadoEnProceso(permisos);
+    }
+
+    /* Aviso de bloqueo de HORAS. Devuelve el HTML o "" si no aplica. */
+    function bloqueoComisionamientoHtml(b, modo) {
+        var c = comisionamientoDe(b);
+        if (!c.pendiente) return "";
+
+        if (modo === "estado") {
+            var puede = puedeComisionarAhora();
+            if (puede) {
+                /* Con permiso: se explica QUÉ va a pasar antes de enviar. */
+                return '<div class="rd-aviso-comision is-autorizado" role="status">'
+                    + '<i class="fas fa-circle-check" aria-hidden="true"></i>'
+                    + '<div><b>Bomba pendiente de comisionamiento</b>'
+                    + "<span>Al guardar el estado se HABILITARÁ la captura de horas "
+                    + "para esta bomba. La habilitación queda registrada con su "
+                    + "usuario y la fecha.</span></div></div>";
+            }
+            return '<div class="rd-aviso-comision is-bloqueado" role="alert">'
+                + '<i class="fas fa-lock" aria-hidden="true"></i>'
+                + '<div><b>Sin permiso para comisionar</b>'
+                + "<span>No tienes permiso para cambiar el estado de una bomba "
+                + "pendiente de comisionamiento. Solicita la intervención de un "
+                + "supervisor autorizado.</span></div></div>";
+        }
+
+        /* Modo horas: bloqueo total, con o sin permiso de comisionar. */
+        return '<div class="rd-aviso-comision is-bloqueado" role="alert">'
+            + '<i class="fas fa-hourglass-half" aria-hidden="true"></i>'
+            + '<div><b>Bomba pendiente de comisionamiento</b>'
+            + "<span>Esta bomba aún no ha sido comisionada. No es posible registrar "
+            + "horas hasta que un supervisor autorizado habilite su operación.</span>"
+            + '<span class="rd-aviso-comision-accion">Usa <b>Reportar estado</b> '
+            + "para habilitarla.</span></div></div>";
+    }
+
+    /* Modal informativo de SOLO LECTURA para una bomba pendiente de
+       comisionamiento pulsada desde «Horas operativas». No construye ningún
+       control de captura: es imposible crear un registro desde aquí. */
+    function mostrarBloqueoComisionamiento(b, estadoEstacion) {
+        var modal = $("[data-rd-modal]");
+        if (!modal) return;
+        estado.bombaAbierta = null;
+        estado.sucio = false;
+
+        var api = window.SPApi;
+        var conPermiso = puedeComisionarAhora();
+        var etiqueta = (estadoEstacion || "en proceso");
+        var nivel = nivelTexto(b.nivel, "");
+        var lineaTxt = (b.lineas || []).join(" / ");
+
+        modal.innerHTML = ''
+            + '<div class="rd-modal-caja rd-modal-caja-estado" role="document">'
+            + '  <div class="rd-modal-head">'
+            + '    <div class="rd-modal-head-txt">'
+            + '      <h2 class="rd-modal-titulo">Bomba ' + escapar(b.codigo) + "</h2>"
+            + '      <p class="rd-modal-meta">' + escapar(nombreTajo(estado.tajo))
+            + (lineaTxt ? " · " + escapar(lineaTxt) : "")
+            + (nivel ? " · " + escapar(nivel) : "")
+            + "</p>"
+            + "    </div>"
+            + '    <span class="rd-modal-estado is-proceso">'
+            + '<i class="fas fa-hourglass-half" aria-hidden="true"></i> En proceso</span>'
+            + '    <button type="button" class="rd-modal-cerrar" data-rd-cerrar '
+            + '            aria-label="Cerrar"><i class="fas fa-times" aria-hidden="true"></i></button>'
+            + "  </div>"
+            + '  <div class="rd-modal-cuerpo rd-cuerpo-estado">'
+            + '    <div class="rd-aviso-comision is-bloqueado" role="alert">'
+            + '      <i class="fas fa-hourglass-half" aria-hidden="true"></i>'
+            + '      <div>'
+            + "        <b>Bomba pendiente de comisionamiento</b>"
+            + "        <span>Esta bomba aún no ha sido comisionada. No es posible "
+            + "registrar horas hasta que un supervisor autorizado habilite su "
+            + "operación.</span>"
+            + '        <span class="rd-aviso-comision-accion">Estado en BomEstaciones: '
+            + escapar(etiqueta) + ".</span>"
+            + "      </div>"
+            + "    </div>"
+            + (conPermiso
+                ? '<p class="rd-aviso-comision-pie">Tienes permiso para habilitarla. '
+                    + "Cambia a <b>Reportar estado</b> y guarda el estado de la bomba.</p>"
+                : '<p class="rd-aviso-comision-pie">Solicita la intervención de un '
+                    + "supervisor autorizado para habilitar esta bomba.</p>")
+            + "  </div>"
+            + '  <div class="rd-modal-pie">'
+            + '    <button type="button" class="rd-btn rd-btn-primario" data-rd-cerrar>'
+            + "Entendido</button>"
+            + "  </div>"
+            + "</div>";
+
+        modal.hidden = false;
+        modal.removeAttribute("aria-hidden");
+        document.body.classList.add("rd-modal-abierto");
+    }
+
     function abrirModal(codigo) {
         var b = null;
         for (var i = 0; i < estado.bombas.length; i++) {
             if (estado.bombas[i].codigo === codigo) { b = estado.bombas[i]; break; }
         }
         if (!b) return;
+
+        /* En modo «horas» una bomba pendiente de comisionamiento NO abre el
+           formulario editable: no se crea ningún registro en BomRegistrosForm.
+           Se muestra el aviso en un modal de solo lectura. */
+        if (estado.modo !== "estado") {
+            var cHoras = comisionamientoDe(b);
+            if (cHoras.pendiente) {
+                if (typeof mostrarBloqueoComisionamiento === "function") {
+                    mostrarBloqueoComisionamiento(b, cHoras.estadoEstacion);
+                }
+                return;
+            }
+        }
 
         /* En modo «estado» el modal es otro: compacto, sin horas, sin turno
            y sin panel 3D. Se delega antes de construir el formulario largo. */
@@ -7904,6 +8262,18 @@
 
     /* Encola (o reemplaza) un registro y repinta. No toca SharePoint. */
     function encolarRegistro(codigo, datos, bomba) {
+        /* ÚLTIMA GUARDA antes de persistir. La cola es el punto donde un dato
+           queda en el dispositivo; una bomba sin comisionar no debe entrar ni
+           siquiera aquí, aunque la llamada venga de un modal abierto antes del
+           cambio de estado. */
+        var comisionCola = comisionamientoDe(bomba || { codigo: codigo,
+            estadoEstacion: indiceEstadoEstacion()[codigoNumerico(codigo)] || "" });
+        if (comisionCola.pendiente) {
+            mostrarToast("Bomba " + codigo + " pendiente de comisionamiento: "
+                + "no se registran horas hasta que un supervisor autorizado "
+                + "habilite su operación.", "error");
+            return null;
+        }
         /* El permiso se valida AQUÍ también, no solo en la interfaz: la cola
            es el último punto antes de que un dato quede en el dispositivo, y
            un perfil degradado (o con el tajo fuera de su alcance) no debe
@@ -8890,6 +9260,16 @@
     }
 
     function ejecutarGuardadoHoras(modal, boton, b, v) {
+        /* REVALIDACIÓN AL GUARDAR (obligatoria).
+           La guarda de `abrirModal` protege el clic, pero no cubre: un modal
+           que quedó abierto de antes, un cambio de rol en caliente, ni una
+           llamada directa. Si la bomba está pendiente de comisionamiento no se
+           escribe ni se encola: se avisa y se corta aquí. */
+        var comisionHoras = comisionamientoDe(b);
+        if (comisionHoras.pendiente) {
+            mostrarBloqueoComisionamiento(b, comisionHoras.estadoEstacion);
+            return;
+        }
         /* Sin conexión: no se intenta red. Se encola directamente.
            ARRANQUE EN FRÍO OFFLINE (v14.68): esta rama es la que debe
            alcanzarse tras cerrar y reabrir la app sin Wi-Fi. Antes no se
@@ -10041,11 +10421,16 @@
             resuelto = true;
             clearTimeout(limite);
             estado.estaciones = est;
-            iniciar();
-            setTimeout(intentarSincronizacion, 900);
-            /* La compuerta arranca cuando ya hay datos: su primer tick solo
-               memoriza el sello, no recarga nada. */
-            setTimeout(arrancarGate, 2500);
+            /* El comisionamiento vive en BomEstaciones, no en el JSON del
+               mapa: se espera su lectura ANTES del primer pintado para que una
+               bomba en proceso no aparezca como comisionada. Si falla, el
+               arranque sigue igual. */
+            cargarEstadoEstacion().then(function () {
+                iniciar();
+                setTimeout(intentarSincronizacion, 900);
+                setTimeout(arrancarGate, 2500);
+            });
+            return;
         }).catch(function () {
             if (resuelto) return;
             resuelto = true;
@@ -11487,8 +11872,41 @@
                 registrar: permisos.registrar,
                 editarExistentes: permisos.editarExistentes,
                 puedeEscribir: puedeEscribirAhora(),
-                origen: permisos.origen
+                origen: permisos.origen,
+                cambiarEstadoEnProceso: permisos.cambiarEstadoEnProceso
             };
+        },
+        /* ---------- Comisionamiento: verificación en consola ----------
+           Permite comprobar la regla completa sin alterar BomUsers:
+           `RegistroDiario.comisionamiento("5000339")` devuelve la condición
+           persistida, si el usuario actual puede habilitarla y si el
+           diagrama la está tratando como pendiente. */
+        comisionamiento: function (codigo) {
+            var cod = codigoNumerico(codigo);
+            var ocupado = null;
+            (estado.bombas || []).forEach(function (b) {
+                if (codigoNumerico(b.codigo) === cod) ocupado = b;
+            });
+            var crudo = ocupado ? ocupado.estadoEstacion : "";
+            var api = window.SPApi || {};
+            return {
+                codigo: cod,
+                estadoEstacion: crudo || "",
+                pendiente: typeof api.esBombaEnProceso === "function"
+                    ? api.esBombaEnProceso(crudo) : false,
+                puedeComisionar: puedeComisionarAhora(),
+                rol: permisos.rol || "",
+                enDiagrama: !!ocupado,
+                bloqueoHoras: ocupado
+                    ? bloqueoComisionamientoHtml(ocupado, "horas") !== "" : false
+            };
+        },
+        /* Simula el rol para pruebas de aceptación SIN tocar SharePoint.
+           `origen` en el resultado indica si se aplicó en caliente. */
+        simularPermisoComision: function (valor) {
+            permisos.cambiarEstadoEnProceso = valor === true;
+            pintarDiagrama();
+            return permisos.cambiarEstadoEnProceso;
         },
         /* Fuerza una relectura del rol (útil en pruebas y tras cambiar la
            fila de BomUsers). */

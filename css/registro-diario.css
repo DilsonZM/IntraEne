@@ -4857,3 +4857,73 @@ html:not([data-rd-cargando-listo]) [data-rd-error] { display: none; }
     background: #f1f5f9;
     color: #334155;
 }
+
+/* ============================================================
+   COMISIONAMIENTO DE BOMBAS (v15.98)
+   ------------------------------------------------------------
+   Aviso dentro del modal cuando la bomba está pendiente de
+   comisionamiento. Dos variantes: bloqueado (rojo) y autorizado
+   (verde). Nunca se comunica solo por color: cada bloque lleva
+   icono y texto.
+   ============================================================ */
+
+.rd-aviso-comision {
+    display: flex;
+    gap: 11px;
+    align-items: flex-start;
+    padding: 12px 14px;
+    margin: 0 0 14px;
+    border-radius: 8px;
+    border: 1px solid;
+    font-size: .8rem;
+    line-height: 1.45;
+}
+
+.rd-aviso-comision > i {
+    flex: 0 0 auto;
+    font-size: 1rem;
+    margin-top: 1px;
+}
+
+.rd-aviso-comision > div { display: flex; flex-direction: column; gap: 3px; }
+.rd-aviso-comision b { font-size: .82rem; }
+.rd-aviso-comision span { font-weight: 400; }
+
+.rd-aviso-comision-accion {
+    margin-top: 3px;
+    font-size: .75rem;
+    opacity: .85;
+}
+
+.rd-aviso-comision.is-bloqueado {
+    background: #fdf3ef;
+    border-color: #BC3D17;
+    color: #8a2c11;
+}
+
+.rd-aviso-comision.is-bloqueado > i { color: #BC3D17; }
+
+.rd-aviso-comision.is-autorizado {
+    background: #eaf5ec;
+    border-color: #30903A;
+    color: #23602a;
+}
+
+.rd-aviso-comision.is-autorizado > i { color: #30903A; }
+
+.rd-aviso-comision-pie {
+    margin: 0 0 6px;
+    color: #6b7681;
+    font-size: .76rem;
+    line-height: 1.45;
+}
+
+/* Chip de estado del modal para «en proceso». */
+.rd-modal-estado.is-proceso {
+    background: #eef0f2;
+    color: #4a5560;
+}
+
+@media (max-width: 520px) {
+    .rd-aviso-comision { padding: 10px 11px; font-size: .77rem; }
+}
