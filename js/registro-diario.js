@@ -3809,6 +3809,110 @@
         return ultimoReportadoCache[cod] || null;
     }
 
+    /* Nombre del nivel de una bomba para la MATRIZ de monitoreo.
+       Devuelve "" cuando no hay nivel Y el tajo no declara sumidero, para que
+       el llamador muestre «Nivel no configurado».
+
+       Configuración: `CONFIG.geometria.matrizMonitoreo.nivelSumidero`. Solo
+       los tajos listados ahí convierten la ausencia de nivel en «Sumidero»;
+       nunca se aplica de forma global ni se inventa una cota. */
+    function nivelFilaMatriz(tajo, codigo, nivelModelo) {
+        var propio = String(nivelModelo || "").trim();
+        if (!propio) propio = nivelConfiguradoBomba(codigo, "");
+        if (propio) return propio;
+        var cfg = (window.CONFIG && CONFIG.geometria
+            && CONFIG.geometria.matrizMonitoreo
+            && CONFIG.geometria.matrizMonitoreo.nivelSumidero) || {};
+        var clave = normalizarClaveTajo(tajo);
+        for (var k in cfg) {
+            if (normalizarClaveTajo(k) === clave) return String(cfg[k]);
+        }
+        return "";
+    }
+
+    /* Agrupa las bombas de un tajo en FILAS por nivel.
+       - Columnas: las líneas del tajo, en su orden de flujo.
+       - Filas: los niveles presentes, ordenados de Fondo hacia arriba.
+       - Una celda sin bomba NO es un estado: es un hueco (`vacia: true`) que
+         se pinta neutro, no es interactivo y no cuenta.
+       - Un equipo COMPARTIDO (misma bomba en dos líneas del mismo nivel) ocupa
+         una sola celda que abarca las dos columnas y se cuenta UNA vez. */
+    function filasPorNivelMatriz(t, tajo) {
+        var lineas = t.lineas;
+        var colIndex = Object.create(null);
+        lineas.forEach(function (l, i) { colIndex[l.esquema] = i; });
+
+        /* Mapa nivel → { celdas: [ {col, span, equipo} ] }. Se recorre en el
+           orden de las líneas para que la cuadrícula quede alineada. */
+        var filas = [];
+        var porNivel = Object.create(null);
+
+        var filaDe = function (nivel) {
+            if (porNivel[nivel]) return porNivel[nivel];
+            var f = { nivel: nivel, celdas: [], orden: nivelOrden(nivel) };
+            porNivel[nivel] = f;
+            filas.push(f);
+            return f;
+        };
+
+        lineas.forEach(function (l) {
+            var i = colIndex[l.esquema];
+            l.equipos.forEach(function (e) {
+                var nivel = nivelFilaMatriz(tajo, e.codigo, e.nivel);
+                var etiqueta = nivel || "Nivel no configurado";
+                var f = filaDe(etiqueta);
+                /* ¿Ya hay una celda de este equipo en ESTA fila? Entonces es
+                   compartido: se amplía el span en vez de duplicarlo. */
+                var previa = null;
+                f.celdas.forEach(function (c) {
+                    if (!c.vacia && String(c.equipo.codigo) === String(e.codigo)) previa = c;
+                });
+                if (previa) {
+                    previa.span = Math.max(previa.span, i - previa.col + 1);
+                    previa.compartida = true;
+                    return;
+                }
+                f.celdas.push({ col: i, span: 1, equipo: e, vacia: false });
+            });
+        });
+
+        /* Orden de filas: Fondo primero (nivelOrden lo lleva a −∞), luego los
+           numéricos de menor a mayor, y «Nivel no configurado» al final. */
+        filas.sort(function (a, b) {
+            if (a.orden !== b.orden) return a.orden - b.orden;
+            return String(a.nivel).localeCompare(String(b.nivel), "es", { sensitivity: "base" });
+        });
+
+        /* Se rellenan los HUECOS: cada fila debe tener una celda por columna
+           del tajo, para que la cuadrícula quede alineada y el hueco conserve
+           su espacio. Un hueco no es un estado ni permite captura. */
+        filas.forEach(function (f) {
+            var ocupadas = Object.create(null);
+            f.celdas.forEach(function (c) {
+                for (var k = 0; k < c.span; k++) ocupadas[c.col + k] = true;
+            });
+            for (var i = 0; i < lineas.length; i++) {
+                if (ocupadas[i]) continue;
+                /* Con filtro de bomba, los huecos de otras columnas no aportan:
+                   se omiten para no dibujar una cuadrícula casi vacía. */
+                if (matrizFilBomba) continue;
+                f.celdas.push({ col: i, span: 1, equipo: null, vacia: true });
+            }
+            f.celdas.sort(function (a, b) { return a.col - b.col; });
+        });
+
+        return filas;
+    }
+
+    /* Esquema de línea de una celda del cuerpo. Una celda compartida abarca
+       varias columnas: se informa el esquema de su PRIMERA línea, que es lo que
+       usa `data-rd-matriz-linea` para filtros y depuración. */
+    function l0EsquemaPara(celda, t) {
+        var i = celda && typeof celda.col === "number" ? celda.col : 0;
+        var l = t && t.lineas && t.lineas[i];
+        return l ? (l.esquema || l.id || "") : "";
+    }
+
     /* Construye el panorama: una entrada por tajo con sus líneas y bombas. */
     function construirMatriz() {
         var tajos = tajosDisponibles();
@@ -3834,6 +3938,9 @@
             /* `noreportado` se cuenta aparte: no es un estado operativo y no
                debe sumarse a `otro` en las píldoras de resumen. */
             var cuenta = { operativo: 0, standby: 0, down: 0, otro: 0, noreportado: 0 };
+            /* Los equipos compartidos aparecen en varias líneas (L5 y L6), pero
+               son UN solo equipo: se cuentan una única vez por código. */
+            var contados = Object.create(null);
             var lineas = modelo.lineas.map(function (l) {
                 var equipos = l.equipos.filter(function (e) {
                     if (!matrizFilBomba) return true;
@@ -3841,6 +3948,8 @@
                 }).map(function (e) {
                     var est = estadoDeBombaMatriz(e.codigo, e.estado);
                     var noRep = !!est.noReportado;
+                    var yaContado = !!contados[String(e.codigo)];
+                    contados[String(e.codigo)] = true;
                     /* Una celda «en carga» no se cuenta todavía: el corte aún
                        no ha llegado y contarla como «No reportado» daría una
                        cifra que luego cambia sola. */
@@ -3852,7 +3961,7 @@
                             enCola: estadoEnCola(e.codigo) };
                     }
                     var clase = noRep ? "noreportado" : claseMatriz(est.norm);
-                    cuenta[clase] += 1;
+                    if (!yaContado) cuenta[clase] += 1;
                     return {
                         codigo: e.codigo,
                         corto: cortoCodigo(e.codigo),
@@ -3907,13 +4016,10 @@
 
             if (!lineas.length) return;
 
-            global.operativo += cuenta.operativo;
-            global.standby += cuenta.standby;
-            global.down += cuenta.down;
-            global.otro += cuenta.otro;
-            global.noreportado = (global.noreportado || 0) + cuenta.noreportado;
-
-            salida.push({
+            /* Filas por nivel: es lo que da la distribución solicitada
+               (columnas = líneas, filas = niveles, 1.ª columna = nombre del
+               nivel). Los conteos y los estados no cambian. */
+            var tajoDatos = {
                 tajo: tajo,
                 nombre: nombreTajo(tajo),
                 cuenta: cuenta,
@@ -3923,7 +4029,15 @@
                    Se expone para que la grilla les dé 2 columnas. */
                 ancho: lineas.length >= 5 ? 2 : 1,
                 lineas: lineas
-            });
+            };
+            tajoDatos.filas = filasPorNivelMatriz(tajoDatos, tajo);
+            salida.push(tajoDatos);
+
+            global.operativo += cuenta.operativo;
+            global.standby += cuenta.standby;
+            global.down += cuenta.down;
+            global.otro += cuenta.otro;
+            global.noreportado = (global.noreportado || 0) + cuenta.noreportado;
         });
 
         /* Con filtro de bomba el panorama se reduce a su tajo: una sola
@@ -4748,24 +4862,37 @@
                 + '<i class="rd-matriz-punto" style="background:#dc2626" aria-hidden="true"></i>' + t.cuenta.down
                 + "</span>";
 
-            /* Fila de ENCABEZADOS de línea: fondo neutro, punto del color del
-               estado derivado y borde inferior grueso. Es un encabezado
-               técnico, NO un equipo: solo las bombas llevan bloque sólido. */
-            var heads = t.lineas.map(function (l) {
-                var sinDatoLinea = l.clave === "sin" ? ' data-sin-dato="1"' : "";
-                return '<div class="rd-matriz-lhead"' + sinDatoLinea + ">"
-                    + '<i class="rd-matriz-ldot" style="background:' + l.color + '" aria-hidden="true"></i>'
-                    + '<span class="rd-matriz-lnom">' + escapar(l.esquema) + "</span>"
-                    + "</div>";
-            }).join("");
+            /* Fila de ENCABEZADOS: 1.ª columna estrecha con la etiqueta
+               «Nivel», luego una columna por línea. Es un encabezado técnico,
+               NO un equipo: solo las bombas llevan bloque sólido. */
+            var heads = '<div class="rd-matriz-lhead rd-matriz-lhead-nivel">'
+                + '<span class="rd-matriz-lnom">Nivel</span></div>'
+                + t.lineas.map(function (l) {
+                    var sinDatoLinea = l.clave === "sin" ? ' data-sin-dato="1"' : "";
+                    return '<div class="rd-matriz-lhead"' + sinDatoLinea + ">"
+                        + '<i class="rd-matriz-ldot" style="background:' + l.color + '" aria-hidden="true"></i>'
+                        + '<span class="rd-matriz-lnom">' + escapar(l.esquema) + "</span>"
+                        + "</div>";
+                }).join("");
 
-            var cols = t.lineas.map(function (l) {
-                var celdas = l.equipos.map(function (e) {
+            /* CUERPO: una fila por nivel. La celda de la izquierda es la
+               etiqueta del nivel; las demás son bombas o huecos. */
+            var filasHtml = t.filas.map(function (f) {
+                var celdas = f.celdas.map(function (c) {
+                    /* HUECO: no hay bomba en ese nivel y esa línea. No es un
+                       estado, no es interactivo y no cuenta. */
+                    if (c.vacia) {
+                        return '<div class="rd-matriz-hueco" aria-hidden="true">'
+                            + escapar((CONFIG.geometria && CONFIG.geometria.matrizMonitoreo
+                                && CONFIG.geometria.matrizMonitoreo.etiquetaSinBomba) || "—")
+                            + "</div>";
+                    }
+                    var e = c.equipo;
                     /* «No reportado» tiene su propio color: gris muy claro
                        tirando a blanco, para no confundirse con un estado real
                        ni con el gris de «sin estado» del modo en vivo. */
                     var esNoRep = e.clase === "noreportado";
-                    var c = esNoRep ? COLOR_NO_REPORTADO : MATRIZ_COLOR[e.clase];
+                    var col = esNoRep ? COLOR_NO_REPORTADO : MATRIZ_COLOR[e.clase];
                     var esHistorico = !esNoRep && !e.cargando
                         && e.estado.origen === "historico";
                     /* «Sin dato» del modo en vivo: la bomba no tiene NINGÚN
@@ -4776,38 +4903,45 @@
                         : etiquetaEstado(e.estado.etiqueta);
                     var titulo = e.codigo + " · " + etqCelda
                         + " · " + textoNivelBomba(e.codigo, e.nivel)
+                        + (c.compartida ? " · compartida entre líneas" : "")
                         + (esHistorico
                             ? " · último estado reportado"
                                 + (e.estado.cuando ? " " + horaBitacora(e.estado.cuando) : "")
                             : "");
                     /* La celda lleva el estado como atributo para que el
-                       filtro pueda atenuarla sin recalcular nada. */
+                       filtro pueda atenuarla sin recalcular nada. El nivel ya
+                       NO se repite dentro: está en la fila. */
                     return '<button type="button" class="rd-matriz-celda"'
                         + ' data-rd-matriz-celda="' + escapar(e.codigo) + '"'
                         + ' data-rd-matriz-tajo="' + escapar(t.tajo) + '"'
-                        + ' data-rd-matriz-linea="' + escapar(l.esquema) + '"'
+                        + ' data-rd-matriz-linea="' + escapar(l0EsquemaPara(c, t)) + '"'
+                        + (c.span > 1 ? ' data-rd-matriz-span="' + c.span + '"' : "")
+                        + (c.compartida ? ' data-rd-matriz-compartida="1"' : "")
                         + (sinDato ? ' data-rd-matriz-sin-dato="1"' : "")
                         + (esNoRep ? ' data-rd-matriz-noreportado="1"' : "")
                         + (esHistorico ? ' data-rd-matriz-historico="1"' : "")
                         + ' data-rd-matriz-estado="' + e.clase + '"'
-                        + ' style="background:' + c.bg + ';color:' + c.fg
-                        + (esNoRep ? ";border:1px solid " + c.borde : "") + '"'
+                        + ' style="grid-column:' + (c.col + 2)
+                        + ' / span ' + c.span
+                        + ';background:' + col.bg + ';color:' + col.fg
+                        + (esNoRep ? ";border:1px solid " + col.borde : "") + '"'
                         + ' title="' + escapar(titulo) + '">'
                         + escapar(e.corto)
                         + (e.enCola ? '<i class="rd-matriz-cola" aria-hidden="true"></i>' : "")
-                        /* NIVEL EN LA CELDA: dato administrable de
-                           BomEstaciones. Sin nivel configurado se dice, no se
-                           deja el hueco ni se inventa un valor. */
-                        + '<span class="rd-matriz-nivel">'
-                        + escapar(textoNivelBomba(e.codigo, e.nivel)) + "</span>"
+                        + (c.compartida ? '<span class="rd-matriz-comp">L5/L6</span>' : "")
                         + "</button>";
                 }).join("");
 
-                return '<div class="rd-matriz-col">' + celdas + "</div>";
+                return '<div class="rd-matriz-fila">'
+                    + '<div class="rd-matriz-nivelcelda" title="'
+                    + escapar(f.nivel) + '">' + escapar(f.nivel) + "</div>"
+                    + celdas
+                    + "</div>";
             }).join("");
 
             return '<article class="rd-matriz-tajo" data-matriz-tajo="' + escapar(t.tajo) + '"'
                 + ' data-lineas="' + t.lineas.length + '"'
+                + ' data-filas="' + t.filas.length + '"'
                 + (t.ancho > 1 ? ' data-ancho="2"' : "")
                 + ">"
                 + '<header class="rd-matriz-tajo-head">'
@@ -4816,7 +4950,7 @@
                 + "</header>"
                 + '<div class="rd-matriz-matriz" style="--cols:' + t.lineas.length + '">'
                 + '  <div class="rd-matriz-heads">' + heads + "</div>"
-                + '  <div class="rd-matriz-cols">' + cols + "</div>"
+                + '  <div class="rd-matriz-filas">' + filasHtml + "</div>"
                 + "</div>"
                 + "</article>";
         }).join("");

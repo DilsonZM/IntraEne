@@ -1246,26 +1246,30 @@
 .rd-matriz-grid {
     display: grid;
     grid-template-columns: repeat(var(--matriz-cols, 3), minmax(0, 1fr));
-    grid-auto-rows: minmax(0, 1fr);
+    /* ALTURA AUTOMÁTICA por tarjeta: cada tajo ocupa el alto de sus filas
+       reales. Antes `minmax(0, 1fr)` las estiraba a todas por igual y dejaba
+       espacio vacío en las de una sola fila (CRS, Embalse 140). */
+    grid-auto-rows: auto;
     gap: 8px;
     align-content: start;
+    align-items: start;
     min-height: 0;
     width: 100%;
-    flex: 1 1 auto;
-    /* NUNCA scroll: si algo no cabe se comprime, no se desborda. */
-    overflow: hidden;
+    flex: 0 0 auto;
+    overflow: visible;
 }
 
 .rd-matriz-tajo {
     display: flex;
     flex-direction: column;
     gap: 5px;
-    padding: 7px 8px 8px;
+    padding: 6px 8px 7px;
     border: 1px solid #E2E8EC;
     border-radius: 12px;
     background: #ffffff;
     box-shadow: 0 1px 3px rgba(15, 23, 42, .05);
     min-width: 0;
+    /* Sin `min-height`: la tarjeta mide lo que midan sus filas. */
     min-height: 0;
     overflow: hidden;
     transition: opacity .18s ease;
@@ -1336,13 +1340,35 @@
     gap: 0;
     min-width: 0;
     min-height: 0;
-    flex: 1 1 auto;
-    overflow: hidden;
+    flex: 0 0 auto;
+    /* Sin `overflow: hidden`: recortaba las filas cuando el tajo tenía más
+       niveles que alto disponible. Cada tarjeta crece lo que necesita. */
+    overflow: visible;
+}
+/* En pantallas pequeñas la matriz se desplaza en horizontal en lugar de
+   comprimir las celdas hasta volverlas ilegibles. El desplazamiento vive
+   dentro de la tarjeta, así no arrastra la página entera. */
+.rd-matriz-matriz {
+    overflow-x: auto;
+    overflow-y: visible;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+}
+@media (max-width: 900px) {
+    .rd-matriz-heads,
+    .rd-matriz-fila {
+        /* Ancho mínimo por columna para que el código y el nivel se lean. */
+        grid-template-columns: 58px repeat(var(--cols, 3), minmax(74px, 1fr));
+        min-width: max-content;
+    }
 }
 .rd-matriz-heads,
-.rd-matriz-cols {
+.rd-matriz-fila {
     display: grid;
-    grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr));
+    /* 1.ª columna: etiqueta del nivel. Ancho suficiente para «Sumidero» y
+       «-180 N» sin recortar; el resto es una columna por línea. `--cols` lo
+       pone el JS con el número real de líneas. */
+    grid-template-columns: 64px repeat(var(--cols, 3), minmax(0, 1fr));
     gap: 4px;
     min-width: 0;
 }
@@ -1356,6 +1382,19 @@
     padding-bottom: 5px;
     margin-bottom: 5px;
     border-bottom: 1px solid #cbd5e1;
+}
+/* La celda «Nivel» de la cabecera no lleva color ni punto: nombra la columna. */
+.rd-matriz-lhead-nivel {
+    background: transparent;
+    border-bottom: 3px solid transparent;
+    justify-content: flex-start;
+    padding-left: 2px;
+}
+.rd-matriz-lhead-nivel .rd-matriz-lnom {
+    font-size: 10px;
+    letter-spacing: .06em;
+    color: #64748b;
+    text-transform: uppercase;
 }
 .rd-matriz-lhead {
     display: flex;
@@ -1384,24 +1423,71 @@
     text-overflow: ellipsis;
 }
 
-/* ---- CELDAS DE BOMBA: bloques sólidos de alto contraste ----
-   Solo las bombas llevan color de relleno. `flex: 1` con `max-height`
-   permite que crezcan para aprovechar el alto de la fila sin llegar nunca a
-   desbordar (lo que provocaría scroll interno o recorte). */
-.rd-matriz-cols {
-    align-items: stretch;
-    align-content: start;
-    min-height: 0;
-    flex: 1 1 auto;
-    overflow: hidden;
-}
-.rd-matriz-col {
+/* ---- CUERPO: una fila por nivel ----
+   Antes era una columna por línea con las bombas apiladas; ahora la fila es el
+   nivel y la celda de la izquierda lo nombra. El nivel NO se repite dentro de
+   la celda de la bomba. */
+.rd-matriz-filas {
     display: flex;
     flex-direction: column;
     gap: 4px;
     min-width: 0;
     min-height: 0;
+    flex: 0 0 auto;
+    overflow: visible;
+}
+.rd-matriz-fila {
+    align-items: stretch;
+    min-height: 0;
+}
+/* Etiqueta del nivel: estrecha, alineada a la izquierda y legible. */
+.rd-matriz-nivelcelda {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    padding: 0 2px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: .01em;
+    color: #475569;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
     overflow: hidden;
+    text-overflow: ellipsis;
+}
+/* HUECO: no hay bomba en ese nivel y esa línea. Neutro, sin interacción.
+   No representa Down, ni En proceso, ni falta de reporte, ni falta de dato. */
+.rd-matriz-hueco {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 30px;
+    border-radius: 6px;
+    background: #F4F6F8;
+    border: 1px dashed #DFE5EA;
+    color: #B6BFC8;
+    font-size: 12px;
+    font-weight: 700;
+    user-select: none;
+    pointer-events: none;
+}
+/* Marca de equipo compartido entre dos líneas (misma bomba, mismo nivel). */
+.rd-matriz-comp {
+    position: absolute;
+    right: 3px;
+    bottom: 1px;
+    font-size: 8px;
+    font-weight: 800;
+    letter-spacing: .02em;
+    opacity: .72;
+    pointer-events: none;
+}
+
+/* Celdas: alto uniforme DENTRO de cada tajo, sin estirar la tarjeta. */
+.rd-matriz-fila .rd-matriz-celda {
+    flex: 0 0 auto;
+    min-height: 30px;
+    max-height: none;
 }
 
 .rd-matriz-celda {
@@ -2301,7 +2387,7 @@
     .rd-matriz-tajo-nom { font-size: .64rem; }
     .rd-matriz-celda { min-height: 22px; font-size: 12.5px; }
     .rd-matriz-lnom { font-size: 10px; }
-    .rd-matriz-col { gap: 3px; }
+    .rd-matriz-filas { gap: 3px; }
     .rd-matriz-heads { padding-bottom: 4px; margin-bottom: 4px; }
     .rd-matriz-lhead { padding: 1px 2px; }
     /* El historial compite por el mismo alto: se comprime sin perder las
@@ -2317,7 +2403,7 @@
     .rd-matriz-celda { min-height: 19px; font-size: 11.5px; }
     .rd-matriz-lnom { font-size: 9.5px; }
     .rd-matriz-tajo { padding: 5px 6px 6px; }
-    .rd-matriz-col { gap: 2px; }
+    .rd-matriz-filas { gap: 2px; }
     .rd-bit-ev .rd-bit-fila4 { display: none; }
     .rd-bit-ev { padding: 4px 6px 5px; }
     .rd-bit-titulo { font-size: .66rem; }

@@ -1123,6 +1123,26 @@ const CONFIG = {
              demás líneas del mapa (OREGANAL, PATILLA, COMUNEROS, RET-T100,
              EJE-T100, ANNEX y los tramos sueltos LIN-xx) conservan su
              configuración: no se tocan porque no vienen en los esquemas. */
+        /* ---------- PRESENTACIÓN DE LA MATRIZ DE MONITOREO ----------
+           Cómo se agrupan las bombas en filas por nivel. Es SOLO presentación:
+           no cambia la topología, ni las coordenadas, ni los cálculos.
+
+           `nivelSumidero`: tajos donde una bomba SIN nivel numérico está en el
+           sumidero. Se declara EXPLÍCITAMENTE por tajo —nunca de forma
+           global— para no convertir en «Sumidero» cualquier dato faltante de
+           otro tajo, ni inventar una cota. Solo aplica cuando el tajo aparece
+           en esta lista; el resto conserva «Nivel no configurado». */
+        matrizMonitoreo: {
+            nivelSumidero: {
+                "CRS": "Sumidero",
+                "Embalse 140": "Sumidero"
+            },
+            /* Orden de las filas cuando el nivel es texto libre. `Fondo` va
+               primero porque es el punto más bajo del bombeo. Los niveles
+               numéricos se ordenan solos por su valor. */
+            etiquetaSinBomba: "—"
+        },
+
         recorridos: [
             /* ================= TABACO =================
                3 tuberías físicas. Cada una arranca en el sumidero de
