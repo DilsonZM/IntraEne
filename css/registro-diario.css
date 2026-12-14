@@ -1649,6 +1649,38 @@
 .rd-matriz-tipo.is-sumergible { color: #00AFAA; }
 .rd-matriz-tipo.is-sin-motor { color: #64748b; }
 
+/* ---------- Etiqueta de TIPO DE MOTOR (v16.22) ----------
+   Dos usos: junto al título de los formularios (horas, Down y estado) y en la
+   esquina superior derecha de la tarjeta del diagrama. Color neutro, tipografía
+   pequeña, sin competir con el estado ni con el código.
+   No usa el color de estado: el tipo de motor es un dato fijo del activo. */
+.rd-etq-motor {
+    display: inline-block;
+    margin-left: 7px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    border: 1px solid currentColor;
+    font-size: .64em;
+    font-weight: 700;
+    letter-spacing: .03em;
+    line-height: 1.45;
+    vertical-align: middle;
+    white-space: nowrap;
+}
+.rd-etq-motor.is-electrica { color: #00649E; background: #EDF4FA; }
+.rd-etq-motor.is-diesel { color: #763F84; background: #F5EDF8; }
+
+/* En el SVG del diagrama la etiqueta es texto: sin fondo ni borde, solo tono. */
+.rd-tarjeta-motor {
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: .03em;
+    opacity: .85;
+    pointer-events: none;
+}
+.rd-tarjeta-motor.is-electrica { fill: #00649E; }
+.rd-tarjeta-motor.is-diesel { fill: #763F84; }
+
 /* Celdas: alto uniforme DENTRO de cada tajo, sin estirar la tarjeta. */
 .rd-matriz-fila .rd-matriz-celda {
     flex: 0 0 auto;

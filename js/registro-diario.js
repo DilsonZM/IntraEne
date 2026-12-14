@@ -934,6 +934,38 @@
         return m ? m[1] : s;
     }
 
+    /* Claves de bomba VÁLIDAS de una fila de BomEstaciones.
+       `Title` es el código real; `Equipo` lo repite con prefijo en algunas
+       filas, pero en otras trae basura de carga manual (`"1"`, `"2"`,
+       `"Bomba EWP 110"`, `"B1"`). Antes se indexaba por `Equipo` primero, así
+       que esas filas quedaban invisibles: la bomba 5000110 aparecía en la
+       matriz por su recorrido, pero su nivel no se encontraba aquí y la ficha
+       decía «Nivel no configurado».
+
+       Ahora se aceptan SOLO claves con forma de código de bomba:
+       `\d{7}(-\d+)?` o `BOM-\d+`. Se devuelven sin duplicados y `Title`
+       siempre primero, porque es la fuente más fiable. */
+    function clavesDeFilaEstacion(f) {
+        if (!f) return [];
+        var out = [];
+        var vistos = Object.create(null);
+        var agregar = function (crudo) {
+            var s = String(crudo == null ? "" : crudo).trim();
+            if (!s) return;
+            var cand = [s, codigoNumerico(s)];
+            for (var i = 0; i < cand.length; i++) {
+                var c = String(cand[i] || "").trim();
+                if (!c || vistos[c]) continue;
+                if (!/^\d{7}(-\d+)?$/.test(c) && !/^BOM-\d+$/i.test(c)) continue;
+                vistos[c] = 1;
+                out.push(c);
+            }
+        };
+        agregar(f.Title);
+        agregar(f.Equipo);
+        return out;
+    }
+
     /* Nivel de un recorrido. El de las bombas es el que manda. */
     function nivelDeRecorrido(r) {
         return (r.bombas && r.bombas[0] && r.bombas[0].nivel) || "";
@@ -1046,11 +1078,14 @@
             var idx = Object.create(null);
             arr.forEach(function (f) {
                 if (!f) return;
-                var cod = codigoNumerico(f.Equipo || f.Bomba || f.Title);
-                if (!cod) return;
                 var crudo = String(f.EstadoEstacion || f.Estado || "").trim();
-                if (!crudo || idx[cod]) return;
-                idx[cod] = crudo;
+                if (!crudo) return;
+                /* Mismo criterio que en los niveles: todas las claves válidas
+                   de la fila, no solo `Equipo` (que en 18 filas es "1",
+                   "Bomba EWP 110"… y dejaba la bomba sin estado). */
+                clavesDeFilaEstacion(f).forEach(function (cod) {
+                    if (!idx[cod]) idx[cod] = crudo;
+                });
             });
             estadoEstacionPorBomba = idx;
             estadoEstacionCargado = true;
@@ -1105,10 +1140,15 @@
             var idx = Object.create(null);
             arr.forEach(function (f) {
                 if (!f) return;
-                var cod = codigoNumerico(f.Equipo || f.Bomba || f.Title);
-                if (!cod) return;
                 var nv = String(f.Nivel == null ? "" : f.Nivel).trim();
-                if (nv) idx[cod] = nv;
+                if (!nv) return;
+                /* Se indexa por TODAS las claves válidas de la fila (Title y,
+                   si tiene forma de código, Equipo). Antes solo se usaba
+                   `Equipo`, y las 18 filas cuyo Equipo es "1", "Bomba EWP 110",
+                   etc. nunca entraban en el índice. */
+                clavesDeFilaEstacion(f).forEach(function (cod) {
+                    if (!idx[cod]) idx[cod] = nv;
+                });
             });
             estado.nivelesPorBomba = idx;
             NIVELES_CARGADOS = true;
@@ -1193,6 +1233,25 @@
         }
     }
 
+    /* Etiqueta discreta para los encabezados de formulario. Solo dos valores:
+       Eléctrica (incluye electrosumergible) y Diésel. Si el tipo está vacío,
+       sin identificar o sin coincidencia devuelve "" y NO se pinta nada: ni
+       interrogación, ni guion, ni «Sin definir». No se deduce el tipo. */
+    function etiquetaMotorFormulario(codigo) {
+        var etq = etiquetaTipoMotorBomba(codigo);
+        if (etq === "Eléctrica" || etq === "Electrosumergible") return "Eléctrica";
+        if (etq === "Diésel") return "Diésel";
+        return "";
+    }
+
+    function htmlEtiquetaMotor(codigo) {
+        var t = etiquetaMotorFormulario(codigo);
+        if (!t) return "";
+        var clase = t === "Diésel" ? "is-diesel" : "is-electrica";
+        return '<span class="rd-etq-motor ' + clase + '">' + escapar(t) + "</span>";
+    }
+
+
     /* ---------- TIPO DE MOTOR (maestro `BomActivos`) ----------
        Tres estados distintos que NO se deben confundir:
 
@@ -1242,7 +1301,9 @@
         if (etq === "Eléctrica") return { letra: "E", clase: "is-electrica", titulo: "Motor eléctrico" };
         if (etq === "Diésel") return { letra: "D", clase: "is-diesel", titulo: "Motor diésel" };
         if (etq === "Electrosumergible") return { letra: "S", clase: "is-sumergible", titulo: "Motor electrosumergible" };
-        return { letra: "?", clase: "is-sin-motor", titulo: "Sin motor identificado" };
+        /* «Sin motor identificado» NO lleva marca: el espacio queda vacío para
+           no insinuar un tipo que el maestro no declara. */
+        return null;
     }
 
     function cargarTipoMotorBomba() {
@@ -2516,6 +2577,18 @@
         /* Código en negrita y subtítulo de línea */
         partes.push('<text class="rd-tarjeta-codigo" x="' + (x + 48) + '" y="'
             + (y + 28) + '">' + escapar(n.codigo) + "</text>");
+        /* TIPO DE MOTOR en la tarjeta del diagrama: etiqueta discreta arriba a
+           la derecha, junto al código, para verse SIN abrir la bomba. Solo se
+           pinta si hay tipo identificado (Eléctrica o Diésel); si no, el espacio
+           queda vacío: nada de interrogación, guion ni «Sin definir». */
+        (function () {
+            var etqMot = etiquetaMotorFormulario(n.codigo);
+            if (!etqMot) return;
+            partes.push('<text class="rd-tarjeta-motor '
+                + (etqMot === "Diésel" ? "is-diesel" : "is-electrica")
+                + '" x="' + (x + TARJETA_W - 12) + '" y="' + (y + 17)
+                + '" text-anchor="end">' + escapar(etqMot) + "</text>");
+        })();
         partes.push('<text class="rd-tarjeta-linea' + (compartida ? " is-compartida" : "")
             + '" x="' + (x + 48) + '" y="' + (y + 42) + '">'
             + escapar(compartida
@@ -5384,12 +5457,12 @@
             + escapar(textoNivelBomba(codigo, "")) + "</dd></div>"
             /* ACCIONAMIENTO: dato administrable. Sin definir se dice
                explícitamente y no se deduce del nombre ni del código. */
-            + "  <div><dt>Accionamiento</dt><dd"
-            + (accionamientoDeBomba(codigo) ? "" : ' class="is-sin-nivel"') + ">"
-            + escapar(textoAccionamientoBomba(codigo)) + "</dd></div>"
             /* TIPO DE MOTOR: dato de Ellipse vía BomActivos. Se distinguen
                cuatro escenarios (valor, sin motor identificado, sin
-               coincidencia y error de carga) para no inventar el tipo. */
+               coincidencia y error de carga) para no inventar el tipo.
+               La fila «Accionamiento» se retiró de la ficha (v16.22): el
+               accionamiento se edita en el panel de administración y aquí solo
+               se muestra el tipo de motor, que es el dato de Ellipse. */
             + "  <div><dt>Tipo de motor</dt><dd"
             + (("Eléctrica|Diésel|Electrosumergible").indexOf(etiquetaTipoMotorBomba(codigo)) !== -1
                 ? "" : ' class="is-sin-nivel"') + ">"
@@ -6820,7 +6893,8 @@
             + '<div class="rd-modal-caja rd-modal-caja-estado" role="document">'
             + '  <div class="rd-modal-head">'
             + '    <div class="rd-modal-head-txt">'
-            + '      <h2 class="rd-modal-titulo">Bomba ' + escapar(b.codigo) + '</h2>'
+            + '      <h2 class="rd-modal-titulo">Bomba ' + escapar(b.codigo)
+            + htmlEtiquetaMotor(b.codigo) + '</h2>'
             + '      <p class="rd-modal-meta">' + escapar(nombreTajo(estado.tajo))
             + " · " + escapar(b.lineas.join(" / "))
             + (nivelTexto(b.nivel, "") ? " · " + escapar(nivelTexto(b.nivel, "")) : "")
@@ -7514,7 +7588,8 @@
             + '<div class="rd-modal-caja rd-modal-caja-estado" role="document">'
             + '  <div class="rd-modal-head">'
             + '    <div class="rd-modal-head-txt">'
-            + '      <h2 class="rd-modal-titulo">Bomba ' + escapar(b.codigo) + "</h2>"
+            + '      <h2 class="rd-modal-titulo">Bomba ' + escapar(b.codigo)
+            + htmlEtiquetaMotor(b.codigo) + "</h2>"
             + '      <p class="rd-modal-meta">' + escapar(nombreTajo(estado.tajo))
             + (lineaTxt ? " · " + escapar(lineaTxt) : "")
             + (nivel ? " · " + escapar(nivel) : "")
@@ -7785,7 +7860,7 @@
             + '  <div class="rd-modal-head">'
             + '    <div class="rd-modal-head-txt">'
             + '      <h2 class="rd-modal-titulo" id="rd-modal-titulo">Bomba '
-            + escapar(b.codigo) + "</h2>"
+            + escapar(b.codigo) + htmlEtiquetaMotor(b.codigo) + "</h2>"
             + '      <p class="rd-modal-meta">' + escapar(nombreTajo(estado.tajo))
             + " · Línea " + escapar(lineaTxt) + " · Nivel " + escapar(nivel || "”")
             + " · " + escapar(fechaLarga(estado.fecha))
