@@ -1443,7 +1443,10 @@
 .rd-matriz-matriz {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
+    /* La matriz ocupa todo el ancho de la tarjeta: las celdas conservan su
+       medida fija y el sobrante se reparte en las separaciones (v16.18). */
+    align-items: stretch;
+    width: 100%;
     gap: 0;
     min-width: 0;
     min-height: 0;
@@ -1476,15 +1479,20 @@
 .rd-matriz-heads,
 .rd-matriz-fila {
     display: grid;
-    /* ANCHO COMÚN DE CELDA (v16.17): la primera columna es la etiqueta del
-       nivel y el resto son columnas de ancho FIJO `--rd-celda-ancho`. Nada de
-       `1fr`: el ancho de una celda no depende del número de líneas ni del
-       ancho de la tarjeta, así La Puente mide igual que CRS o EWP.
-       `max-content` deja que el sobrante quede blanco a la derecha, y
-       `justify-content: start` pega la matriz a la izquierda. */
+    /* DISTRIBUCIÓN EN EL ANCHO DEL PANEL (v16.18).
+       Las columnas conservan su ancho fijo `--rd-celda-ancho` (88 px): no se
+       estiran ni cambian según el número de líneas. El espacio sobrante de la
+       tarjeta se reparte en las SEPARACIONES gracias a
+       `justify-content: space-between`, así la matriz ocupa todo el ancho
+       disponible en lugar de quedar como un bloque flotando.
+
+       `width: 100%` es necesario para que `space-between` tenga el ancho
+       completo donde repartir; encabezados y cuerpo llevan la misma regla, de
+       modo que siguen formando una única cuadrícula alineada. */
     grid-template-columns: var(--rd-nivel-col, 72px) repeat(var(--cols, 3), var(--rd-celda-ancho, 88px));
-    justify-content: start;
-    gap: var(--rd-gap, 6px);
+    justify-content: space-between;
+    width: 100%;
+    gap: 0 var(--rd-gap, 6px);
     min-width: 0;
 }
 
@@ -1549,7 +1557,10 @@
 .rd-matriz-filas {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
+    /* El cuerpo ocupa todo el ancho de la tarjeta para que su cuadrícula
+       coincida columna a columna con la de los encabezados (v16.18). */
+    align-items: stretch;
+    width: 100%;
     gap: var(--rd-gap, 4px);
     min-width: 0;
     min-height: 0;
@@ -1606,6 +1617,19 @@
     opacity: .72;
     pointer-events: none;
 }
+/* ACCIONAMIENTO en la celda: una sola letra discreta en la esquina. No
+   compite con el código ni con el estado; el color del fondo sigue mandando. */
+.rd-matriz-acc {
+    position: absolute;
+    top: 2px;
+    left: 4px;
+    font-size: clamp(8px, .5vw + 4px, 10.5px);
+    font-weight: 600;
+    letter-spacing: .02em;
+    opacity: .62;
+    pointer-events: none;
+    line-height: 1;
+}
 
 /* Celdas: alto uniforme DENTRO de cada tajo, sin estirar la tarjeta. */
 .rd-matriz-fila .rd-matriz-celda {
@@ -1651,6 +1675,19 @@
     flex-direction: column;
     gap: 0;
     line-height: 1.1;
+}
+/* EXCEPCIÓN COMPARTIDAS (v16.20): 231 y 294 abarcan dos columnas.
+   Antes se anclaba un ancho fijo de 182 px (88 + 6 + 88), pero desde que el
+   sobrante de la tarjeta se reparte en las separaciones el hueco real entre
+   tracks es mucho mayor: la celda se quedaba cortada y no llegaba a cubrir su
+   segunda columna.
+
+   Ahora se deja que la celda LLENE su área de grid (`stretch`), de modo que su
+   ancho es siempre 88 + separación real + 88, cualquiera que sea el reparto.
+   Sigue siendo una sola celda y se cuenta una sola vez. */
+.rd-matriz-celda[data-rd-matriz-span="2"] {
+    justify-self: stretch;
+    width: 100%;
 }
 .rd-matriz-nivel {
     display: block;

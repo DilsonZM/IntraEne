@@ -114,6 +114,152 @@
     line-height: 1.5;
     color: #55636f;
 }
+
+/* ---------- pestaña Bombas: alta y accionamiento (v16.19) ----------
+   Formulario en rejilla fluida: dos columnas cuando hay ancho, una sola en
+   tableta y móvil. Sin alturas fijas para no recortar el texto de ayuda. */
+.rd-admin-bloque {
+    margin: 0 0 22px;
+    padding: 14px 16px 16px;
+    border: 1px solid #E2E8EC;
+    border-radius: 12px;
+    background: #ffffff;
+}
+.rd-admin-bloque:last-child { margin-bottom: 0; }
+.rd-admin-h3 {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0 0 12px;
+    font-size: .86rem;
+    font-weight: 700;
+    color: #0f172a;
+}
+.rd-admin-h3 i { color: #00AFAA; }
+
+.rd-admin-form-bomba {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 12px 14px;
+}
+.rd-admin-campo {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+}
+.rd-admin-campo > span {
+    font-size: .72rem;
+    font-weight: 700;
+    letter-spacing: .02em;
+    color: #334155;
+    text-transform: uppercase;
+}
+.rd-admin-campo > span em {
+    color: #BC3D17;
+    font-style: normal;
+}
+.rd-admin-campo input,
+.rd-admin-campo select {
+    width: 100%;
+    min-height: 38px;
+    padding: 7px 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: #ffffff;
+    font-family: inherit;
+    font-size: .82rem;
+    color: #0f172a;
+}
+.rd-admin-campo input:focus-visible,
+.rd-admin-campo select:focus-visible {
+    outline: 2px solid #00AFAA;
+    outline-offset: 1px;
+    border-color: #00AFAA;
+}
+.rd-admin-campo input[aria-invalid="true"],
+.rd-admin-campo select[aria-invalid="true"] {
+    border-color: #BC3D17;
+    background: #FDF3F0;
+}
+.rd-admin-hint {
+    font-size: .69rem;
+    line-height: 1.4;
+    color: #64748b;
+}
+.rd-admin-err {
+    font-size: .72rem;
+    font-weight: 600;
+    color: #BC3D17;
+}
+.rd-admin-acciones {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 14px;
+}
+.rd-admin-acciones button {
+    min-height: 38px;
+    padding: 0 16px;
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: .8rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+.rd-admin-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    border: 1px solid #00AFAA;
+    background: #00AFAA;
+    color: #ffffff;
+}
+.rd-admin-btn:hover { background: #009a95; }
+.rd-admin-btn:disabled { opacity: .55; cursor: progress; }
+.rd-admin-btn-sec {
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #334155;
+}
+.rd-admin-btn-sec:hover { background: #f1f5f9; }
+
+/* Desplegable de accionamiento dentro de la tabla. «Sin definir» se marca en
+   tono apagado para que se distinga de un valor real. */
+.rd-admin-select-acc {
+    min-height: 32px;
+    padding: 4px 8px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background: #ffffff;
+    font-family: inherit;
+    font-size: .78rem;
+    color: #0f172a;
+}
+.rd-admin-select-acc.is-sin-definir {
+    color: #64748b;
+    font-style: italic;
+    border-style: dashed;
+}
+.rd-admin-sub {
+    font-size: .72rem;
+    color: #64748b;
+}
+.rd-admin-buscar {
+    min-height: 34px;
+    padding: 6px 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: .78rem;
+    min-width: 210px;
+}
+@media (max-width: 600px) {
+    .rd-admin-bloque { padding: 12px 12px 14px; }
+    .rd-admin-form-bomba { grid-template-columns: minmax(0, 1fr); }
+    .rd-admin-acciones button { width: 100%; justify-content: center; }
+    .rd-admin-buscar { min-width: 0; width: 100%; }
+}
 .rd-admin-nota {
     display: flex;
     align-items: flex-start;

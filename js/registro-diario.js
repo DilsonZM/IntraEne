@@ -74,6 +74,10 @@
         /* Código de bomba → `Nivel` de BomEstaciones. Se llena al arrancar; el
            pintado es síncrono y no puede esperar a SharePoint. */
         nivelesPorBomba: Object.create(null),
+        /* Código de bomba → `Accionamiento` (Eléctrica / Diésel) de
+           BomEstaciones. Se llena al arrancar; sin dato la ficha dice «Sin
+           definir» y la celda no pinta etiqueta. */
+        accionamientoPorBomba: Object.create(null),
         definiciones: [],         // CONFIG.lineasCompletas del tajo
         lineas: [],               // líneas resueltas con sus equipos
         bombas: [],               // bombas únicas del tajo
@@ -1118,6 +1122,70 @@
     function textoNivelBomba(codigo, nivelModelo) {
         var nv = nivelConfiguradoBomba(codigo, nivelModelo);
         return nv || "Nivel no configurado";
+    }
+
+    /* ---------- ACCIONAMIENTO (Eléctrica / Diésel) ----------
+       Dato administrable de `BomEstaciones`. Se lee una vez y se guarda en
+       `estado.accionamientoPorBomba`, porque la matriz se pinta de forma
+       síncrona y no puede esperar a la red. Sin dato → «Sin definir»: NUNCA
+       se deduce del nombre ni del código de la bomba. */
+
+    function accionamientoDeBomba(codigo) {
+        var api = window.SPApi;
+        if (!api || typeof api.accionamientoNormalizado !== "function") return "";
+        var cod = codigoNumerico(codigo);
+        if (!cod) return "";
+        var mapa = estado.accionamientoPorBomba;
+        if (!mapa) return "";
+        return api.accionamientoNormalizado(mapa[cod] || "");
+    }
+
+    /* Texto para la ficha. Sin dato → «Sin definir», no un valor inventado. */
+    function textoAccionamientoBomba(codigo) {
+        return accionamientoDeBomba(codigo) || "Sin definir";
+    }
+
+    /* Etiqueta corta para la celda: E / D. Vacío si no hay dato, para no
+       pintar una marca que no significa nada. */
+    function textoAccionamientoCorto(codigo) {
+        var a = accionamientoDeBomba(codigo);
+        if (a === "Eléctrica") return "E";
+        if (a === "Diésel") return "D";
+        return "";
+    }
+
+    var ACCIONAMIENTO_CARGADO = false;
+
+    function cargarAccionamientoBomba() {
+        if (ACCIONAMIENTO_CARGADO) return Promise.resolve(estado.accionamientoPorBomba || {});
+        var api = window.SPApi;
+        if (!api || typeof api.getAccionamientoPorBomba !== "function") {
+            return Promise.resolve({});
+        }
+        return api.getAccionamientoPorBomba().then(function (mapa) {
+            var idx = Object.create(null);
+            Object.keys(mapa || {}).forEach(function (k) {
+                if (mapa[k] && mapa[k].valor) idx[k] = mapa[k].valor;
+            });
+            estado.accionamientoPorBomba = idx;
+            ACCIONAMIENTO_CARGADO = true;
+            return idx;
+        }).catch(function (error) {
+            /* Sin red no se bloquea la vista: la ficha dirá «Sin definir», que
+               es la verdad disponible. Se reintenta en la próxima carga. */
+            console.warn("[Registro diario] No se pudo leer BomEstaciones."
+                + ((window.SPApi && SPApi.campoAccionamiento && SPApi.campoAccionamiento())
+                    || "Accionamiento") + ": " + (error && error.message));
+            return estado.accionamientoPorBomba || {};
+        });
+    }
+
+    function invalidarAccionamientoBomba() {
+        ACCIONAMIENTO_CARGADO = false;
+        estado.accionamientoPorBomba = Object.create(null);
+        if (window.SPApi && typeof SPApi.invalidarAccionamiento === "function") {
+            try { SPApi.invalidarAccionamiento(); } catch (e) { /* sin caso */ }
+        }
     }
 
     /* Construye el modelo del tajo desde los recorridos: líneas con sus
@@ -4928,6 +4996,14 @@
                         + ' title="' + escapar(titulo) + '">'
                         + escapar(e.corto)
                         + (e.enCola ? '<i class="rd-matriz-cola" aria-hidden="true"></i>' : "")
+                        /* ACCIONAMIENTO: etiqueta discreta (E = eléctrica,
+                           D = diésel). Sin dato NO se pinta nada: un guion o
+                           un gris haría creer que falta reporte, no que el
+                           equipo no esté clasificado. */
+                        + (textoAccionamientoCorto(e.codigo)
+                            ? '<span class="rd-matriz-acc" aria-hidden="true">'
+                                + textoAccionamientoCorto(e.codigo) + "</span>"
+                            : "")
                         + (c.compartida ? '<span class="rd-matriz-comp">L5/L6</span>' : "")
                         + "</button>";
                 }).join("");
@@ -5206,6 +5282,11 @@
             + "  <div><dt>Nivel</dt><dd"
             + (nivelConfiguradoBomba(codigo, "") ? "" : ' class="is-sin-nivel"') + ">"
             + escapar(textoNivelBomba(codigo, "")) + "</dd></div>"
+            /* ACCIONAMIENTO: dato administrable. Sin definir se dice
+               explícitamente y no se deduce del nombre ni del código. */
+            + "  <div><dt>Accionamiento</dt><dd"
+            + (accionamientoDeBomba(codigo) ? "" : ' class="is-sin-nivel"') + ">"
+            + escapar(textoAccionamientoBomba(codigo)) + "</dd></div>"
             + (motivo ? "  <div><dt>Motivo</dt><dd>" + escapar(motivo) + "</dd></div>" : "")
             + (hora ? "  <div><dt>Reportado</dt><dd>" + (esVivo ? "En vivo · " : "") + escapar(hora) + "</dd></div>" : "")
             + (ultObs ? "  <div class=\"rd-matriz-pop-obs\"><dt>Observaciones</dt><dd>"
@@ -10910,8 +10991,10 @@
                 setTimeout(arrancarGate, 2500);
             });
             /* Los niveles se leen de BomEstaciones y se repinta cuando llegan:
-               la matriz y el diagrama los necesitan y son síncronos. */
+               la matriz y el diagrama los necesitan y son síncronos. El
+               accionamiento sigue el mismo camino. */
             cargarNivelesBomba().then(function () { repintarVistaActiva(); });
+            cargarAccionamientoBomba().then(function () { repintarVistaActiva(); });
             return;
         }).catch(function () {
             if (resuelto) return;

@@ -39,7 +39,12 @@
         codigosFiltro: "",
         codigosTipo: "todos",
         codigosEstado: "todos",
-        codigoEditando: null
+        codigoEditando: null,
+        /* Bombas: alta y accionamiento. `bombas` es null mientras no se haya
+           leído; se recarga tras crear una bomba. */
+        bombas: null,
+        bombasCargando: false,
+        bombasFiltro: ""
     };
 
     function $(sel, raiz) {
@@ -123,10 +128,12 @@
         if (ui.pestana === "global") cont.innerHTML = vistaGlobal();
         else if (ui.pestana === "roles") cont.innerHTML = vistaRoles();
         else if (ui.pestana === "codigos") cont.innerHTML = vistaCodigos();
+        else if (ui.pestana === "bombas") cont.innerHTML = vistaBombas();
         else cont.innerHTML = vistaUsuarios();
         /* Los avatares necesitan el DOM ya insertado para medir la imagen. */
         hidratarAvatares(cont);
         if (ui.pestana === "usuarios") enlazarAgregar();
+        if (ui.pestana === "bombas") enlazarBombas();
         if (ui.pestana === "codigos" && ui.codigos === null && !ui.codigosCargando) {
             cargarCodigos();
         }
@@ -146,7 +153,8 @@
             ["global", "Acceso global", "fa-toggle-on"],
             ["roles", "Roles y permisos", "fa-user-shield"],
             ["usuarios", "Usuarios", "fa-users"],
-            ["codigos", "Códigos Down y Standby", "fa-tags"]
+            ["codigos", "Códigos Down y Standby", "fa-tags"],
+            ["bombas", "Bombas", "fa-water"]
         ];
         return defs.map(function (d) {
             return '<button type="button" class="rd-admin-tab'
@@ -154,6 +162,313 @@
                 + '<i class="fas ' + d[2] + '" aria-hidden="true"></i>'
                 + "<span>" + d[1] + "</span></button>";
         }).join("");
+    }
+
+    /* ------------------------------------------------------------------
+       Pestaña 5: Bombas — alta y accionamiento
+       ------------------------------------------------------------------
+
+       ALTA: crea una fila en `BomEstaciones`. No toca topología, geometría ni
+       históricos. La bomba aparece en las vistas cuando su `Tajo` y su
+       `LineaId` la resuelven.
+
+       ACCIONAMIENTO: se edita sobre las bombas ya existentes. Es un dato
+       administrable; sin valor se muestra «Sin definir» y NUNCA se deduce del
+       nombre ni del código.
+
+       VALIDACIÓN: el identificador único y los obligatorios se comprueban en
+       la capa REST (`SPApi.crearBomba`), no solo aquí. Este formulario
+       duplica las comprobaciones básicas para dar respuesta inmediata, pero
+       el servidor es la autoridad. */
+
+    var ESTADOS_ALTA = ["en proceso", "operativo", "standby", "down"];
+
+    function bombasDeUi() {
+        return (ui.bombas || []).slice();
+    }
+
+    function tajosDisponibles() {
+        /* Los tajos salen de CONFIG, que ya es la fuente de la app. Se
+           deduplican y se ordenan para que el desplegable sea estable. */
+        var vistos = Object.create(null);
+        var out = [];
+        ((CONFIG && CONFIG.tajos) || []).forEach(function (t) {
+            var id = String((t && t.id) || "").trim();
+            if (!id || vistos[id]) return;
+            vistos[id] = 1;
+            out.push(id);
+        });
+        return out.sort();
+    }
+
+    function vistaBombas() {
+        var defs = (CONFIG.sharePoint && CONFIG.sharePoint.lists) || {};
+        var campo = defs.campoAccionamiento || "Accionamiento";
+        var valores = defs.accionamientos || ["Eléctrica", "Diésel"];
+        var lista = bombasDeUi();
+        var q = normalizarTexto(ui.bombasFiltro || "");
+        var partes = q ? q.split(" ") : [];
+        var filtradas = lista.filter(function (b) {
+            if (!partes.length) return true;
+            var texto = normalizarTexto((b.codigo || "") + " " + (b.nombre || "")
+                + " " + (b.tajo || "") + " " + (b.lineaId || ""));
+            return partes.every(function (p) { return texto.indexOf(p) !== -1; });
+        });
+
+        var opcionesEstado = ESTADOS_ALTA.map(function (e) {
+            return '<option value="' + esc(e) + '"' + (e === "en proceso" ? " selected" : "")
+                + ">" + esc(e.charAt(0).toUpperCase() + e.slice(1)) + "</option>";
+        }).join("");
+
+        var opcionesTajo = tajosDisponibles().map(function (t) {
+            return '<option value="' + esc(t) + '">' + esc(t) + "</option>";
+        }).join("");
+
+        var opcionesAcc = '<option value="">Sin definir</option>'
+            + valores.map(function (v) {
+                return '<option value="' + esc(v) + '">' + esc(v) + "</option>";
+            }).join("");
+
+        var filas = filtradas.map(function (b) {
+            var acc = b.accionamiento || "";
+            var sel = valores.map(function (v) {
+                return '<option value="' + esc(v) + '"' + (v === acc ? " selected" : "") + ">"
+                    + esc(v) + "</option>";
+            }).join("");
+            var sinDefinir = acc ? "" : " is-sin-definir";
+            return "<tr data-admin-bomba-row>"
+                + "<td><b>" + esc(b.codigo) + "</b>"
+                + (b.nombre ? '<br><span class="rd-admin-sub">' + esc(b.nombre) + "</span>" : "")
+                + "</td>"
+                + "<td>" + esc(b.tajo || "[POR DEFINIR]") + "</td>"
+                + "<td>" + esc(b.lineaId || "[POR DEFINIR]") + "</td>"
+                + '<td><select class="rd-admin-select-acc' + sinDefinir + '"'
+                + ' data-admin-bomba-acc="' + esc(b.codigo) + '"'
+                + ' aria-label="Accionamiento de la bomba ' + esc(b.codigo) + '">'
+                + '<option value=""' + (acc ? "" : " selected") + ">Sin definir</option>"
+                + sel
+                + "</select></td>"
+                + "</tr>";
+        }).join("");
+
+        return ''
+            + '<p class="rd-admin-intro">Da de alta bombas nuevas en <b>'
+            + esc(defs.estaciones || "BomEstaciones") + "</b> y clasifica su "
+            + "<b>accionamiento</b>. El alta <b>no</b> modifica topología, geometría "
+            + "ni históricos: la bomba aparece donde su tajo y su línea la resuelvan.</p>"
+
+            + '<section class="rd-admin-bloque">'
+            + '  <h3 class="rd-admin-h3"><i class="fas fa-plus" aria-hidden="true"></i>'
+            + " Nueva bomba</h3>"
+            + '  <div class="rd-admin-form-bomba">'
+            + '    <label class="rd-admin-campo">'
+            + "      <span>Código <em>*</em></span>"
+            + '      <input type="text" id="rd-admin-b-codigo" autocomplete="off"'
+            + '        placeholder="Ej. 5000345" maxlength="40"'
+            + '        aria-describedby="rd-admin-b-codigo-err">'
+            + '      <small class="rd-admin-err" id="rd-admin-b-codigo-err" hidden></small>'
+            + "    </label>"
+            + '    <label class="rd-admin-campo">'
+            + "      <span>Nombre <em>*</em></span>"
+            + '      <input type="text" id="rd-admin-b-nombre" autocomplete="off"'
+            + '        placeholder="Ej. Estación Tabaco B1 -60 N" maxlength="120"'
+            + '        aria-describedby="rd-admin-b-nombre-err">'
+            + '      <small class="rd-admin-err" id="rd-admin-b-nombre-err" hidden></small>'
+            + "    </label>"
+            + '    <label class="rd-admin-campo">'
+            + "      <span>Tajo <em>*</em></span>"
+            + '      <select id="rd-admin-b-tajo" aria-describedby="rd-admin-b-tajo-err">'
+            + '        <option value="">Selecciona un tajo…</option>' + opcionesTajo
+            + "      </select>"
+            + '      <small class="rd-admin-err" id="rd-admin-b-tajo-err" hidden></small>'
+            + "    </label>"
+            + '    <label class="rd-admin-campo">'
+            + "      <span>Línea</span>"
+            + '      <input type="text" id="rd-admin-b-linea" autocomplete="off"'
+            + '        placeholder="Ej. LIN-1-B1" maxlength="60">'
+            + '      <small class="rd-admin-hint">Opcional. Sin línea la bomba queda '
+            + "fuera de las matrices hasta asignarla.</small>"
+            + "    </label>"
+            + '    <label class="rd-admin-campo">'
+            + "      <span>Estado inicial</span>"
+            + '      <select id="rd-admin-b-estado">' + opcionesEstado + "</select>"
+            + '      <small class="rd-admin-hint">Por defecto <b>En proceso</b>: una '
+            + "bomba nueva no puede registrar horas hasta comisionarse.</small>"
+            + "    </label>"
+            + '    <label class="rd-admin-campo">'
+            + "      <span>Accionamiento</span>"
+            + '      <select id="rd-admin-b-acc">' + opcionesAcc + "</select>"
+            + '      <small class="rd-admin-hint">Si no lo sabes, déjalo en '
+            + "<b>Sin definir</b>. No se deduce del código.</small>"
+            + "    </label>"
+            + "  </div>"
+            + '  <div class="rd-admin-acciones">'
+            + '    <button type="button" class="rd-admin-btn" id="rd-admin-b-guardar">'
+            + '      <i class="fas fa-floppy-disk" aria-hidden="true"></i> Crear bomba</button>'
+            + '    <button type="button" class="rd-admin-btn-sec" id="rd-admin-b-limpiar">'
+            + "Cancelar</button>"
+            + "  </div>"
+            + "</section>"
+
+            + '<section class="rd-admin-bloque">'
+            + '  <h3 class="rd-admin-h3"><i class="fas fa-sliders" aria-hidden="true"></i>'
+            + " Accionamiento (" + esc(campo) + ")</h3>"
+            + '  <div class="rd-admin-usuarios-top">'
+            + '    <span class="rd-admin-contador">' + filtradas.length
+            + (filtradas.length === 1 ? " bomba" : " bombas") + "</span>"
+            + '    <input type="search" class="rd-admin-buscar" id="rd-admin-b-buscar"'
+            + '      placeholder="Filtrar por código, nombre, tajo o línea…"'
+            + '      value="' + esc(ui.bombasFiltro || "") + '">'
+            + "  </div>"
+            + '<table class="rd-admin-tabla"><thead><tr>'
+            + "<th>Código</th><th>Tajo</th><th>Línea</th><th>Accionamiento</th>"
+            + "</tr></thead><tbody>"
+            + (filas || '<tr><td colspan="4"><em>Sin bombas que coincidan</em></td></tr>')
+            + "</tbody></table>"
+            + "</section>";
+    }
+
+    /* Carga las bombas desde BomEstaciones. Se guardan con su `etag` para que
+       el MERGE del accionamiento no sobrescriba un cambio ajeno. */
+    function cargarBombas() {
+        if (ui.bombasCargando) return;
+        ui.bombasCargando = true;
+        pintar();
+        API.getAccionamientoPorBomba().then(function (mapa) {
+            return API.getEstacionesBombeo().then(function (lista) {
+                var arr = Array.isArray(lista) ? lista : [];
+                ui.bombas = arr.map(function (f) {
+                    var cod = API.codigoBombaDeTitulo(f.Title || f.Equipo || "");
+                    var info = (mapa && mapa[cod]) || {};
+                    return {
+                        codigo: cod || String(f.Title || "").trim(),
+                        nombre: String(f.Nombre || "").trim(),
+                        tajo: String(f.Tajo || "").trim(),
+                        lineaId: String(f.LineaId || "").trim(),
+                        estado: String(f.Estado || "").trim(),
+                        accionamiento: info.valor || "",
+                        itemId: info.itemId || Number(f.Id) || 0,
+                        etag: info.etag || String(f.__etag || "")
+                    };
+                }).filter(function (b) { return !!b.codigo; })
+                  .sort(function (a, b) { return a.codigo.localeCompare(b.codigo); });
+                ui.bombasCargando = false;
+                pintar();
+            });
+        }).catch(function (error) {
+            ui.bombasCargando = false;
+            ui.bombas = [];
+            pintar();
+            toast("No se pudieron leer las bombas: "
+                + ((error && error.message) || error), "error");
+        });
+    }
+
+    function enlazarBombas() {
+        var btn = document.getElementById("rd-admin-b-guardar");
+        if (btn) btn.addEventListener("click", crearBombaDesdePanel);
+        var limpiar = document.getElementById("rd-admin-b-limpiar");
+        if (limpiar) {
+            limpiar.addEventListener("click", function () {
+                ["rd-admin-b-codigo", "rd-admin-b-nombre", "rd-admin-b-linea"].forEach(function (id) {
+                    var el = document.getElementById(id);
+                    if (el) el.value = "";
+                });
+                ["rd-admin-b-tajo", "rd-admin-b-estado", "rd-admin-b-acc"].forEach(function (id) {
+                    var el = document.getElementById(id);
+                    if (el) el.selectedIndex = 0;
+                });
+                limpiarErroresBomba();
+            });
+        }
+        var buscar = document.getElementById("rd-admin-b-buscar");
+        if (buscar) {
+            buscar.addEventListener("input", function () {
+                ui.bombasFiltro = buscar.value;
+                pintar();
+                var n = document.getElementById("rd-admin-b-buscar");
+                if (n) { n.focus(); try { n.setSelectionRange(n.value.length, n.value.length); } catch (e) { } }
+            });
+        }
+        Array.prototype.forEach.call(
+            document.querySelectorAll("[data-admin-bomba-acc]"),
+            function (sel) {
+                sel.addEventListener("change", function () {
+                    guardarAccionamientoDesdePanel(sel);
+                });
+            });
+        if (ui.bombas === null && !ui.bombasCargando) cargarBombas();
+    }
+
+    function limpiarErroresBomba() {
+        ["codigo", "nombre", "tajo"].forEach(function (k) {
+            var e = document.getElementById("rd-admin-b-" + k + "-err");
+            if (e) { e.hidden = true; e.textContent = ""; }
+            var f = document.getElementById("rd-admin-b-" + k);
+            if (f) f.removeAttribute("aria-invalid");
+        });
+    }
+
+    function marcarErrorBomba(campo, mensaje) {
+        var e = document.getElementById("rd-admin-b-" + campo + "-err");
+        var f = document.getElementById("rd-admin-b-" + campo);
+        if (e) { e.hidden = false; e.textContent = mensaje; }
+        if (f) { f.setAttribute("aria-invalid", "true"); f.focus(); }
+    }
+
+    function crearBombaDesdePanel() {
+        limpiarErroresBomba();
+        var codigo = String((document.getElementById("rd-admin-b-codigo") || {}).value || "").trim();
+        var nombre = String((document.getElementById("rd-admin-b-nombre") || {}).value || "").trim();
+        var tajo = String((document.getElementById("rd-admin-b-tajo") || {}).value || "").trim();
+        var lineaId = String((document.getElementById("rd-admin-b-linea") || {}).value || "").trim();
+        var estado = String((document.getElementById("rd-admin-b-estado") || {}).value || "en proceso");
+        var accionamiento = String((document.getElementById("rd-admin-b-acc") || {}).value || "");
+
+        if (!codigo) return marcarErrorBomba("codigo", "El código es obligatorio.");
+        if (!nombre) return marcarErrorBomba("nombre", "El nombre es obligatorio.");
+        if (!tajo) return marcarErrorBomba("tajo", "Selecciona un tajo.");
+
+        var btn = document.getElementById("rd-admin-b-guardar");
+        if (btn) { btn.disabled = true; btn.classList.add("is-cargando"); }
+
+        API.crearBomba({
+            codigo: codigo, nombre: nombre, tajo: tajo,
+            lineaId: lineaId, estado: estado, accionamiento: accionamiento
+        }).then(function (res) {
+            if (btn) { btn.disabled = false; btn.classList.remove("is-cargando"); }
+            toast("Bomba " + res.codigo + " creada en " + tajo
+                + (res.accionamiento ? " · " + res.accionamiento : " · sin accionamiento"), "ok");
+            ui.bombas = null;
+            API.invalidarAccionamiento();
+            pintar();
+        }).catch(function (error) {
+            if (btn) { btn.disabled = false; btn.classList.remove("is-cargando"); }
+            var m = String((error && error.message) || error);
+            if (/duplicad|ya existe/i.test(m)) marcarErrorBomba("codigo", m);
+            toast(m, "error");
+        });
+    }
+
+    function guardarAccionamientoDesdePanel(sel) {
+        var codigo = sel.getAttribute("data-admin-bomba-acc");
+        var valor = sel.value;
+        var fila = (ui.bombas || []).filter(function (b) { return b.codigo === codigo; })[0];
+        if (!fila) return;
+
+        sel.disabled = true;
+        API.guardarAccionamiento(fila.itemId, valor, fila.etag).then(function (texto) {
+            fila.accionamiento = valor;
+            sel.disabled = false;
+            sel.classList.toggle("is-sin-definir", !valor);
+            toast("Bomba " + codigo + " · accionamiento: " + texto, "ok");
+        }).catch(function (error) {
+            sel.disabled = false;
+            /* Se revierte el control al valor real: dejarlo en el valor
+               elegido haría creer que el cambio se guardó. */
+            sel.value = fila.accionamiento || "";
+            toast(String((error && error.message) || error), "error");
+        });
     }
 
     /* ---------- Pestaña 1: acceso global ---------- */

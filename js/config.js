@@ -129,6 +129,13 @@ const CONFIG = {
             tajos: "BomTajos",
             lineasBombeo: "BomLineas",
             estaciones: "BomEstaciones",
+            /* Columna de `BomEstaciones` que dice cómo se acciona la bomba.
+               El catálogo se declara aquí —y no disperso en el código— porque
+               el nombre interno lo usan la capa REST, la ficha y la matriz.
+               Los dos valores son los únicos válidos; el vacío se muestra como
+               «Sin definir» y NUNCA se deduce del nombre ni del código. */
+            campoAccionamiento: "Accionamiento",
+            accionamientos: ["Eléctrica", "Diésel"],
             /* Histórico de operación — LISTA ÚNICA (v12.88) y LISTA FÍSICA
                ÚNICA desde v12.89 (la legada fue eliminada del sitio).
 

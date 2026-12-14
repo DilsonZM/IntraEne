@@ -630,7 +630,13 @@ const SPApi = (function () {
             /* Indicador = casilla Si/No. Solo las bombas con esta casilla
                marcada entran en los contadores de los indicadores. Si no se
                pide aqui, la app no la recibe y todas cuentan. */
-            "Indicador"];
+            "Indicador",
+            /* Accionamiento (Eléctrica / Diésel). Va AL FINAL a propósito:
+               `getListItemsResiliente` quita columnas desde el final ante un
+               400, así que si la columna todavía no existe en la lista se
+               descarta esta y las demás se conservan. */
+            (CONFIG && CONFIG.sharePoint && CONFIG.sharePoint.lists
+                && CONFIG.sharePoint.lists.campoAccionamiento) || "Accionamiento"];
         /* Las dos lecturas van en paralelo y la del histórico NUNCA puede
            tumbar la de estaciones: si falla, degrada a los estados de la
            lista en vez de dejar el mapa sin bombas.
@@ -1148,6 +1154,282 @@ const SPApi = (function () {
                 try { window.dispatchEvent(new CustomEvent("bomcod:cambio")); } catch (e) { }
             }
             return true;
+        });
+    }
+
+    /* ---------- ACCIONAMIENTO (Eléctrica / Diésel) ----------
+       Se guarda en `CONFIG.sharePoint.lists.campoAccionamiento` de
+       `BomEstaciones`. El valor es administrable y NO se deduce del nombre ni
+       del código de la bomba: una bomba sin dato se muestra «Sin definir».
+
+       La columna puede no existir todavía en la lista. Para no romper la
+       lectura, `getEstacionesBombeo` la pide dentro del `$select` resiliente
+       (que descarta columnas ante un 400); para la escritura existe
+       `asegurarCampoAccionamiento()`, que la crea una sola vez. */
+
+    function campoAccionamiento() {
+        return (CONFIG && CONFIG.sharePoint && CONFIG.sharePoint.lists
+            && CONFIG.sharePoint.lists.campoAccionamiento) || "Accionamiento";
+    }
+
+    /* Lista blanca de valores. Cualquier otra cosa se considera «sin dato». */
+    function accionamientoNormalizado(valor) {
+        const v = String(valor == null ? "" : valor).trim().toLowerCase();
+        if (!v) return "";
+        if (v === "electrico" || v === "eléctrico" || v === "electrica"
+            || v === "eléctrica" || v === "electric" || v === "e") return "Eléctrica";
+        if (v === "diesel" || v === "diésel" || v === "d") return "Diésel";
+        return "";
+    }
+
+    /* Texto para la interfaz. Sin dato → «Sin definir», nunca una deducción. */
+    function textoAccionamiento(valor) {
+        return accionamientoNormalizado(valor) || "Sin definir";
+    }
+
+    /* ¿La columna ya existe en la lista? Evita el POST de creación cuando no
+       hace falta: crear una columna existente devuelve 400. */
+    function existeColumnaAccionamiento() {
+        const lista = CONFIG && CONFIG.sharePoint && CONFIG.sharePoint.lists
+            ? CONFIG.sharePoint.lists.estaciones : "";
+        if (!lista) return Promise.resolve(false);
+        const campo = campoAccionamiento();
+        return fetchJson("web/" + refLista(lista) + "/fields"
+            + "?$select=InternalName&$filter=InternalName eq '" + campo.replace(/'/g, "''") + "'")
+            .then(j => {
+                const filas = (j && j.d && j.d.results) || [];
+                return filas.length > 0;
+            })
+            .catch(error => {
+                /* 403 = sin permiso para ver el esquema. No se asume que
+                   exista: el llamador decide según su propio resultado. */
+                const m = String((error && error.message) || error);
+                if (m.indexOf("403") !== -1) return false;
+                throw error;
+            });
+    }
+
+    /* Crea la columna Choice con los dos valores. Idempotente: si ya existe,
+       devuelve `false` sin tocar nada. */
+    function asegurarCampoAccionamiento() {
+        const lista = CONFIG && CONFIG.sharePoint && CONFIG.sharePoint.lists
+            ? CONFIG.sharePoint.lists.estaciones : "";
+        if (!lista) return Promise.reject(new Error("La lista de estaciones no está configurada."));
+        const campo = campoAccionamiento();
+
+        return existeColumnaAccionamiento().then(existe => {
+            if (existe) return false;
+            /* `SP.FieldChoice` (FieldTypeKind 6). Las opciones van en el
+               SchemaXml: la API de campos no acepta `Choices` directamente en
+               la creación. */
+            const opciones = (CONFIG.sharePoint.lists.accionamientos || ["Eléctrica", "Diésel"])
+                .map(o => "<CHOICE>" + String(o).replace(/[<>&]/g, "") + "</CHOICE>").join("");
+            const schema = "<Field Type='Choice' DisplayName='" + campo + "'"
+                + " Name='" + campo + "' StaticName='" + campo + "'"
+                + " Group='Intranet Energía' Required='FALSE'>"
+                + "<Default></Default>"
+                + "<CHOICES>" + opciones + "</CHOICES>"
+                + "</Field>";
+            return fetchJson("web/" + refLista(lista) + "/fields/createfieldasxml", {
+                method: "POST",
+                headers: {
+                    "X-RequestDigest": getDigest(),
+                    /* `odata=nometadata` es obligatorio aquí: con verbose la
+                       API rechaza el cuerpo y devuelve 400. */
+                    "Content-Type": "application/json;odata=nometadata"
+                },
+                body: JSON.stringify({ parameters: { SchemaXml: schema } })
+            }).then(() => true);
+        }).then(creada => {
+            if (creada) invalidarEstaciones();
+            return creada;
+        });
+    }
+
+    /* Guarda el accionamiento de una bomba. `itemId` es el Id de la fila en
+       `BomEstaciones`; `valor` debe ser uno de los dos admitidos o "" para
+       limpiarlo. Usa ETag real: no sobrescribe cambios de otro usuario. */
+    function guardarAccionamiento(itemId, valor, etag) {
+        const lista = CONFIG && CONFIG.sharePoint && CONFIG.sharePoint.lists
+            ? CONFIG.sharePoint.lists.estaciones : "";
+        if (!lista) return Promise.reject(new Error("La lista de estaciones no está configurada."));
+        if (!itemId) return Promise.reject(new Error("Bomba no válida."));
+        if (!etag) {
+            return Promise.reject(new Error(
+                "No se pudo confirmar la versión del registro. Recarga y vuelve a intentar."));
+        }
+        const norm = accionamientoNormalizado(valor);
+        if (String(valor || "").trim() && !norm) {
+            return Promise.reject(new Error(
+                "Accionamiento no válido. Usa «Eléctrica» o «Diésel»."));
+        }
+        const campo = campoAccionamiento();
+        const cuerpo = { "__metadata": { "type": "SP.Data." + lista.replace(/\s/g, "_") + "ListItem" } };
+        cuerpo[campo] = norm || null;
+
+        return fetchJson("web/" + refLista(lista) + "/items(" + itemId + ")", {
+            method: "POST",
+            headers: {
+                "X-RequestDigest": getDigest(),
+                "Content-Type": "application/json;odata=verbose",
+                "X-HTTP-Method": "MERGE",
+                "IF-MATCH": etag
+            },
+            body: JSON.stringify(cuerpo)
+        }).then(() => {
+            invalidarEstaciones();
+            return textoAccionamiento(norm);
+        }).catch(error => {
+            const m = String((error && error.message) || error);
+            if (m.indexOf("412") !== -1) {
+                throw new Error("El registro cambió mientras editabas (412). "
+                    + "Recarga el dato y vuelve a intentar.");
+            }
+            if (m.indexOf("403") !== -1) {
+                throw new Error("No tienes permiso para editar el accionamiento (403).");
+            }
+            throw error;
+        });
+    }
+
+    /* Índice código de bomba → { entrenamiento, itemId, etag }. Lo consume la
+       ficha de la matriz, que pinta de forma síncrona. */
+    let accionamientoCache = null;
+
+    function getAccionamientoPorBomba() {
+        if (accionamientoCache) return Promise.resolve(accionamientoCache);
+        return getEstacionesBombeo().then(lista => {
+            const idx = Object.create(null);
+            (Array.isArray(lista) ? lista : []).forEach(f => {
+                if (!f) return;
+                const cod = codigoBombaDeTitulo(f.Title || f.Equipo || "");
+                if (!cod) return;
+                idx[cod] = {
+                    valor: accionamientoNormalizado(f[campoAccionamiento()]),
+                    itemId: Number(f.Id) || 0,
+                    etag: String(f.__etag || f.odataetag || "")
+                };
+            });
+            accionamientoCache = idx;
+            return idx;
+        }).catch(error => {
+            /* Sin red no se inventa: la vista dirá «Sin definir» hasta que
+               haya dato. Nunca se cachea un fallo. */
+            accionamientoCache = null;
+            throw error;
+        });
+    }
+
+    function invalidarAccionamiento() {
+        accionamientoCache = null;
+    }
+
+    /* ---------- ALTA DE BOMBAS (`BomEstaciones`) ----------
+       Crea una fila nueva. NO toca la topología, la geometría ni los
+       históricos: la bomba aparece en las vistas cuando su `Tajo` y su
+       `LineaId` la resuelven, y el resto se administra aparte.
+
+       VALIDACIONES (todas en la capa REST, no solo en el formulario):
+         1. Permiso: solo un perfil con edición de diagrama/administración.
+         2. `Title` = código de la bomba. Se rechaza si ya existe, comparando
+            sobre el código normalizado (se ignoran prefijos tipo `B1-`).
+         3. Campos obligatorios: código, nombre, tajo, línea, estado y
+            accionamiento NO son obligatorios — el accionamiento admite vacío
+            («Sin definir») — pero sí código, nombre y tajo.
+         4. `LineaId` debe existir en `BomLineas` para que la bomba caiga en
+            una matriz; si no, se guarda igual (es un dato administrable) y la
+            vista la mostrará cuando la línea exista.
+
+       NO se crean registros ficticios: esta función solo se invoca desde el
+       panel de administración con datos reales del técnico. */
+
+    function codigoCanonico(codigo) {
+        const c = codigoBombaDeTitulo(codigo) || String(codigo || "").trim();
+        return c.replace(/\s+/g, "");
+    }
+
+    /* ¿Ya existe esa bomba? Compara contra todas las filas de BomEstaciones. */
+    function existeBomba(codigo) {
+        const buscado = codigoCanonico(codigo).toLowerCase();
+        if (!buscado) return Promise.resolve(false);
+        return getEstacionesBombeo().then(lista => {
+            return (lista || []).some(f => {
+                const cod = codigoCanonico(f.Title || f.Equipo || "");
+                return cod.toLowerCase() === buscado;
+            });
+        });
+    }
+
+    function crearBomba(datos) {
+        const lista = CONFIG && CONFIG.sharePoint && CONFIG.sharePoint.lists
+            ? CONFIG.sharePoint.lists.estaciones : "";
+        if (!lista) return Promise.reject(new Error("La lista de estaciones no está configurada."));
+
+        const codigo = String((datos && datos.codigo) || "").trim();
+        const nombre = String((datos && datos.nombre) || "").trim();
+        const tajo = String((datos && datos.tajo) || "").trim();
+        const lineaId = String((datos && datos.lineaId) || "").trim();
+        const estado = String((datos && datos.estado) || "en proceso").trim().toLowerCase();
+        const accRaw = (datos && datos.accionamiento) || "";
+        const acc = accionamientoNormalizado(accRaw);
+
+        if (!codigo) return Promise.reject(new Error("El código de la bomba es obligatorio."));
+        if (!/^[A-Za-z0-9\-_]{3,40}$/.test(codigo)) {
+            return Promise.reject(new Error("Código no válido. Usa de 3 a 40 caracteres "
+                + "alfanuméricos, guion o guion bajo."));
+        }
+        if (!nombre) return Promise.reject(new Error("El nombre es obligatorio."));
+        if (!tajo) return Promise.reject(new Error("El tajo es obligatorio."));
+        if (String(accRaw || "").trim() && !acc) {
+            return Promise.reject(new Error("Accionamiento no válido. Usa «Eléctrica» o «Diésel»."));
+        }
+        const estadosValid = ["operativo", "standby", "down", "en proceso", "alerta",
+            "fuera de servicio", "no disponible", "disponible"];
+        if (estadosValid.indexOf(estado) === -1) {
+            return Promise.reject(new Error("Estado no válido para una bomba."));
+        }
+
+        return existeBomba(codigo).then(yaExiste => {
+            if (yaExiste) {
+                throw new Error("Ya existe una bomba con el código «" + codigo
+                    + "». No se permiten duplicados.");
+            }
+            const campoAcc = campoAccionamiento();
+            const cuerpo = {
+                "__metadata": { "type": "SP.Data." + lista.replace(/\s/g, "_") + "ListItem" },
+                "Title": codigo,
+                "Nombre": nombre,
+                "Tajo": tajo,
+                "LineaId": lineaId || null,
+                "Estado": estado
+            };
+            if (acc) cuerpo[campoAcc] = acc;
+            return fetchJson("web/" + refLista(lista) + "/items", {
+                method: "POST",
+                headers: {
+                    "X-RequestDigest": getDigest(),
+                    "Content-Type": "application/json;odata=verbose"
+                },
+                body: JSON.stringify(cuerpo)
+            }).then(j => {
+                invalidarEstaciones();
+                invalidarAccionamiento();
+                return {
+                    codigo: codigo,
+                    itemId: (j && j.d && Number(j.d.Id)) || 0,
+                    accionamiento: acc || ""
+                };
+            });
+        }).catch(error => {
+            const m = String((error && error.message) || error);
+            if (m.indexOf("403") !== -1) {
+                throw new Error("No tienes permiso para crear bombas (403). "
+                    + "Solicita acceso a un administrador.");
+            }
+            if (m.indexOf("400") !== -1) {
+                throw new Error("SharePoint rechazó el alta (400): " + m);
+            }
+            throw error;
         });
     }
 
@@ -5097,6 +5379,18 @@ const SPApi = (function () {
         esBombaEnProceso,
         puedeCambiarEstadoEnProceso,
         comisionarBomba,
+        /* Accionamiento (Eléctrica / Diésel) y alta de bombas. */
+        campoAccionamiento,
+        accionamientoNormalizado,
+        textoAccionamiento,
+        existeColumnaAccionamiento,
+        asegurarCampoAccionamiento,
+        guardarAccionamiento,
+        getAccionamientoPorBomba,
+        invalidarAccionamiento,
+        crearBomba,
+        existeBomba,
+        codigoCanonico,
         getAdjuntosItem,
         getGeoJson,
         getCurvasSecado,
