@@ -1279,36 +1279,49 @@
    monitores grandes sin desbordar en portátiles ni tabletas. NO se usa
    `transform: scale()` ni `zoom`. */
 .rd-matriz-panel {
-    /* ESCALA DEL TABLERO (v16.16): se reducen alto de celda y peso tipográfico
-       porque el tablero había crecido de más. Topes por `clamp()` para que en
-       monitores grandes no se dispare y en portátiles no desborde. NO se usa
-       `transform: scale()` ni `zoom`. */
-    --rd-celda-alto: clamp(38px, 4.2vh, 46px);
-    --rd-codigo-tam: clamp(16px, .85vw + 6px, 20px);
+    /* DIMENSIONES COMPARTIDAS (v16.17): UNA medida de celda para toda la vista.
+       El ancho no depende del número de líneas del tajo ni del ancho de su
+       tarjeta, así La Puente (2 líneas) mide exactamente lo mismo que CRS (4)
+       o EWP (6). El sobrante queda blanco a la derecha.
+
+       88 px es el objetivo en escritorio. Por debajo, el `clamp()` acompaña el
+       ancho real de la tarjeta (fórmula derivada de las mediciones: CRS con 4
+       líneas es el caso más ajustado) para que ninguna matriz necesite
+       desplazamiento. Al ser UNA variable, los cinco tajos cambian juntos.
+
+       NO se usa `transform: scale()` ni `zoom`. */
+    --rd-celda-ancho: clamp(44px, calc(6.6vw - 34px), 88px);
+    --rd-celda-alto: 34px;
+    --rd-codigo-tam: 16px;
     --rd-tajo-tam: clamp(15px, .3vw + 12px, 18px);
     --rd-etq-tam: clamp(11.5px, .16vw + 10px, 13px);
-    --rd-nivel-col: clamp(72px, 4.2vw, 100px);
-    --rd-gap: clamp(6px, .32vw, 8px);
+    --rd-nivel-col: 72px;
+    --rd-gap: 6px;
+    --rd-radio: 4px;
     --rd-tarjeta-pad: clamp(10px, .42vw, 12px);
     --rd-head-alto: 24px;
 }
-/* Portátil y tableta horizontal: un punto por debajo del máximo. */
-@media (max-width: 1500px) {
+/* Portátil (1280–1499 px): solo tipografía. El ancho de celda lo resuelve el
+   `clamp()` de la variable común, que ya acompaña el ancho de la tarjeta. */
+@media (max-width: 1499px) {
     .rd-matriz-panel {
-        --rd-celda-alto: clamp(38px, 4.6vh, 44px);
-        --rd-codigo-tam: clamp(16px, .95vw + 4px, 19px);
         --rd-tajo-tam: clamp(14px, .5vw + 9px, 17px);
         --rd-etq-tam: clamp(11.5px, .2vw + 9.5px, 13px);
     }
 }
-/* Tableta vertical: se mantiene legible sin dominar la pantalla. */
+/* Portátil pequeño y tableta horizontal: la medida común la resuelve el
+   `clamp()` de arriba; solo se acorta la columna de niveles. */
+@media (max-width: 1279px) {
+    .rd-matriz-panel {
+        --rd-nivel-col: 68px;
+    }
+}
+/* Tableta: celdas un poco más altas para conservar el área táctil. El ancho
+   sigue siendo el mismo para todos los tajos. */
 @media (max-width: 900px) {
     .rd-matriz-panel {
-        --rd-celda-alto: clamp(40px, 4vw + 8px, 46px);
-        --rd-codigo-tam: clamp(16px, 1.2vw + 8px, 19px);
-        --rd-tajo-tam: clamp(14px, .8vw + 8px, 17px);
-        --rd-etq-tam: clamp(11.5px, .3vw + 9.5px, 13px);
-        --rd-nivel-col: clamp(68px, 6.6vw, 92px);
+        --rd-celda-alto: 38px;
+        --rd-nivel-col: 68px;
     }
 }
 /* Móvil: una columna de tarjetas y celdas cómodas al tacto. */
@@ -1326,10 +1339,11 @@
     }
     .rd-matriz-tajo[data-ancho="2"] { grid-column: auto !important; }
     .rd-matriz-panel {
-        --rd-celda-alto: 44px;
-        --rd-codigo-tam: 17px;
+        --rd-celda-alto: 40px;
+        --rd-codigo-tam: 15px;
         --rd-tajo-tam: 15px;
         --rd-etq-tam: 12px;
+        --rd-nivel-col: 62px;
     }
 }
 
@@ -1424,11 +1438,12 @@
 .rd-matriz-mini .rd-matriz-punto:first-child { margin-left: 0; }
 
 /* ---------- Estructura matricial: encabezados + celdas ----------
-   `--cols` lo pone el JS con el número real de líneas del tajo, así las
-   columnas se reparten el ancho EXACTO disponible sin desbordar. */
+   `--cols` lo pone el JS con el número real de líneas del tajo. Ya NO reparte
+   ancho: cada columna mide `--rd-celda-ancho` (v16.17). */
 .rd-matriz-matriz {
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
     gap: 0;
     min-width: 0;
     min-height: 0;
@@ -1451,19 +1466,25 @@
 @media (max-width: 900px) {
     .rd-matriz-heads,
     .rd-matriz-fila {
-        /* Ancho mínimo por columna para que el código y el nivel se lean. */
-        grid-template-columns: 58px repeat(var(--cols, 3), minmax(74px, 1fr));
+        /* En tabletas y móviles la medida sigue siendo común a todos los
+           tajos: solo cambian las variables. El ancho mínimo asegura que el
+           código se lea y permite desplazamiento interno si no cabe. */
+        grid-template-columns: var(--rd-nivel-col, 68px) repeat(var(--cols, 3), var(--rd-celda-ancho, 58px));
         min-width: max-content;
     }
 }
 .rd-matriz-heads,
 .rd-matriz-fila {
     display: grid;
-    /* 1.ª columna: etiqueta del nivel. Ancho suficiente para «Sumidero» y
-       «-180 N» sin recortar; el resto es una columna por línea. `--cols` lo
-       pone el JS con el número real de líneas. */
-    grid-template-columns: var(--rd-nivel-col, 64px) repeat(var(--cols, 3), minmax(0, 1fr));
-    gap: var(--rd-gap, 4px);
+    /* ANCHO COMÚN DE CELDA (v16.17): la primera columna es la etiqueta del
+       nivel y el resto son columnas de ancho FIJO `--rd-celda-ancho`. Nada de
+       `1fr`: el ancho de una celda no depende del número de líneas ni del
+       ancho de la tarjeta, así La Puente mide igual que CRS o EWP.
+       `max-content` deja que el sobrante quede blanco a la derecha, y
+       `justify-content: start` pega la matriz a la izquierda. */
+    grid-template-columns: var(--rd-nivel-col, 72px) repeat(var(--cols, 3), var(--rd-celda-ancho, 88px));
+    justify-content: start;
+    gap: var(--rd-gap, 6px);
     min-width: 0;
 }
 
@@ -1528,6 +1549,7 @@
 .rd-matriz-filas {
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
     gap: var(--rd-gap, 4px);
     min-width: 0;
     min-height: 0;
@@ -1563,13 +1585,13 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    min-height: var(--rd-celda-alto, 30px);
-    border-radius: 6px;
+    min-height: var(--rd-celda-alto, 34px);
+    border-radius: var(--rd-radio, 4px);
     background: #F4F6F8;
     border: 1px dashed #DFE5EA;
     color: #B6BFC8;
     font-size: var(--rd-etq-tam, 12px);
-    font-weight: 600;
+    font-weight: 500;
     user-select: none;
     pointer-events: none;
 }
@@ -1579,7 +1601,7 @@
     right: 4px;
     bottom: 2px;
     font-size: clamp(8px, .55vw + 4px, 11px);
-    font-weight: 600;
+    font-weight: 500;
     letter-spacing: .02em;
     opacity: .72;
     pointer-events: none;
@@ -1588,8 +1610,8 @@
 /* Celdas: alto uniforme DENTRO de cada tajo, sin estirar la tarjeta. */
 .rd-matriz-fila .rd-matriz-celda {
     flex: 0 0 auto;
-    min-height: var(--rd-celda-alto, 30px);
-    max-height: none;
+    min-height: var(--rd-celda-alto, 34px);
+    max-height: var(--rd-celda-alto, 34px);
 }
 
 .rd-matriz-celda {
@@ -1599,14 +1621,16 @@
     justify-content: center;
     width: 100%;
     flex: 1 1 auto;
-    min-height: 30px;
-    max-height: 46px;
+    min-height: var(--rd-celda-alto, 34px);
+    max-height: var(--rd-celda-alto, 34px);
     padding: 0 3px;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--rd-radio, 4px);
     font-family: inherit;
-    font-size: var(--rd-codigo-tam, 13.5px);
-    font-weight: 600;
+    font-size: var(--rd-codigo-tam, 16px);
+    /* Peso único para todos los estados (v16.17): el grosor no comunica
+       estado, el color sí. */
+    font-weight: 500;
     letter-spacing: .01em;
     font-variant-numeric: tabular-nums;
     cursor: pointer;
@@ -2484,7 +2508,7 @@
     /* Se conserva la separación moderada entre las dos filas de tarjetas. */
     .rd-matriz-grid { row-gap: 14px; }
     .rd-matriz-tajo { padding: 10px; gap: 6px; }
-    .rd-matriz-celda { min-height: var(--rd-celda-alto, 40px); }
+    .rd-matriz-celda { min-height: var(--rd-celda-alto, 34px); max-height: var(--rd-celda-alto, 34px); }
     .rd-matriz-filas { gap: 6px; }
     .rd-matriz-heads { padding-bottom: 4px; margin-bottom: 4px; }
     .rd-matriz-lhead { padding: 1px 2px; }
@@ -2499,15 +2523,15 @@
 
 @media (max-height: 700px) {
     .rd-matriz-panel {
-        /* Pantallas bajas: la escala vertical se reduce, pero nunca por debajo
-           de lo legible. Las variables siguen mandando sobre los tamaños. */
-        --rd-celda-alto: 38px;
-        --rd-codigo-tam: 16px;
+        /* Pantallas bajas: la escala se reduce, pero nunca por debajo de lo
+           legible. Las variables siguen mandando sobre los tamaños y siguen
+           siendo UNA medida para los cinco tajos. */
+        --rd-celda-alto: 32px;
         --rd-tajo-tam: 14px;
     }
     .rd-matriz-lnom { font-size: 11.5px; }
     .rd-matriz-tajo { padding: 8px; }
-    .rd-matriz-filas { gap: 4px; }
+    .rd-matriz-filas { gap: 6px; }
     .rd-bit-ev .rd-bit-fila4 { display: none; }
     .rd-bit-ev { padding: 4px 6px 5px; }
     .rd-bit-titulo { font-size: .66rem; }
