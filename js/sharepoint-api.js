@@ -1324,6 +1324,109 @@ const SPApi = (function () {
         accionamientoCache = null;
     }
 
+    /* ---------- TIPO DE MOTOR DESDE `BomActivos` ----------
+       FUENTE: `BomActivos.TipoMotor`, que llega de Ellipse y se actualiza con
+       `InfEstaciones.csv`. NO se deduce del nombre, del modelo ni del código de
+       la bomba: si no hay dato, se dice que no hay dato.
+
+       CRUCE: `BomActivos.Bomba` = `BomEstaciones.Title`, ambos como TEXTO y con
+       el código completo (7 dígitos, más el sufijo `-N` si lo tuviera).
+       NO se usa `BomEstaciones.Equipo` porque en 9 filas está vacío o contiene
+       valores como "1", "2" o "Bomba EWP 270", y NO se usan los últimos tres
+       dígitos porque colisionarían entre códigos distintos.
+
+       UNA SOLA LECTURA: se descarga toda la lista de una vez y se indexa en
+       memoria. Nunca se consulta por bomba. */
+
+    const TIPOS_MOTOR = ["ELECTRICO", "DIESEL", "ELECTRICO INTEGRADO (ELECTROSUMERGIBLE)"];
+
+    /* Valor crudo de Ellipse → etiqueta de presentación.
+       Devuelve "" cuando el valor no es una clasificación conocida: el
+       llamador decide entre «Sin motor identificado» y «Sin dato». */
+    function etiquetaTipoMotor(valor) {
+        const v = String(valor == null ? "" : valor).trim().toUpperCase();
+        if (!v) return "";
+        if (v === "ELECTRICO" || v === "ELÉCTRICO" || v === "ELÉCTRICA") return "Eléctrica";
+        if (v === "DIESEL" || v === "DIÉSEL") return "Diésel";
+        if (v.indexOf("ELECTROSUMERGIBLE") !== -1
+            || v === "ELECTRICO INTEGRADO") return "Electrosumergible";
+        if (v.indexOf("SIN MOTOR") !== -1) return "Sin motor identificado";
+        return "";
+    }
+
+    /* Código canónico de bomba para el cruce. Reutiliza `codigoBombaDeTitulo`,
+       que devuelve solo los dígitos (y el sufijo `-N`), y cae al texto limpio
+       cuando el título no es numérico (p. ej. `BOM-22`). */
+    function claveBombaParaTipo(titulo) {
+        const crudo = String(titulo == null ? "" : titulo).trim();
+        if (!crudo) return "";
+        const soloDigitos = codigoBombaDeTitulo(crudo);
+        return (soloDigitos || crudo).toUpperCase();
+    }
+
+    let tipoMotorCache = null;      // { mapa, cuando, error }
+    let tipoMotorCargando = null;
+
+    /* Índice código de bomba → { tipo, etiqueta, clave, estadoBomba }.
+       `tipo` es el valor CRUDO de Ellipse; `etiqueta` ya es presentable.
+       Una bomba sin fila en BomActivos no aparece en el mapa: el consumidor
+       lo distingue de «Sin motor identificado». */
+    function getTipoMotorPorBomba(forzar) {
+        if (!forzar && tipoMotorCache) return Promise.resolve(tipoMotorCache);
+        if (tipoMotorCargando) return tipoMotorCargando;
+
+        const lista = CONFIG && CONFIG.sharePoint && CONFIG.sharePoint.lists
+            ? CONFIG.sharePoint.lists.activos : "";
+        if (!lista) {
+            return Promise.reject(new Error("La lista de activos no está configurada."));
+        }
+
+        tipoMotorCargando = getListItemsPaged(lista,
+            "$select=Id," + (CONFIG.sharePoint.lists.claveActivo || "Title")
+            + ",Estacion,Bomba,TipoMotor,EstadoBomba&$top=500")
+            .then(filas => {
+                const mapa = Object.create(null);
+                (filas || []).forEach(f => {
+                    const bomba = String(f.Bomba == null ? "" : f.Bomba).trim();
+                    if (!bomba) return;
+                    const clave = claveBombaParaTipo(bomba);
+                    if (!clave) return;
+                    /* Solo se indexan códigos REALES de bomba (7 dígitos, con
+                       sufijo `-N` opcional). Las filas del maestro cuyo campo
+                       `Bomba` trae marcadores como «DO», «DI» o «N/A» no son
+                       bombas y no deben crear claves: contaminarían el índice
+                       y falsearían los conteos por tipo. */
+                    if (!/^\d{7}(-\d+)?$/.test(clave)) return;
+                    const etiqueta = etiquetaTipoMotor(f.TipoMotor);
+                    /* Si hubiera dos filas para la misma bomba, gana la que
+                       SÍ tiene clasificación; así un duplicado vacío no borra
+                       un dato real. */
+                    const previo = mapa[clave];
+                    if (previo && previo.etiqueta && !etiqueta) return;
+                    mapa[clave] = {
+                        tipo: String(f.TipoMotor == null ? "" : f.TipoMotor).trim(),
+                        etiqueta: etiqueta,
+                        clave: String(f.Estacion || f.Title || "").trim(),
+                        estadoBomba: String(f.EstadoBomba || "").trim()
+                    };
+                });
+                tipoMotorCache = { mapa: mapa, cuando: new Date().toISOString(), error: "" };
+                tipoMotorCargando = null;
+                return tipoMotorCache;
+            })
+            .catch(error => {
+                tipoMotorCargando = null;
+                tipoMotorCache = null;   // nunca cachear un fallo
+                throw error;
+            });
+        return tipoMotorCargando;
+    }
+
+    function invalidarTipoMotor() {
+        tipoMotorCache = null;
+        tipoMotorCargando = null;
+    }
+
     /* ---------- ALTA DE BOMBAS (`BomEstaciones`) ----------
        Crea una fila nueva. NO toca la topología, la geometría ni los
        históricos: la bomba aparece en las vistas cuando su `Tajo` y su
@@ -5391,6 +5494,12 @@ const SPApi = (function () {
         crearBomba,
         existeBomba,
         codigoCanonico,
+        /* Tipo de motor desde BomActivos (maestro de Ellipse). */
+        etiquetaTipoMotor,
+        claveBombaParaTipo,
+        getTipoMotorPorBomba,
+        invalidarTipoMotor,
+        TIPOS_MOTOR,
         getAdjuntosItem,
         getGeoJson,
         getCurvasSecado,

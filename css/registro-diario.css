@@ -1630,6 +1630,24 @@
     pointer-events: none;
     line-height: 1;
 }
+/* TIPO DE MOTOR (Ellipse vía BomActivos): marca aún más discreta que el
+   accionamiento, en la esquina inferior izquierda, para no competir con el
+   código ni con el estado. Solo se pinta cuando hay clasificación real. */
+.rd-matriz-tipo {
+    position: absolute;
+    bottom: 2px;
+    left: 4px;
+    font-size: clamp(7.5px, .45vw + 3.5px, 9.5px);
+    font-weight: 700;
+    letter-spacing: .02em;
+    opacity: .55;
+    pointer-events: none;
+    line-height: 1;
+}
+.rd-matriz-tipo.is-electrica { color: #00649E; }
+.rd-matriz-tipo.is-diesel { color: #763F84; }
+.rd-matriz-tipo.is-sumergible { color: #00AFAA; }
+.rd-matriz-tipo.is-sin-motor { color: #64748b; }
 
 /* Celdas: alto uniforme DENTRO de cada tajo, sin estirar la tarjeta. */
 .rd-matriz-fila .rd-matriz-celda {

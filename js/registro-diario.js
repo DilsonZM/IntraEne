@@ -78,6 +78,11 @@
            BomEstaciones. Se llena al arrancar; sin dato la ficha dice «Sin
            definir» y la celda no pinta etiqueta. */
         accionamientoPorBomba: Object.create(null),
+        /* Código de bomba → { tipo, etiqueta, clave } del maestro `BomActivos`.
+           `tipoMotorEstado` distingue "", cargando, listo y error: un fallo de
+           lectura NO se puede presentar como «sin motor identificado». */
+        tipoMotorPorBomba: Object.create(null),
+        tipoMotorEstado: "",
         definiciones: [],         // CONFIG.lineasCompletas del tajo
         lineas: [],               // líneas resueltas con sus equipos
         bombas: [],               // bombas únicas del tajo
@@ -1185,6 +1190,90 @@
         estado.accionamientoPorBomba = Object.create(null);
         if (window.SPApi && typeof SPApi.invalidarAccionamiento === "function") {
             try { SPApi.invalidarAccionamiento(); } catch (e) { /* sin caso */ }
+        }
+    }
+
+    /* ---------- TIPO DE MOTOR (maestro `BomActivos`) ----------
+       Tres estados distintos que NO se deben confundir:
+
+         · etiqueta con valor   → Eléctrica / Diésel / Electrosumergible /
+                                  Sin motor identificado (dato real de Ellipse)
+         · campo vacío          → el maestro dice «SIN MOTOR IDENTIFICADO»
+         · sin coincidencia     → la bomba no está en `BomActivos`
+         · error de carga       → la lectura falló
+
+       `estado.tipoMotorEstado` guarda cuál de los cuatro escenarios ocurrió. */
+
+    var TIPO_MOTOR_CARGADO = false;
+
+    function tipoMotorDeBomba(codigo) {
+        var api = window.SPApi;
+        if (!api || typeof api.claveBombaParaTipo !== "function") return null;
+        var clave = api.claveBombaParaTipo(codigo);
+        if (!clave) return null;
+        var mapa = estado.tipoMotorPorBomba;
+        if (!mapa) return null;
+        return mapa[clave] || null;
+    }
+
+    /* Texto para la ficha. Distingue cada escenario; no inventa el tipo. */
+    function textoTipoMotorBomba(codigo) {
+        if (estado.tipoMotorEstado === "error") return "No se pudo verificar";
+        if (estado.tipoMotorEstado === "cargando") return "Verificando…";
+        var fila = tipoMotorDeBomba(codigo);
+        if (!fila) return "Sin coincidencia en el maestro";
+        /* El maestro tiene la fila pero sin clasificación legible. */
+        return fila.etiqueta || "Sin motor identificado";
+    }
+
+    /* ¿Hay una etiqueta mostrable? Solo entonces se pinta el indicador. */
+    function etiquetaTipoMotorBomba(codigo) {
+        if (estado.tipoMotorEstado === "error") return "";
+        var fila = tipoMotorDeBomba(codigo);
+        return fila && fila.etiqueta ? fila.etiqueta : "";
+    }
+
+    /* Forma corta para el indicador discreto: una letra y un color.
+       Devuelve null cuando no hay nada que mostrar (sin coincidencia o error):
+       pintar un guion haría creer que la bomba no tiene motor. */
+    function marcaTipoMotorBomba(codigo) {
+        var etq = etiquetaTipoMotorBomba(codigo);
+        if (!etq) return null;
+        if (etq === "Eléctrica") return { letra: "E", clase: "is-electrica", titulo: "Motor eléctrico" };
+        if (etq === "Diésel") return { letra: "D", clase: "is-diesel", titulo: "Motor diésel" };
+        if (etq === "Electrosumergible") return { letra: "S", clase: "is-sumergible", titulo: "Motor electrosumergible" };
+        return { letra: "?", clase: "is-sin-motor", titulo: "Sin motor identificado" };
+    }
+
+    function cargarTipoMotorBomba() {
+        if (TIPO_MOTOR_CARGADO) return Promise.resolve(estado.tipoMotorPorBomba || {});
+        var api = window.SPApi;
+        if (!api || typeof api.getTipoMotorPorBomba !== "function") {
+            estado.tipoMotorEstado = "error";
+            return Promise.resolve({});
+        }
+        estado.tipoMotorEstado = "cargando";
+        return api.getTipoMotorPorBomba().then(function (cache) {
+            estado.tipoMotorPorBomba = (cache && cache.mapa) || Object.create(null);
+            estado.tipoMotorEstado = "listo";
+            TIPO_MOTOR_CARGADO = true;
+            return estado.tipoMotorPorBomba;
+        }).catch(function (error) {
+            /* Se dice que no se pudo verificar. NUNCA se asume un tipo. */
+            estado.tipoMotorEstado = "error";
+            TIPO_MOTOR_CARGADO = false;
+            console.warn("[Registro diario] No se pudo leer BomActivos.TipoMotor: "
+                + (error && error.message));
+            return {};
+        });
+    }
+
+    function invalidarTipoMotorBomba() {
+        TIPO_MOTOR_CARGADO = false;
+        estado.tipoMotorEstado = "";
+        estado.tipoMotorPorBomba = Object.create(null);
+        if (window.SPApi && typeof SPApi.invalidarTipoMotor === "function") {
+            try { SPApi.invalidarTipoMotor(); } catch (e) { /* sin caso */ }
         }
     }
 
@@ -5004,6 +5093,17 @@
                             ? '<span class="rd-matriz-acc" aria-hidden="true">'
                                 + textoAccionamientoCorto(e.codigo) + "</span>"
                             : "")
+                        /* TIPO DE MOTOR (Ellipse vía BomActivos): marca aparte
+                           de la de accionamiento, en la esquina inferior
+                           izquierda. Sin coincidencia o error de carga no se
+                           pinta nada, para no inventar la clasificación. */
+                        + (function () {
+                            var mk = marcaTipoMotorBomba(e.codigo);
+                            if (!mk) return "";
+                            return '<span class="rd-matriz-tipo ' + mk.clase + '" title="'
+                                + escapar(mk.titulo) + '" aria-hidden="true">'
+                                + mk.letra + "</span>";
+                        })()
                         + (c.compartida ? '<span class="rd-matriz-comp">L5/L6</span>' : "")
                         + "</button>";
                 }).join("");
@@ -5287,6 +5387,13 @@
             + "  <div><dt>Accionamiento</dt><dd"
             + (accionamientoDeBomba(codigo) ? "" : ' class="is-sin-nivel"') + ">"
             + escapar(textoAccionamientoBomba(codigo)) + "</dd></div>"
+            /* TIPO DE MOTOR: dato de Ellipse vía BomActivos. Se distinguen
+               cuatro escenarios (valor, sin motor identificado, sin
+               coincidencia y error de carga) para no inventar el tipo. */
+            + "  <div><dt>Tipo de motor</dt><dd"
+            + (("Eléctrica|Diésel|Electrosumergible").indexOf(etiquetaTipoMotorBomba(codigo)) !== -1
+                ? "" : ' class="is-sin-nivel"') + ">"
+            + escapar(textoTipoMotorBomba(codigo)) + "</dd></div>"
             + (motivo ? "  <div><dt>Motivo</dt><dd>" + escapar(motivo) + "</dd></div>" : "")
             + (hora ? "  <div><dt>Reportado</dt><dd>" + (esVivo ? "En vivo · " : "") + escapar(hora) + "</dd></div>" : "")
             + (ultObs ? "  <div class=\"rd-matriz-pop-obs\"><dt>Observaciones</dt><dd>"
@@ -10995,6 +11102,9 @@
                accionamiento sigue el mismo camino. */
             cargarNivelesBomba().then(function () { repintarVistaActiva(); });
             cargarAccionamientoBomba().then(function () { repintarVistaActiva(); });
+            /* Tipo de motor: también se pinta síncrono, así que se repinta al
+               llegar. Una sola lectura de BomActivos para todas las bombas. */
+            cargarTipoMotorBomba().then(function () { repintarVistaActiva(); });
             return;
         }).catch(function () {
             if (resuelto) return;

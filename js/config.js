@@ -136,6 +136,13 @@ const CONFIG = {
                «Sin definir» y NUNCA se deduce del nombre ni del código. */
             campoAccionamiento: "Accionamiento",
             accionamientos: ["Eléctrica", "Diésel"],
+            /* Maestro de activos alimentado desde Ellipse (`InfEstaciones.csv`).
+               Guarda `Bomba` (código completo, sin prefijo) y `TipoMotor`, que
+               es la fuente del tipo de accionamiento del desarrollo.
+               `claveActivo` es el campo que cruza con `ESTACION` del CSV; su
+               nombre interno real es `Title`. */
+            activos: "BomActivos",
+            claveActivo: "Title",
             /* Histórico de operación — LISTA ÚNICA (v12.88) y LISTA FÍSICA
                ÚNICA desde v12.89 (la legada fue eliminada del sitio).
 
