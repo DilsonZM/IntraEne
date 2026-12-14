@@ -1372,6 +1372,12 @@
                         codigoCompleto: String(b.codigo || ""),
                         posicion: String(b.codigo || "").split("-")[0] || "",
                         nivel: b.nivel || "",
+                        /* Nivel DECLARADO por el recorrido en `CONFIG`, sin el
+                           enriquecido de `BomEstaciones`. Lo usa el filtro de
+                           recorridos redundantes para no confundir «el
+                           recorrido no declara nivel» con «la lista no tenía
+                           nivel para esa bomba». */
+                        nivelDeclarado: String(b.nivel || "").trim(),
                         lineaTramo: b.linea || "",
                         estado: res.etiqueta || ETQ_NO_REPORTADO,
                         estadoNorm: res.norm,
@@ -1402,6 +1408,12 @@
                     codigoCompleto: String(b.codigo || ""),
                     posicion: String(b.codigo || "").split("-")[0] || "",
                     nivel: nivelConfiguradoBomba(cod, b.nivel),
+                    /* Nivel DECLARADO por el recorrido en `CONFIG` (sin el
+                       enriquecido de `BomEstaciones`). El filtro de recorridos
+                       redundantes debe mirar ESTE: si mira el enriquecido,
+                       `EWP-RET-1`/`EWP-RET-2` dejan de ser descartables y
+                       EWP pasa de 6 a 8 columnas. */
+                    nivelDeclarado: String(b.nivel || "").trim(),
                     lineaTramo: b.linea || "",
                     estado: e.estado || "sin estado",
                     estadoNorm: normalizarEstado(e.estado),
@@ -1447,7 +1459,7 @@
            repiten 5000283/5000284 que ya están en L4 con su nivel. */
         lineas = lineas.filter(function (l) {
             var sinNivel = l.equipos.every(function (e) {
-                return String(e.nivel || "").trim() === "";
+                return String(e.nivelDeclarado || "").trim() === "";
             });
             if (!sinNivel) return true;
             return !lineas.some(function (otra) {
