@@ -1109,6 +1109,28 @@
         estadoEstacionPorBomba = Object.create(null);
     }
 
+    /* Fija en el índice el estado ya CONFIRMADO por relectura en SharePoint
+       (v16.28). Invalidar no sirve aquí: dejaría el índice vacío hasta la
+       próxima carga y `comisionamientoDe` devolvería «sin verificar»,
+       bloqueando horas de una bomba recién habilitada. Se escribe el valor
+       confirmado en todas las claves de la bomba. */
+    function marcarEstadoEstacionLocal(codigo, estadoConfirmado) {
+        var cod = codigoNumerico(codigo);
+        var valor = String(estadoConfirmado || "").trim();
+        if (!cod || !valor) return;
+        if (!estadoEstacionPorBomba) estadoEstacionPorBomba = Object.create(null);
+        estadoEstacionPorBomba[cod] = valor;
+        /* El índice se indexa por todas las claves válidas de la fila
+           (código numérico y, a veces, `BOM-n`). Se replica en las claves
+           presentes que apunten al mismo código para no dejar una entrada
+           vieja con «en proceso». */
+        Object.keys(estadoEstacionPorBomba).forEach(function (k) {
+            if (k === cod) return;
+            if (codigoNumerico(k) === cod) estadoEstacionPorBomba[k] = valor;
+        });
+        estadoEstacionCargado = true;
+    }
+
     /* Nivel configurado de una bomba. FUENTE: `BomEstaciones.Nivel`, que es el
        dato administrable. Antes se leía solo de `CONFIG.geometria.recorridos`,
        donde la mayoría de bombas no declara nivel, así que la vista de
@@ -7475,6 +7497,19 @@
         }
         limpiarMotivoObligatorio(modal);
 
+        /* SIN CONEXIÓN NO SE COMISIONA (v16.28). Habilitar la bomba es una
+           escritura en BomEstaciones y la cola de estados NO conserva la
+           intención de comisionar: encolarla la descartaría en silencio. Se
+           detiene ANTES de confirmar y de cerrar el modal, así lo digitado se
+           conserva y el usuario puede reintentar al reconectar. */
+        if (observacionComision
+            && (navigator.onLine === false || permisos.sinRed)) {
+            mostrarToast("Sin conexión: el comisionamiento requiere conexión "
+                + "para confirmarse en SharePoint. Lo digitado se conserva; "
+                + "reconecta y guarda de nuevo.", "error");
+            return Promise.resolve();
+        }
+
         var descripcionMotivo = elegido === "Operativo" ? ""
             : elegido === "Down" ? descripcionCodigo(motivo)
                 : descripcionCodigo(motivo);
@@ -7625,33 +7660,36 @@
                 estado.estadosPorBomba[evento.bomba].itemId = (res && res.ID) || 0;
             }
 
-            /* COMISIONAMIENTO (v15.98). Solo tras el POST confirmado: si
+            /* COMISIONAMIENTO (v16.28). Solo tras el POST confirmado: si
                falla, no se habilita nada. Se hace DESPUÉS de la bitácora para
                que la transición desde «en proceso» quede registrada aunque el
-               segundo paso falle; en ese caso se avisa y se puede reintentar
-               el cambio de estado sin duplicar el evento.
+               segundo paso falle; en ese caso se avisa QUÉ quedó guardado y
+               QUÉ falta, sin reintentos automáticos (no se duplica el evento
+               ni la notificación). La intención viaja en el propio evento.
 
-               OJO: esta función NO recibe `b` ni `observacionComision` (son
-               parámetros de `enviarEstadoDesdeModal`). Leerlos aquí lanzaba un
-               ReferenceError DESPUÉS de que el POST ya había escrito en
-               SharePoint: el `.catch` de abajo lo interpretaba como fallo,
-               encolaba el evento y mostraba «Estado en cola» con el dato YA
-               guardado. La intención viaja en el propio evento. */
-            var comision = (evento.comisionar && comisionamientoDe(evento).pendiente)
-                ? api.comisionarBomba(estado.tajo, evento.bomba)
-                    .then(function (r) { return r; })
-                    .catch(function (err) {
-                        mostrarToast("El estado se registró, pero NO se pudo "
-                            + "habilitar la captura de horas: "
-                            + ((err && err.message) || err), "error");
-                        return null;
-                    })
+               ANTES (bug): se llamaba `comisionamientoDe(evento)` dentro de
+               esta función. Esa función espera la bomba del diagrama
+               (`{codigo, estadoEstacion}`) y `evento` solo trae `bomba`, así
+               que devolvía `{pendiente:false, sinVerificar:true}` SIEMPRE y
+               `api.comisionarBomba()` nunca llegaba a ejecutarse. Ahora la
+               identidad se resuelve por `evento.bomba` y el estado se lee
+               PERSISTIDO de `BomEstaciones`. */
+            var comision = evento.comisionar
+                ? comisionarTrasBitacora(evento)
                 : Promise.resolve(null);
 
             return comision.then(function (resComision) {
-            /* Tras comisionar, el índice local sigue diciendo «en proceso»:
-               se invalida para que un nuevo clic ya no muestre el bloqueo. */
-            if (resComision) invalidarEstadoEstacion();
+            /* Relectura confirmada: el índice local pasa a «disponible» para
+               que un nuevo clic ya no muestre el bloqueo. No se invalida el
+               índice: si se vaciara, la siguiente lectura del modelo daría
+               «sin dato» y bloquearía horas de una bomba ya habilitada. */
+            if (resComision && resComision.ok && !resComision.yaEstaba) {
+                /* Solo se fija local cuando la escritura se hizo AQUÍ y la
+                   relectura la confirmó. Si ya estaba habilitada, el índice ya
+                   lo dice y se deja como está. */
+                marcarEstadoEstacionLocal(evento.bomba,
+                    resComision.estadoNuevo || "disponible");
+            }
             /* El evento real ya viaja a la caché de la bitácora. Al soltar el
                pendiente y releer, el feed muestra la fila de SharePoint (con
                su ID) sin duplicar. */
@@ -7666,10 +7704,43 @@
             if (estado.modo === "matriz") refrescarBitacora();
             repintarVistaActiva();
             ocultarGuardando();
-            mostrarToast(resComision
-                ? "Bomba " + evento.bomba + " habilitada · ya permite registrar horas."
-                : "Estado reportado · " + evento.bomba + " · " + evento.estado,
-                "ok");
+            if (resComision && resComision.ok) {
+                mostrarToast(resComision.yaEstaba
+                    ? "Bomba " + evento.bomba + " ya estaba habilitada · "
+                        + "ya permite registrar horas."
+                    : "Bomba " + evento.bomba + " habilitada · ya permite "
+                        + "registrar horas.", "ok");
+            } else if (resComision && resComision.intentado && !resComision.ok) {
+                /* FALLO PARCIAL HONESTO (v16.30): la bitácora quedó guardada y
+                   la habilitación no. Se guarda la habilitación pendiente
+                   asociada al evento ya creado para reintentar SOLO eso, sin
+                   repetir el reporte ni generar otra bitácora. */
+                var idEvento = (res && res.ID) || 0;
+                guardarComisionPendiente(evento, idEvento, resComision.motivo);
+                var accionReintento = {
+                    etiqueta: "Reintentar habilitación",
+                    fn: function () { reintentarComisionPendiente(evento.bomba); }
+                };
+                if (resComision.incierto) {
+                    /* El MERGE pudo aplicarse: «No se pudo confirmar», NUNCA
+                       «NO quedó habilitada». Se consulta antes de reescribir. */
+                    mostrarToast("Estado «" + evento.estado + "» guardado (evento #"
+                        + (idEvento || "s/d") + "). No se pudo confirmar la "
+                        + "habilitación de la bomba " + evento.bomba
+                        + ". No hace falta repetir el reporte.", "aviso",
+                        accionReintento);
+                } else {
+                    mostrarToast("Estado «" + evento.estado + "» guardado (evento #"
+                        + (idEvento || "s/d") + "), pero la bomba "
+                        + evento.bomba + " NO quedó habilitada: "
+                        + (resComision.motivo || "motivo desconocido")
+                        + ". No hace falta repetir el reporte.", "error",
+                        accionReintento);
+                }
+            } else {
+                mostrarToast("Estado reportado · " + evento.bomba + " · "
+                    + evento.estado, "ok");
+            }
             return res;
             });
         }).catch(function (error) {
@@ -7754,6 +7825,30 @@
             cadena = cadena.then(function () {
                 var actual = leerColaEstados().filter(function (x) { return x.clave === it.clave; });
                 if (!actual.length) return null;
+
+                /* COMISIONAMIENTO ENCOLADO (v16.28). Un ítem con
+                   `comisionar:true` no se sincroniza parcialmente: enviar solo
+                   la bitácora dejaría la bomba «en proceso» sin avisar, y
+                   quitarlo de la cola perdería la intención. La cola no se
+                   rediseña: se conserva el ítem marcado como bloqueado para
+                   que el supervisor repita el reporte con conexión. */
+                if (it.comisionar === true) {
+                    var motivoComision = "Comisionamiento pendiente de "
+                        + "sincronización manual: requiere conexión y el permiso "
+                        + "PuedeCambiarEstadoEnProceso. El reporte se conserva "
+                        + "en la cola; repítelo desde la bomba con conexión.";
+                    if (it.sync !== "bloqueado" || it.error !== motivoComision) {
+                        var colaC = leerColaEstados();
+                        colaC.forEach(function (x) {
+                            if (x.clave === it.clave) {
+                                x.sync = "bloqueado";
+                                x.error = motivoComision;
+                            }
+                        });
+                        escribirColaEstados(colaC);
+                    }
+                    return null;
+                }
                 /* REVALIDACIÓN AL SINCRONIZAR (obligatoria).
                    Un evento encolado con un código de parada sobre una bomba
                    que sigue pendiente de comisionamiento NO debe llegar a
@@ -7845,6 +7940,225 @@
         var api = window.SPApi;
         if (!api || typeof api.puedeCambiarEstadoEnProceso !== "function") return false;
         return api.puedeCambiarEstadoEnProceso(permisos);
+    }
+
+    /* COMISIONAMIENTO POR CÓDIGO (v16.28).
+       Resuelve el estado PERSISTIDO de una bomba a partir de su código, no de
+       la tarjeta del diagrama. Es lo que necesita `guardarEventoEstado`, que
+       solo dispone de `evento.bomba`.
+
+       ANTES: se llamaba `comisionamientoDe(evento)`, que espera
+       `{codigo, estadoEstacion}`. `evento` no trae ninguno de los dos, así que
+       devolvía siempre `{pendiente:false, sinVerificar:true}` y la
+       habilitación nunca se intentaba.
+
+       Devuelve { pendiente, sinVerificar, estadoEstacion }:
+         · pendiente:true  → BomEstaciones.Estado es «en proceso».
+         · sinVerificar    → no hay dato en el índice (no se asume nada).
+         · pendiente:false → tiene estado y NO está en proceso. */
+    function comisionamientoPorCodigo(codigo) {
+        var api = window.SPApi;
+        if (!api || typeof api.esBombaEnProceso !== "function") {
+            return { pendiente: false, sinVerificar: true, estadoEstacion: "" };
+        }
+        var idx = indiceEstadoEstacion() || {};
+        var cod = codigoNumerico(codigo);
+        /* Coincidencia EXACTA de clave: antes se encadenaba `idx[cod]` con
+           `idx[codigo]` y un código como «5000339-X» (que normaliza al mismo
+           número) heredaba el estado de otra bomba. */
+        var crudo = Object.prototype.hasOwnProperty.call(idx, cod) ? idx[cod] : "";
+        if (!crudo) {
+            var clave = String(codigo || "").trim();
+            if (clave !== cod && Object.prototype.hasOwnProperty.call(idx, clave)) {
+                crudo = idx[clave];
+            }
+        }
+        if (!crudo) {
+            return { pendiente: false, sinVerificar: true, estadoEstacion: "" };
+        }
+        return {
+            pendiente: api.esBombaEnProceso(crudo),
+            sinVerificar: false,
+            estadoEstacion: String(crudo)
+        };
+    }
+
+    /* ============================================================
+       REINTENTO DE UNA HABILITACIÓN PENDIENTE (v16.30)
+       ------------------------------------------------------------
+       Cuando la bitácora se guarda pero falla la habilitación, NO se pide
+       repetir el reporte: se guarda la intención asociada al evento ya creado
+       (ID de bitácora + bomba + tajo) y se ofrece reintentar ÚNICAMENTE la
+       habilitación. Nunca se crea otra bitácora ni se reenvía notificación. */
+    var CLAVE_COMISION_PENDIENTE = "rd_comision_pendiente_v1";
+
+    function leerComisionesPendientes() {
+        try {
+            var bruto = window.localStorage.getItem(CLAVE_COMISION_PENDIENTE);
+            var arr = bruto ? JSON.parse(bruto) : [];
+            return Array.isArray(arr) ? arr.filter(function (x) {
+                return x && x.bomba;
+            }) : [];
+        } catch (e) { return []; }
+    }
+
+    function escribirComisionesPendientes(items) {
+        try {
+            window.localStorage.setItem(CLAVE_COMISION_PENDIENTE,
+                JSON.stringify(items || []));
+            return true;
+        } catch (e) { return false; }
+    }
+
+    function guardarComisionPendiente(evento, itemId, motivo) {
+        var lista = leerComisionesPendientes().filter(function (x) {
+            return x.bomba !== evento.bomba;
+        });
+        lista.push({
+            bomba: evento.bomba,
+            tajo: evento.tajo,
+            eventoId: itemId || 0,
+            fechaEvento: evento.fechaHora || "",
+            motivo: motivo || "",
+            guardadoEn: new Date().toISOString()
+        });
+        escribirComisionesPendientes(lista);
+    }
+
+    function quitarComisionPendiente(bomba) {
+        escribirComisionesPendientes(leerComisionesPendientes().filter(function (x) {
+            return x.bomba !== bomba;
+        }));
+    }
+
+    /* Reintenta SOLO la habilitación de una bomba con comisionamiento
+       pendiente. No escribe bitácora ni dispara notificación. */
+    function reintentarComisionPendiente(codigo) {
+        var api = window.SPApi;
+        var bomba = String(codigo || "").trim();
+        if (!api || typeof api.comisionarBomba !== "function") {
+            return Promise.resolve({ ok: false, motivo: "SharePoint no disponible" });
+        }
+        if (navigator.onLine === false) {
+            return Promise.resolve({
+                ok: false, motivo: "sin conexión: el comisionamiento requiere red"
+            });
+        }
+        if (api.puedeConsultar && !api.puedeConsultar()) {
+            return Promise.resolve({ ok: false, motivo: "SharePoint no disponible" });
+        }
+        /* REVALIDACIÓN DEL PERMISO antes de reintentar. */
+        if (!puedeComisionarAhora()) {
+            return Promise.resolve({
+                ok: false,
+                motivo: "tu rol no tiene el permiso PuedeCambiarEstadoEnProceso"
+            });
+        }
+        var pendiente = leerComisionesPendientes().filter(function (x) {
+            return String(x.bomba) === bomba;
+        })[0];
+        var tajo = pendiente ? pendiente.tajo : estado.tajo;
+        return api.comisionarBomba(tajo, bomba).then(function (r) {
+            if (r && r.ok && r.verificado) {
+                if (!r.yaEstaba) {
+                    marcarEstadoEstacionLocal(bomba, r.estadoNuevo || "disponible");
+                }
+                quitarComisionPendiente(bomba);
+                repintarVistaActiva();
+                mostrarToast("Bomba " + bomba + " habilitada · ya permite "
+                    + "registrar horas.", "ok");
+                return { ok: true, estadoNuevo: r.estadoNuevo || "disponible" };
+            }
+            /* Incierto: el MERGE se envió pero la relectura falló. */
+            if (r && r.incierto) {
+                mostrarToast(r.motivo || "No se pudo confirmar la habilitación.",
+                    "aviso");
+                return { ok: false, incierto: true, motivo: r.motivo || "" };
+            }
+            var motivo2 = (r && r.motivo)
+                || "SharePoint no confirmó el cambio de estado de la bomba";
+            mostrarToast("No se pudo habilitar " + bomba + ": " + motivo2, "error");
+            return { ok: false, motivo: motivo2 };
+        }).catch(function (err) {
+            var motivo3 = String((err && err.message) || err || "error desconocido");
+            mostrarToast("No se pudo habilitar " + bomba + ": " + motivo3, "error");
+            return { ok: false, motivo: motivo3 };
+        });
+    }
+
+    /* Segundo paso del reporte de estado: habilita la bomba en BomEstaciones
+       SOLO si el evento lo pide, el estado elegido es Operativo/Disponible y
+       la bomba estaba realmente «en proceso» en el dato persistido.
+
+       NO se reintenta solo: la bitácora ya se escribió y su notificación ya
+       salió. Reintentar aquí duplicaría el evento y el correo. Por eso los
+       fallos se devuelven como datos ({ intentado, ok, motivo }) y se guarda
+       la habilitación pendiente para un reintento EXCLUSIVO de la habilitación
+       (v16.30), que no crea otra bitácora.
+
+       Devuelve Promise<null | { intentado, ok, yaEstaba, incierto, motivo,
+       estadoNuevo }>. */
+    function comisionarTrasBitacora(evento) {
+        var api = window.SPApi;
+        if (!api || typeof api.comisionarBomba !== "function") return Promise.resolve(null);
+
+        /* Solo tiene sentido comisionar si el nuevo estado es operativo. */
+        var estadoNuevo = normalizarEstado(evento.estado);
+        if (estadoNuevo !== "operativo") return Promise.resolve(null);
+
+        var c = comisionamientoPorCodigo(evento.bomba);
+        /* Sin dato persistido: no se inventa una habilitación. Se avisa, sin
+           bloquear (no se confunde «Sin dato» con «En proceso»). */
+        if (c.sinVerificar) {
+            return Promise.resolve({
+                intentado: true, ok: false, yaEstaba: false,
+                motivo: "no se pudo verificar el estado de la bomba en BomEstaciones"
+            });
+        }
+        /* Ya no está en proceso: nada que habilitar. */
+        if (!c.pendiente) {
+            return Promise.resolve({
+                intentado: false, ok: true, yaEstaba: true,
+                estadoNuevo: c.estadoEstacion
+            });
+        }
+        /* REVALIDACIÓN DEL PERMISO justo antes de escribir. Si se perdió el
+           permiso entre abrir el modal y guardar, no se intenta siquiera. */
+        if (!puedeComisionarAhora()) {
+            return Promise.resolve({
+                intentado: true, ok: false, yaEstaba: false,
+                motivo: "tu rol no tiene el permiso PuedeCambiarEstadoEnProceso"
+            });
+        }
+
+        return api.comisionarBomba(evento.tajo, evento.bomba).then(function (r) {
+            if (r && r.ok && r.verificado) {
+                return {
+                    intentado: true, ok: true, yaEstaba: false,
+                    incierto: false,
+                    estadoNuevo: r.estadoNuevo || "disponible",
+                    itemId: r.itemId || 0
+                };
+            }
+            if (r && r.incierto) {
+                /* El MERGE pudo aplicarse pero la relectura falló: se informa
+                   como incierto, NO como «no quedó habilitada». */
+                return {
+                    intentado: true, ok: false, yaEstaba: false, incierto: true,
+                    motivo: r.motivo || "No se pudo confirmar la habilitación."
+                };
+            }
+            return {
+                intentado: true, ok: false, yaEstaba: false, incierto: false,
+                motivo: (r && r.motivo)
+                    || "SharePoint no confirmó el cambio de estado de la bomba"
+            };
+        }).catch(function (err) {
+            return {
+                intentado: true, ok: false, yaEstaba: false, incierto: false,
+                motivo: String((err && err.message) || err || "error desconocido")
+            };
+        });
     }
 
     /* Aviso de bloqueo de HORAS. Devuelve el HTML o "" si no aplica. */
@@ -10842,13 +11156,35 @@
     var guardandoTimer = 0;
     var guardandoDesde = 0;
 
-    function mostrarToast(mensaje, tipo) {
+    function mostrarToast(mensaje, tipo, accion) {
         var caja = $("#rd-toast");
         var txt = $("[data-rd-toast-txt]");
         var ico = caja ? caja.querySelector(".rd-toast-icono") : null;
         if (!caja || !txt) {
             console[tipo === "error" ? "warn" : "log"]("[Registro diario] " + mensaje);
             return;
+        }
+        /* Acción opcional dentro del toast (v16.30): botón «Reintentar
+           habilitación». Se reutiliza un único botón propio para no acumular. */
+        var btnAccion = caja.querySelector("[data-rd-toast-accion]");
+        if (accion && accion.etiqueta && typeof accion.fn === "function") {
+            if (!btnAccion) {
+                btnAccion = document.createElement("button");
+                btnAccion.type = "button";
+                btnAccion.setAttribute("data-rd-toast-accion", "1");
+                btnAccion.className = "rd-toast-accion";
+                caja.appendChild(btnAccion);
+            }
+            btnAccion.textContent = accion.etiqueta;
+            btnAccion.hidden = false;
+            btnAccion.onclick = function (ev) {
+                if (ev && ev.stopPropagation) ev.stopPropagation();
+                accion.fn();
+                cerrarToast();
+            };
+        } else if (btnAccion) {
+            btnAccion.hidden = true;
+            btnAccion.onclick = null;
         }
         caja.classList.toggle("is-error", tipo === "error");
         caja.classList.toggle("is-aviso", tipo === "aviso");
@@ -12969,6 +13305,21 @@
                 bloqueoHoras: ocupado
                     ? bloqueoComisionamientoHtml(ocupado, "horas") !== "" : false
             };
+        },
+        /* ---------- Comisionamiento: costura de verificación (v16.28) ----------
+           Expone las piezas nuevas para comprobarlas sin tocar SharePoint ni
+           bombas reales. Solo lectura/llamada explícita desde consola. */
+        comisionamientoPorCodigo: comisionamientoPorCodigo,
+        comisionarTrasBitacora: comisionarTrasBitacora,
+        sincronizarColaEstados: sincronizarColaEstados,
+        reintentarComisionPendiente: reintentarComisionPendiente,
+        comisionesPendientes: leerComisionesPendientes,
+        estadoEstacionBomba: function (codigo) {
+            return (indiceEstadoEstacion() || {})[codigoNumerico(codigo)] || "";
+        },
+        fijarEstadoEstacion: function (codigo, valor) {
+            marcarEstadoEstacionLocal(codigo, valor);
+            return (indiceEstadoEstacion() || {})[codigoNumerico(codigo)] || "";
         },
         /* Simula el rol para pruebas de aceptación SIN tocar SharePoint.
            `origen` en el resultado indica si se aplicó en caliente. */

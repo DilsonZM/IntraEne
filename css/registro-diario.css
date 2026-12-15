@@ -2978,6 +2978,23 @@
     opacity: .75;
 }
 .rd-toast-cerrar:hover { opacity: 1; background: rgba(255, 255, 255, .14); }
+/* Botón de acción dentro del toast (v16.30): «Reintentar habilitación». */
+.rd-toast-accion {
+    align-self: center;
+    margin-left: 4px;
+    padding: 4px 10px;
+    border: 1px solid rgba(255, 255, 255, .55);
+    border-radius: 6px;
+    background: rgba(255, 255, 255, .12);
+    color: inherit;
+    font: inherit;
+    font-size: .78rem;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.rd-toast-accion:hover { background: rgba(255, 255, 255, .24); }
+.rd-toast-accion[hidden] { display: none; }
 .rd-toast-progreso {
     position: absolute;
     left: 0;

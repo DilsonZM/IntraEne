@@ -530,11 +530,52 @@ const SPApi = (function () {
        promesa se rechaza y la UI lo dice; no hay habilitación falsa.
 
        Devuelve { ok, itemId, estadoAnterior, estadoNuevo }. */
-    function comisionarBomba(tajo, codigo) {
-        if (!puedeConsultar()) {
-            return Promise.reject(new Error("Sin conexión: el comisionamiento "
-                + "debe confirmarse en SharePoint."));
-        }
+    /* Relectura de una fila de BomEstaciones para CONFIRMAR qué quedó escrito
+       (v16.28/v16.30). Devuelve `{ ok, estado, motivo }`:
+         · ok:true  → la fila se leyó (normalizada a «disponible» si equivale a
+                      operativo).
+         · ok:false → NO se pudo leer. La escritura pudo haberse aplicado, así
+                      que NO se afirma que falló. */
+    function leerEstadoBomba(lista, itemId, bomba) {
+        return fetchJson("web/" + refLista(lista) + "/items(" + itemId + ")"
+            + "?$select=Id,Title,Estado&$top=1")
+            .then(respuesta => {
+                const crudo = respuesta && (respuesta.d || respuesta);
+                const fila = (crudo && (crudo.results ? crudo.results[0] : crudo)) || null;
+                if (!fila) {
+                    return { ok: false, estado: "", motivo: "la relectura no devolvió la fila" };
+                }
+                const crudoEstado = String(fila.Estado || "").trim();
+                return {
+                    ok: true,
+                    estado: claveVisualDeBomba(crudoEstado) === "operativo"
+                        ? "disponible" : crudoEstado
+                };
+            })
+            .catch(error => ({
+                ok: false, estado: "",
+                motivo: String((error && error.message) || error || "error de lectura")
+            }));
+    }
+
+    /* Permisos disponibles para revalidar la escritura (v16.30). Si aún no se
+       han cargado se resuelven AHORA; si no hay forma de establecerlos se
+       rechaza la operación. Nunca se omite la validación. */
+    function permisosParaComisionar() {
+        if (permisosCache) return Promise.resolve(permisosCache);
+        return getPermisosBombeo().catch(() => null);
+    }
+
+    /* Núcleo del comisionamiento, reutilizado por el reporte normal y por el
+       reintento de una habilitación pendiente (v16.30).
+       Devuelve { ok, verificado, yaEstaba, incierto, itemId, estadoAnterior,
+       estadoNuevo, motivo }:
+         · ok:true,  verificado:true  → confirmado por relectura.
+         · ok:true,  incierto:true    → el MERGE se envió pero la relectura
+                                        falló: NO se sabe si quedó habilitada.
+         · ok:false, verificado:true  → se releyó y sigue en proceso.
+       NO reintenta ni reescribe si la lectura previa ya dice «disponible». */
+    function ejecutarComisionBomba(tajo, codigo) {
         const lista = CONFIG && CONFIG.sharePoint && CONFIG.sharePoint.lists
             ? CONFIG.sharePoint.lists.estaciones : "";
         if (!lista) return Promise.reject(new Error("La lista de estaciones no está configurada."));
@@ -543,14 +584,11 @@ const SPApi = (function () {
         const taj = String(tajo || "").trim();
         if (!bomba) return Promise.reject(new Error("Bomba no válida."));
 
-        const consulta = "$select=Id,Title,Tajo,Estado";
-
         /* CONCURRENCIA REAL. Se pide el ETag de la fila para no sobrescribir un
            cambio hecho por otra persona entre la lectura y la escritura.
            `IF-MATCH: *` pisaba cualquier cambio concurrente (por ejemplo, que
            otro supervisor ya la hubiera comisionado o puesto en Down).
            Con el ETag real, SharePoint responde 412 y NO se aplica nada. */
-        const consultaConETag = consulta;
         const conETag = { "Accept": "application/json;odata=verbose" };
 
         return fetchJson("web/" + refLista(lista) + "/items?$select=Id,Title,Tajo,Estado"
@@ -566,8 +604,19 @@ const SPApi = (function () {
                     throw new Error("No se encontró la bomba " + bomba + " en BomEstaciones.");
                 }
                 if (!esBombaEnProceso(fila.Estado)) {
-                    throw new Error("La bomba " + bomba + " ya no está pendiente de "
-                        + "comisionamiento (estado actual: «" + (fila.Estado || "vacío") + "»).");
+                    /* CONSULTA ANTES DE VOLVER A ESCRIBIR (v16.30): si ya está
+                       habilitada (por ejemplo, un MERGE anterior sí se aplicó y
+                       solo falló la relectura), se informa SIN reescribir. */
+                    return {
+                        ok: true,
+                        verificado: true,
+                        yaEstaba: true,
+                        incierto: false,
+                        itemId: fila.Id,
+                        estadoAnterior: String(fila.Estado || ""),
+                        estadoNuevo: claveVisualDeBomba(fila.Estado) === "operativo"
+                            ? "disponible" : String(fila.Estado || "")
+                    };
                 }
                 const etag = (fila.__metadata && fila.__metadata.etag) || "";
                 if (!etag) {
@@ -592,12 +641,46 @@ const SPApi = (function () {
                         "Estado": "disponible",
                         "FechaActualizacion": new Date().toISOString()
                     })
-                }).then(() => ({
-                    ok: true,
-                    itemId: fila.Id,
-                    estadoAnterior: String(fila.Estado || ""),
-                    estadoNuevo: "disponible"
-                }));
+                }).then(() => leerEstadoBomba(lista, fila.Id, bomba))
+                    .then(lectura => {
+                        if (!lectura.ok) {
+                            return {
+                                ok: true,
+                                verificado: false,
+                                yaEstaba: false,
+                                incierto: true,
+                                itemId: fila.Id,
+                                estadoAnterior: String(fila.Estado || ""),
+                                estadoNuevo: "disponible",
+                                motivo: "No se pudo confirmar la habilitación: "
+                                    + lectura.motivo + "."
+                            };
+                        }
+                        if (lectura.estado !== "disponible") {
+                            /* Se releyó y la fila NO quedó habilitada. */
+                            return {
+                                ok: false,
+                                verificado: true,
+                                yaEstaba: false,
+                                incierto: false,
+                                itemId: fila.Id,
+                                estadoAnterior: String(fila.Estado || ""),
+                                estadoNuevo: lectura.estado,
+                                motivo: "La bomba " + bomba + " no quedó habilitada: "
+                                    + "BomEstaciones sigue en «"
+                                    + (lectura.estado || "vacío") + "»."
+                            };
+                        }
+                        return {
+                            ok: true,
+                            verificado: true,
+                            yaEstaba: false,
+                            incierto: false,
+                            itemId: fila.Id,
+                            estadoAnterior: String(fila.Estado || ""),
+                            estadoNuevo: lectura.estado
+                        };
+                    });
             })
             .catch(error => {
                 const m = String((error && error.message) || error);
@@ -612,6 +695,27 @@ const SPApi = (function () {
                 }
                 throw error;
             });
+    }
+
+    function comisionarBomba(tajo, codigo) {
+        if (!puedeConsultar()) {
+            return Promise.reject(new Error("Sin conexión: el comisionamiento "
+                + "debe confirmarse en SharePoint."));
+        }
+        const bomba = String(codigo || "").trim();
+        if (!bomba) return Promise.reject(new Error("Bomba no válida."));
+        /* REVALIDACIÓN DEL PERMISO EN LA CAPA DE ESCRITURA (v16.28/v16.30).
+           Antes el permiso solo se comprobaba en la interfaz. Si los permisos
+           no están cargados, se RESUELVEN aquí; si aun así no hay permiso
+           efectivo, se rechaza SIN escribir. La protección EFECTIVA sigue
+           siendo la de SharePoint: un rol sin edición recibe 403. */
+        return permisosParaComisionar().then(permisos => {
+            if (!permisos || !puedeCambiarEstadoEnProceso(permisos)) {
+                throw new Error("Tu rol no tiene el permiso "
+                    + "PuedeCambiarEstadoEnProceso para habilitar una bomba en proceso.");
+            }
+            return ejecutarComisionBomba(tajo, bomba);
+        });
     }
 
     /* Inválida la caché de estaciones para que el siguiente pintado traiga el
@@ -5577,6 +5681,12 @@ const SPApi = (function () {
         esBombaEnProceso,
         puedeCambiarEstadoEnProceso,
         comisionarBomba,
+        /* Costura de verificación (v16.30): fija/lee el caché de permisos sin
+           tocar SharePoint. Solo para pruebas locales y depuración. */
+        __permisosPrueba: function (valor) {
+            if (arguments.length) permisosCache = valor || null;
+            return permisosCache;
+        },
         /* Accionamiento (Eléctrica / Diésel) y alta de bombas. */
         campoAccionamiento,
         accionamientoNormalizado,
