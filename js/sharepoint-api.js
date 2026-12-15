@@ -2072,9 +2072,15 @@ const SPApi = (function () {
         if (!cod) return Promise.resolve(null);
         const cuando = String(cuandoISO || "").trim();
         const id = Number(itemId) || 0;
-        const literal = String(cuando).replace(/\.\d+Z?$/, "").replace(/Z$/, "");
+        /* OJO: el literal OData se arma con la `Z` (instante real), igual que
+           el flujo de Power Automate. SIN la `Z`, SharePoint compara la hora
+           como texto y `lt datetime'…'` INCLUYE los iguales: el evento
+           consultado volvía como su propio «anterior» (Down → Down en la ficha
+           cuando el correo decía Operativo → Down). Se quitan solo los
+           milisegundos, que OData v3 no admite. */
+        const literal = String(cuando).replace(/\.\d+Z?$/, "Z");
         let filtro = "BOMBA eq '" + cod.replace(/'/g, "''") + "'";
-        if (literal) {
+        if (literal && /Z$/.test(literal)) {
             filtro += " and (FECHA_HORA lt datetime'" + literal + "'"
                 + (id ? " or (FECHA_HORA eq datetime'" + literal + "' and ID lt " + id + ")" : "")
                 + ")";
