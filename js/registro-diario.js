@@ -3254,12 +3254,227 @@
        Cualquier otro valor cae en «horas», nunca en una vista rota. */
     function modoDesdeUrl() {
         try {
-            var m = String(new URL(window.location.href).searchParams.get("modo") || "")
-                .toLowerCase();
+            var url = new URL(window.location.href);
+            /* ENLACE DIRECTO del correo de alertas: `?bomba=<código>` y/o
+               `?evento=<ID>` abren el Reporte Base de Monitoreo, que es donde
+               vive la ficha de la bomba con su historial. Manda sobre
+               cualquier otro modo. */
+            if (url.searchParams.get("bomba") || url.searchParams.get("evento")) {
+                return "matriz";
+            }
+            var m = String(url.searchParams.get("modo") || "").toLowerCase();
             if (m === "estado") return "estado";
             if (m === "matriz") return "matriz";
             return "horas";
         } catch (e) { return "horas"; }
+    }
+
+    /* ENLACE DIRECTO AL REPORTE BASE DE MONITOREO
+       ------------------------------------------------------------
+       Parámetros admitidos (los añade el botón del correo de alertas):
+         ?modo=matriz&bomba=<código completo>&evento=<ID de BomBitacoraEstados>
+       `bomba` y `evento` son opcionales; si solo viene `bomba` se abre su
+       ficha sin destacar ningún evento. Se leen UNA vez al arrancar: no se
+       re-resuelven en cada repintado (el usuario puede seguir navegando). */
+    var enlaceDirecto = null;
+
+    function leerEnlaceDirecto() {
+        try {
+            var u = new URL(window.location.href);
+            var bomba = String(u.searchParams.get("bomba") || "").trim();
+            var evento = Number(u.searchParams.get("evento") || 0);
+            if (!bomba && !evento) return null;
+            return {
+                bomba: bomba,
+                eventoId: evento > 0 ? evento : 0,
+                /* Ficha abierta y tajo aplicado: se hace una sola vez. */
+                aplicado: false,
+                cargando: !!evento,
+                evento: null,
+                previo: null,
+                previoTexto: "",
+                error: ""
+            };
+        } catch (e) { return null; }
+    }
+
+    /* Introduce en el feed el evento del enlace directo aunque quede fuera de
+       la ventana del panel (7 días / hoy / corte). Solo se añade si no está ya
+       en la lectura normal; así nunca se duplica. */
+    function inyectarEventoEnlace() {
+        if (!enlaceDirecto || !enlaceDirecto.evento) return;
+        var ev = enlaceDirecto.evento;
+        var clave = ev.bomba + "|" + ev.cuando + "|" + ev.estado;
+        var existe = bitEventos.some(function (e) {
+            if (ev.itemId && Number(e.itemId) === Number(ev.itemId)) return true;
+            return e.clave === clave;
+        });
+        if (!existe) {
+            var nuevo = {
+                clave: clave,
+                bomba: ev.bomba,
+                tajo: String(ev.tajo || ""),
+                estado: ev.estado,
+                clase: claseMatriz(normalizarEstado(ev.estado)),
+                cuando: String(ev.cuando || ""),
+                tipo: "estado",
+                turno: "",
+                horas: null,
+                motivoDown: String(ev.motivoDown || ""),
+                motivoStandby: String(ev.motivoStandby || ""),
+                motivo: "",
+                causa: "",
+                linea: "",
+                observaciones: String(ev.observaciones || ""),
+                tecnico: String(ev.tecnico || ""),
+                itemId: Number(ev.itemId) || 0,
+                enCola: false,
+                pendiente: false,
+                previo: String(enlaceDirecto.previoTexto || "")
+            };
+            nuevo.motivo = motivoBitacora(nuevo);
+            bitEventos.push(nuevo);
+            bitEventos.sort(function (a, b) {
+                var ta = instanteDeBit(a.cuando), tb = instanteDeBit(b.cuando);
+                if (ta !== tb) return ta - tb;
+                return (a.itemId || 0) - (b.itemId || 0);
+            });
+        }
+        /* La marca se recalcula SIEMPRE: solo el evento señalado es el
+           destacado, aunque el feed traiga otros de la misma bomba. */
+        bitEventos.forEach(function (e) {
+            e.destacadoEnlace = !!(ev.itemId && Number(e.itemId) === Number(ev.itemId));
+        });
+        /* El evento que llega por el enlace es HISTÓRICO: no debe disparar el
+           aviso sonoro ni la tarjeta flotante de «cambio nuevo». Se registra
+           como ya visto para que `nuevosSinAvisar()` lo ignore. */
+        var idEv = Number(ev.itemId) || 0;
+        if (idEv) {
+            idsNotificados[idEv] = true;
+            if (idsVistosBitacora) idsVistosBitacora.add(idEv);
+        }
+    }
+
+    /* Aviso del panel de historial (bajo el encabezado). */
+    function pintarAvisoEnlace(mensaje, ok) {
+        var caja = $("[data-rd-bit-aviso]");
+        if (!caja) return;
+        if (!mensaje) {
+            caja.hidden = true;
+            caja.textContent = "";
+            caja.classList.remove("is-ok");
+            return;
+        }
+        caja.hidden = false;
+        caja.textContent = mensaje;
+        caja.classList.toggle("is-ok", !!ok);
+    }
+
+    /* Tajo al que pertenece una bomba según la topología del mapa. */
+    function tajoDeBombaConfig(codigo) {
+        var cod = codigoNumerico(codigo);
+        var lista = bombasDeTodosLosTajos();
+        for (var i = 0; i < lista.length; i++) {
+            if (String(lista[i].codigo) === String(cod)) return lista[i].tajo;
+        }
+        return "";
+    }
+
+    /* Resuelve el enlace directo del correo. Se llama UNA vez, cuando ya hay
+       datos de SharePoint en memoria (contexto cargado).
+         · Fija tajo + bomba en los filtros del panel.
+         · Lee el evento por ID (fuera de la ventana de 7 días si hace falta).
+         · Resuelve su estado ANTERIOR con el mismo criterio del flujo de
+           Power Automate, para no mostrar una transición inventada.
+         · Abre la ficha de la bomba y destaca el evento en el historial.
+       Si el evento no existe o no se puede leer, se muestra un mensaje claro
+       y NO se abre el registro de otra bomba. */
+    function resolverEnlaceDirecto() {
+        if (!enlaceDirecto || enlaceDirecto.aplicado) return Promise.resolve();
+        enlaceDirecto.aplicado = true;
+
+        var api = window.SPApi;
+        var codigo = String(enlaceDirecto.bomba || "");
+        var idEvento = Number(enlaceDirecto.eventoId) || 0;
+
+        var buscarEvento = function () {
+            if (!idEvento || !api || typeof api.getEventoBitacoraPorId !== "function") {
+                return Promise.resolve(null);
+            }
+            return api.getEventoBitacoraPorId(idEvento).catch(function (error) {
+                enlaceDirecto.error = "No se pudo consultar el evento #" + idEvento
+                    + " (" + ((error && error.message) || "sin detalle")
+                    + "). Intenta de nuevo en unos segundos.";
+                return null;
+            });
+        };
+
+        return buscarEvento().then(function (ev) {
+            if (enlaceDirecto.error) {
+                pintarAvisoEnlace(enlaceDirecto.error, false);
+                return;
+            }
+            if (idEvento && !ev) {
+                pintarAvisoEnlace("El evento #" + idEvento + " ya no está disponible "
+                    + "en la bitácora de estados. No se abrió ningún registro.", false);
+                return;
+            }
+            /* El código del EVENTO es la fuente de verdad: si el enlace trae
+               una bomba distinta, manda el evento. */
+            var cod = ev ? String(ev.bomba) : codigo;
+            /* El tajo canónico sale de la topología (CONFIG). El `TAJO` de la
+               bitácora solo se usa si la bomba no estuviera en el mapa. */
+            var tajoConfig = tajoDeBombaConfig(cod);
+            if (!cod || !tajoConfig) {
+                pintarAvisoEnlace("La bomba " + (cod || "del enlace")
+                    + " no está en la topología de bombeo. No se abrió ningún registro.", false);
+                return;
+            }
+            var tajo = tajoConfig;
+
+            enlaceDirecto.evento = ev || null;
+            enlaceDirecto.bomba = cod;
+
+            /* Filtros: tajo + bomba. La fecha se deja en vivo para que el
+               evento destacado se vea sin depender del día de hoy. */
+            matrizFilTajo = tajo;
+            matrizFilBomba = cod;
+            matrizFilFecha = "";
+
+            var resolverPrevio = ev
+                ? (api && typeof api.getEventoAnteriorBitacora === "function"
+                    ? api.getEventoAnteriorBitacora(ev.bomba, ev.cuando, ev.itemId)
+                    : Promise.resolve(null))
+                : Promise.resolve(null);
+
+            return resolverPrevio.then(function (previo) {
+                enlaceDirecto.previo = previo || null;
+                enlaceDirecto.previoTexto = previo && previo.estado ? previo.estado : "";
+
+                pintarFiltrosPanel();
+                pintarMatriz();
+                refrescarBitacora().then(function () {
+                    mostrarEventoEnlace(cod, tajo);
+                });
+            });
+        }).catch(function (error) {
+            pintarAvisoEnlace("No se pudo resolver el enlace: "
+                + ((error && error.message) || error), false);
+        });
+    }
+
+    /* Pinta la ficha de la bomba con su evento destacado y lleva la vista a
+       ella. No roba el foco a la matriz ni recarga la página. */
+    function mostrarEventoEnlace(codigo, tajo) {
+        var info = buscarBombaDeTajo(tajo, codigo);
+        var linea = info && info.lineas && info.lineas.length ? info.lineas[0] : "";
+        bitBomba = String(codigo);
+        resaltarCeldaMatriz(codigo);
+        abrirPopMatriz(codigo, tajo, linea);
+        if (enlaceDirecto && enlaceDirecto.evento) {
+            pintarAvisoEnlace("Evento #" + enlaceDirecto.evento.itemId
+                + " de la bomba " + codigo + " abierto desde el correo.", true);
+        }
     }
 
     /* La URL se actualiza sin recargar: así el QR, el botón Atrás y un
@@ -3267,6 +3482,11 @@
     function escribirModoEnUrl(modo) {
         try {
             var u = new URL(window.location.href);
+            /* Al cambiar de modo a mano, el enlace directo del correo ya no
+               aplica: si se dejaran `bomba`/`evento`, recargar volvería a la
+               matriz contra la voluntad del usuario. */
+            u.searchParams.delete("bomba");
+            u.searchParams.delete("evento");
             if (modo === "estado" || modo === "matriz") u.searchParams.set("modo", modo);
             else u.searchParams.delete("modo");
             window.history.replaceState({}, document.title, u.toString());
@@ -5329,6 +5549,16 @@
        fallas repetitivas sin salir de la pantalla. */
     function historialPopHtml(codigo) {
         var props = historialBomba(codigo, 6);
+        /* EVENTO DEL ENLACE DIRECTO: si el correo apuntó a un evento
+           concreto, se antepone y se destaca SIEMPRE (aunque quede fuera de
+           la ventana de 7 días o de los 6 movimientos recientes). Su estado es
+           el del EVENTO, no el estado actual de la bomba: la ficha muestra los
+           dos por separado. */
+        var destacado = "";
+        if (enlaceDirecto && enlaceDirecto.evento
+            && String(enlaceDirecto.evento.bomba) === String(codigo)) {
+            destacado = eventoDestacadoHtml(enlaceDirecto.evento, enlaceDirecto.previo);
+        }
         var filas = props.map(function (e) {
             /* FILA 1: qué cambió + cuándo. La transición usa el mismo lenguaje
                que el panel derecho (badge del estado nuevo) y la hora queda a
@@ -5377,10 +5607,50 @@
             + '<header class="rd-matriz-hp-head">'
             + "<h4>Historial reciente de esta bomba</h4>"
             + "</header>"
+            + destacado
             + (filas
                 ? '<ul class="rd-matriz-hp-list">' + filas + "</ul>"
-                : '<p class="rd-matriz-hp-vacia">Sin cambios registrados.</p>')
+                : (destacado ? "" : '<p class="rd-matriz-hp-vacia">Sin cambios registrados.</p>'))
             + "</section>";
+    }
+
+    /* Fila del evento señalado por el enlace del correo. Se pinta aparte del
+       historial reciente, con el rótulo del evento, la transición histórica
+       (estado anterior → estado del evento) y sus datos propios. */
+    function eventoDestacadoHtml(ev, previo) {
+        if (!ev) return "";
+        var clase = claseMatriz(normalizarEstado(ev.estado));
+        var etqPrevio = previo ? (typeof previo === "string" ? previo : (previo.estado || "")) : "";
+        var transicion = (etqPrevio
+            ? '<span class="rd-matriz-hp-prev">' + escapar(etiquetaEstado(etqPrevio))
+                + "</span>"
+                + '<span class="rd-matriz-hp-arrow" aria-hidden="true">&rarr;</span>'
+            : "")
+            + '<span class="rd-matriz-hp-pill" data-estado="' + clase + '">'
+            + escapar(etiquetaEstado(ev.estado)) + "</span>";
+
+        var motivo = "";
+        if (clase === "down" || clase === "standby") {
+            var api = window.SPApi;
+            var cod = clase === "down" ? ev.motivoDown : ev.motivoStandby;
+            motivo = cod
+                ? (api && typeof api.etiquetaMotivo === "function"
+                    ? api.etiquetaMotivo(cod) : String(cod))
+                : "";
+        }
+
+        return '<div class="rd-matriz-hp-dest" data-rd-hp-destacado>'
+            + '<span class="rd-matriz-hp-dest-tag">Evento del correo · #'
+            + escapar(String(ev.itemId || "")) + "</span>"
+            + '<span class="rd-matriz-hp-f1">'
+            + '<span class="rd-matriz-hp-tx">' + transicion + "</span>"
+            + '<span class="rd-matriz-hp-hora">' + escapar(horaBitacora(ev.cuando))
+            + "</span></span>"
+            + (motivo ? '<span class="rd-matriz-hp-causa">Causa: ' + escapar(motivo) + "</span>" : "")
+            + (ev.observaciones ? '<span class="rd-matriz-hp-obs">'
+                + escapar(ev.observaciones) + "</span>" : "")
+            + (ev.tecnico ? '<span class="rd-matriz-hp-tec">' + escapar(ev.tecnico) + "</span>" : "")
+            + "</div>";
     }
 
     /* Detalle rápido de una celda. Muestra el código COMPLETO, tajo, línea,
@@ -5391,6 +5661,8 @@
         if (!pop || !caja) return;
 
         var est = estadoDeBombaMatriz(codigo, "");
+        var destacaEvento = !!(enlaceDirecto && enlaceDirecto.evento
+            && String(enlaceDirecto.evento.bomba) === String(codigo));
         var noRep = !!est.noReportado;
         var clase = noRep ? "noreportado" : claseMatriz(est.norm);
         var color = noRep ? COLOR_NO_REPORTADO : MATRIZ_COLOR[clase];
@@ -5460,7 +5732,10 @@
             + "  </button>"
             + "</div>"
             + '<dl class="rd-matriz-pop-datos">'
-            + "  <div><dt>Estado</dt><dd><span class=\"rd-matriz-pop-pill\" style=\"background:"
+            /* Con un evento del correo destacado, esta fila es el estado
+               VIGENTE de la bomba y el evento es un estado histórico: el
+               rótulo lo dice para que no se lean como el mismo dato. */
+            + "  <div><dt>" + (destacaEvento ? "Estado actual" : "Estado") + "</dt><dd><span class=\"rd-matriz-pop-pill\" style=\"background:"
             + color.bg + ";color:" + color.fg + '">' + escapar(etiquetaEstado(est.etiqueta)) + "</span></dd></div>"
             /* NIVEL: dato administrable de BomEstaciones. Sin configurar se
                dice explícitamente; no se omite la fila ni se inventa valor. */
@@ -5836,6 +6111,7 @@
                bitácora y su «Cierre …»). El historial es ahora un libro de
                cambios de estado, nada más. */
             bitEventos = mezclarEventosBitacora(lista || []);
+            inyectarEventoEnlace();
             ultimoReportadoCache = null;   // el memo se apoya en bitEventos
             bitListo = true;
             pintarFeedBitacora();
@@ -5862,6 +6138,9 @@
         sincronizarChipsBit();
 
         var visibles = bitEventos.filter(function (e) {
+            /* El evento señalado por el enlace del correo SIEMPRE se muestra:
+               es lo que el usuario vino a ver. */
+            if (e.destacadoEnlace) return true;
             if (bitBomba && e.bomba !== bitBomba) return false;
             if (bitFiltro && e.clase !== bitFiltro) return false;
             /* Filtros de la barra del panel: se combinan con los del historial
@@ -5964,12 +6243,15 @@
                 : "";
 
             return '<button type="button" class="rd-bit-ev'
-                + (animar ? " is-nuevo" : "") + '"'
+                + (animar ? " is-nuevo" : "")
+                + (e.destacadoEnlace ? " is-destacado" : "") + '"'
                 + ' data-bit-bomba="' + escapar(e.bomba) + '"'
                 + ' data-bit-tajo="' + escapar(e.tajo) + '"'
                 + ' data-estado="' + e.clase + '"'
                 + ' data-tipo="' + (e.tipo || "estado") + '"'
                 + ' title="Ver esta bomba en la matriz">'
+                + (e.destacadoEnlace
+                    ? '<span class="rd-bit-tag-dest">Evento del correo</span>' : "")
                 + '<span class="rd-bit-fila1">'
                 + '  <span class="rd-bit-eq">' + escapar(e.bomba)
                 + (ubi.length ? ' <span class="rd-bit-ubi">· ' + ubi.join(" · ") + "</span>" : "")
@@ -10844,7 +11126,9 @@
                 pintarFiltrosPanel();
                 pintarMatriz();
                 pintarActualizado();
-                refrescarBitacora();
+                refrescarBitacora().then(function () {
+                    resolverEnlaceDirecto();
+                });
                 return;
             }
 
@@ -11121,6 +11405,11 @@
         /* El modo se resuelve ANTES de pintar nada: `?modo=estado` oculta la
            fecha y el turno desde el primer fotograma, sin parpadeo. */
         estado.modo = modoDesdeUrl();
+        /* ENLACE DIRECTO del correo de alertas: `?bomba=<código>&evento=<ID>`.
+           Se lee aquí, antes de los primeros pintados, y se resuelve cuando
+           el contexto ya tiene datos (ver `cargarContexto`). Solo aplica en
+           el Reporte Base de Monitoreo (matriz): es donde vive la ficha. */
+        enlaceDirecto = estado.modo === "matriz" ? leerEnlaceDirecto() : null;
         aplicarModo(true);
         pintarConexion();
         pintarVersion();

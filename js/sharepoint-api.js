@@ -2010,6 +2010,93 @@ const SPApi = (function () {
         });
     }
 
+    /* UN evento por su ID, sin importar su antigüedad.
+       ------------------------------------------------------------------
+       Lo usa el enlace directo del correo de alertas
+       (`?modo=matriz&bomba=<código>&evento=<ID>`). `getEstadosBitacora()`
+       trae solo los últimos 7 días, así que un evento anterior no está en
+       `bitacoraEventosCache`: se consulta aparte, por ID, y NO se cachea en
+       la bitácora viva (no debe contaminar el estado vigente).
+
+       Devuelve el evento normalizado o `null` si NO existe. Si la lectura
+       falla (red, 401/403/500) la promesa se RECHAZA: el enlace directo debe
+       distinguir «ese evento no está» de «no se pudo consultar». */
+    function getEventoBitacoraPorId(idEvento) {
+        const id = Number(idEvento);
+        if (!id || !puedeConsultar() || !LS_BITACORA) return Promise.resolve(null);
+        return getListItemsResiliente(LS_BITACORA,
+            ["ID", "BOMBA", "TAJO", "ESTADO", "MOTIVO_STANDBY", "MOTIVO_DOWN",
+                "OBSERVACIONES", "FECHA_HORA", "TECNICO", "TURNO_REF", "Created"],
+            "&$filter=" + encodeURIComponent("ID eq " + id))
+            .then(items => {
+                const item = (items || [])[0];
+                if (!item) return null;
+                const bomba = String(item.BOMBA || "").trim();
+                const estado = normalizarEstadoBomba(item.ESTADO);
+                if (!bomba || !estado) return null;
+                return normalizarEventoBitacora(item, id);
+            });
+    }
+
+    /* Normaliza una fila de `BomBitacoraEstados` al shape de evento. */
+    function normalizarEventoBitacora(item, idRespaldo) {
+        const bomba = String(item.BOMBA || "").trim();
+        const estado = normalizarEstadoBomba(item.ESTADO);
+        if (!bomba || !estado) return null;
+        const ev = {
+            bomba,
+            estado,
+            cuando: String(item.FECHA_HORA || item.Created || ""),
+            itemId: Number(item.ID) || Number(idRespaldo) || 0,
+            tajo: String(item.TAJO || ""),
+            motivoStandby: String(item.MOTIVO_STANDBY || ""),
+            motivoDown: String(item.MOTIVO_DOWN || ""),
+            observaciones: String(item.OBSERVACIONES || ""),
+            tecnico: String(item.TECNICO || ""),
+            turnoRef: String(item.TURNO_REF || "")
+        };
+        ev.descripcionStandby = descripcionMotivo(ev.motivoStandby);
+        ev.descripcionDown = descripcionMotivo(ev.motivoDown);
+        return ev;
+    }
+
+    /* Evento INMEDIATAMENTE ANTERIOR de la misma bomba (por código completo).
+       Mismo criterio que el flujo de Power Automate: orden
+       `FECHA_HORA desc, ID desc` excluyendo el propio evento y los posteriores
+       (`FECHA_HORA lt X` o `FECHA_HORA eq X and ID lt N`). Sirve para pintar
+       la transición de un evento antiguo que quedó fuera de la ventana de 7
+       días. Nunca lanza: sin dato devuelve `null` (no se inventa origen). */
+    function getEventoAnteriorBitacora(bomba, cuandoISO, itemId) {
+        if (!puedeConsultar() || !LS_BITACORA) return Promise.resolve(null);
+        const cod = String(bomba || "").trim();
+        if (!cod) return Promise.resolve(null);
+        const cuando = String(cuandoISO || "").trim();
+        const id = Number(itemId) || 0;
+        const literal = String(cuando).replace(/\.\d+Z?$/, "").replace(/Z$/, "");
+        let filtro = "BOMBA eq '" + cod.replace(/'/g, "''") + "'";
+        if (literal) {
+            filtro += " and (FECHA_HORA lt datetime'" + literal + "'"
+                + (id ? " or (FECHA_HORA eq datetime'" + literal + "' and ID lt " + id + ")" : "")
+                + ")";
+        } else if (id) {
+            filtro += " and ID lt " + id;
+        }
+        return getListItemsResiliente(LS_BITACORA,
+            ["ID", "BOMBA", "TAJO", "ESTADO", "MOTIVO_STANDBY", "MOTIVO_DOWN",
+                "OBSERVACIONES", "FECHA_HORA", "TECNICO", "TURNO_REF", "Created"],
+            "&$filter=" + encodeURIComponent(filtro)
+            + "&$orderby=" + encodeURIComponent("FECHA_HORA desc,ID desc"))
+            .then(items => {
+                const item = (items || [])[0];
+                return item ? normalizarEventoBitacora(item, 0) : null;
+            })
+            .catch(error => {
+                console.warn("[Bitacora] No se pudo leer el evento anterior de "
+                    + cod + ": " + ((error && error.message) || error));
+                return null;
+            });
+    }
+
     /* Eventos de la bitácora dentro de un RANGO de fechas (corte histórico).
        ------------------------------------------------------------------
        `getEstadosBitacora()` NO sirve para esto: su `$filter` trae solo los
@@ -5407,6 +5494,8 @@ const SPApi = (function () {
            bomba es el más reciente entre formulario y bitácora. */
         getEstadosBitacora,
         getEventosBitacora,
+        getEventoBitacoraPorId,
+        getEventoAnteriorBitacora,
         getEventosBitacoraEnRango,
         getEstadoVigentePorBomba,
         guardarEstadoBitacora,

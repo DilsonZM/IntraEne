@@ -1990,6 +1990,71 @@
 .rd-matriz-hp-pill[data-estado="standby"] { background: #FEF3C7; color: #854D0E; }
 .rd-matriz-hp-pill[data-estado="operativo"] { background: #DCFCE7; color: #166534; }
 .rd-matriz-hp-pill[data-estado="otro"] { background: #E2E8F0; color: #334155; }
+/* Evento señalado por el enlace del correo de alertas. Va separado del
+   historial reciente y con marco propio para que se lea como «el evento
+   que abriste», no como el estado vigente de la bomba. */
+.rd-matriz-hp-dest {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0 0 8px;
+    padding: 8px 10px;
+    border: 1px solid #FFC000;
+    border-left: 4px solid #FFC000;
+    border-radius: 9px;
+    background: #FFFBEB;
+}
+.rd-matriz-hp-dest-tag {
+    font-size: .60rem;
+    font-weight: 800;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: #7A5A00;
+}
+.rd-matriz-hp-dest .rd-matriz-hp-causa { color: #334155; }
+.rd-matriz-hp-dest .rd-matriz-hp-tec { color: #64748b; }
+
+/* Aviso del panel de historial cuando el enlace directo no puede resolverse.
+   Nunca se convierte en una tarjeta de otro registro. */
+.rd-bit-aviso {
+    margin: 8px 8px 0;
+    padding: 8px 10px;
+    border: 1px solid #F5C2A0;
+    border-left: 4px solid #BC3D17;
+    border-radius: 8px;
+    background: #FFF5EF;
+    font-size: .66rem;
+    font-weight: 600;
+    line-height: 1.35;
+    color: #8A2A0C;
+}
+.rd-bit-aviso[hidden] { display: none; }
+.rd-bit-aviso.is-ok {
+    border-color: #FFC000;
+    border-left-color: #FFC000;
+    background: #FFFBEB;
+    color: #6B4E00;
+}
+
+/* Evento destacado dentro del feed del historial. */
+.rd-bit-ev.is-destacado {
+    border-color: #FFC000;
+    background: #FFFBEB;
+    box-shadow: 0 0 0 2px rgba(255, 192, 0, .35);
+}
+.rd-bit-ev .rd-bit-tag-dest {
+    display: inline-block;
+    margin-bottom: 3px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: #FFC000;
+    color: #000000;
+    font-size: .58rem;
+    font-weight: 800;
+    letter-spacing: .03em;
+    text-transform: uppercase;
+}
+
 .rd-matriz-hp-vacia {
     margin: 0;
     font-size: .64rem;
