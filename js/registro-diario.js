@@ -5098,6 +5098,9 @@
         matrizFilTajo = "";
         matrizFilBomba = "";
         matrizFilFecha = "";
+        /* El aviso del enlace del correo describe el filtro que se acaba de
+           quitar: se retira con él. */
+        pintarAvisoEnlace("");
         /* El corte se descarta por completo: la vista vuelve al estado en vivo
            y el ciclo de 15 s vuelve a mandar. */
         histCache = { fecha: "", porBomba: {}, eventos: [], cargando: false };
@@ -5161,6 +5164,7 @@
             selTajo.__rdFil = true;
             selTajo.addEventListener("change", function () {
                 matrizFilTajo = String(selTajo.value || "");
+                pintarAvisoEnlace("");
                 /* Al cambiar de tajo, la bomba elegida puede no existir ahí:
                    `pintarFiltroBombas` la suelta sola. */
                 pintarFiltroBombas();
@@ -5175,6 +5179,7 @@
             selBomba.__rdFil = true;
             selBomba.addEventListener("change", function () {
                 matrizFilBomba = String(selBomba.value || "");
+                pintarAvisoEnlace("");
                 pintarBotonLimpiarFiltros();
                 pintarMatriz();
                 refrescarBitacora();
