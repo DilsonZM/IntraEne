@@ -3313,7 +3313,7 @@
             var nuevo = {
                 clave: clave,
                 bomba: ev.bomba,
-                tajo: String(ev.tajo || ""),
+                tajo: String(enlaceDirecto.tajo || ev.tajo || ""),
                 estado: ev.estado,
                 clase: claseMatriz(normalizarEstado(ev.estado)),
                 cuando: String(ev.cuando || ""),
@@ -3421,7 +3421,7 @@
             }
             /* El código del EVENTO es la fuente de verdad: si el enlace trae
                una bomba distinta, manda el evento. */
-            var cod = ev ? String(ev.bomba) : codigo;
+            var cod = codigoNumerico(ev ? String(ev.bomba) : codigo);
             /* El tajo canónico sale de la topología (CONFIG). El `TAJO` de la
                bitácora solo se usa si la bomba no estuviera en el mapa. */
             var tajoConfig = tajoDeBombaConfig(cod);
@@ -3434,6 +3434,7 @@
 
             enlaceDirecto.evento = ev || null;
             enlaceDirecto.bomba = cod;
+            enlaceDirecto.tajo = tajo;
 
             /* Filtros: tajo + bomba. La fecha se deja en vivo para que el
                evento destacado se vea sin depender del día de hoy. */
@@ -3453,7 +3454,14 @@
 
                 pintarFiltrosPanel();
                 pintarMatriz();
+                /* El evento destacado entra YA al feed (aunque la lectura en
+                   vivo siga en vuelo) y se vuelve a pintar para que quede
+                   visible antes de abrir la ficha. */
+                inyectarEventoEnlace();
+                if (bitListo) pintarFeedBitacora();
                 refrescarBitacora().then(function () {
+                    inyectarEventoEnlace();
+                    if (bitListo) pintarFeedBitacora();
                     mostrarEventoEnlace(cod, tajo);
                 });
             });
@@ -5558,6 +5566,11 @@
         if (enlaceDirecto && enlaceDirecto.evento
             && String(enlaceDirecto.evento.bomba) === String(codigo)) {
             destacado = eventoDestacadoHtml(enlaceDirecto.evento, enlaceDirecto.previo);
+            /* El evento destacado no se repite en la lista de recientes. */
+            var idDest = Number(enlaceDirecto.evento.itemId) || 0;
+            props = props.filter(function (e) {
+                return !(idDest && Number(e.itemId) === idDest);
+            });
         }
         var filas = props.map(function (e) {
             /* FILA 1: qué cambió + cuándo. La transición usa el mismo lenguaje
