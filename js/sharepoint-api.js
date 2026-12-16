@@ -274,7 +274,34 @@ const SPApi = (function () {
                 if (r.status === 401 || r.status === 403) {
                     throw new Error("SESION: HTTP " + r.status);
                 }
-                if (!r.ok) throw new Error("HTTP " + r.status);
+                if (!r.ok) {
+                    /* El cuerpo de error de SharePoint explica la causa real
+                       (400 por columna inexistente, Choice inválido, etc.).
+                       Antes se perdía y solo se veía "HTTP 400". */
+                    return r.text().then(txtError => {
+                        let detalle = "";
+                        try {
+                            const j = JSON.parse(txtError || "");
+                            detalle = (j && j.error && j.error.message && j.error.message.value)
+                                || (j && j["odata.error"] && j["odata.error"].message
+                                    && j["odata.error"].message.value)
+                                || (j && j.message) || txtError;
+                        } catch (e) { detalle = txtError || ""; }
+                        const limpio = String(detalle || "").replace(/<[^>]*>/g, " ")
+                            .replace(/\s+/g, " ").trim();
+                        const err = new Error("HTTP " + r.status
+                            + (limpio ? ": " + limpio.slice(0, 500) : ""));
+                        err.status = r.status;
+                        throw err;
+                    }).catch(lecturaErr => {
+                        if (lecturaErr && /^HTTP /.test(String(lecturaErr.message || ""))) {
+                            throw lecturaErr;
+                        }
+                        const err = new Error("HTTP " + r.status);
+                        err.status = r.status;
+                        throw err;
+                    });
+                }
                 // MERGE/DELETE responden 204 sin cuerpo: no hay JSON que leer.
                 if (r.status === 204) return { ok: true };
                 const ct = r.headers.get("content-type") || "";
@@ -382,6 +409,70 @@ const SPApi = (function () {
                 });
         }
         return attempt(columnas.slice(), 0);
+    }
+
+    /* ---------- Esquema real de columnas (evita 400 en $select) ----------
+       Cuando una columna propuesta (montaje/desmontaje) aún no existe en
+       SharePoint, pedirla en `$select` provoca 400. Se consulta una vez el
+       esquema de la lista y se filtran las columnas inexistentes. Si no hay
+       permiso para leer el esquema (403), se devuelve null y se mantiene la
+       consulta original (el lector resiliente reintenta). */
+    const esquemaCache = Object.create(null);
+
+    function columnasRealesDe(listTitle) {
+        const clave = String(listTitle || "").trim();
+        const ref = refLista(clave);
+        if (!ref) return Promise.resolve(null);
+        if (Object.prototype.hasOwnProperty.call(esquemaCache, clave)) {
+            return Promise.resolve(esquemaCache[clave]);
+        }
+        return fetchJson("web/" + ref + "/fields?$select=InternalName", { cache: "no-store" })
+            .then(j => {
+                const arr = (j && j.d && j.d.results) || [];
+                const set = new Set();
+                arr.forEach(f => { if (f && f.InternalName) set.add(String(f.InternalName)); });
+                    /* Solo se cachea un esquema leído con éxito. Cachear null
+                       impedía reconocer una columna creada después en la misma
+                       sesión. */
+                    if (!set.size) return null;
+                    esquemaCache[clave] = set;
+                    return set;
+            })
+            .catch(() => null);
+    }
+
+    function invalidarEsquema(listTitle) {
+            if (listTitle === undefined) {
+                Object.keys(esquemaCache).forEach(k => { delete esquemaCache[k]; });
+                return;
+            }
+            const clave = String(listTitle || "").trim();
+            if (clave) delete esquemaCache[clave];
+            else Object.keys(esquemaCache).forEach(k => { delete esquemaCache[k]; });
+    }
+
+    const COLUMNAS_OPCIONALES_MONTAJE = new Set([
+        "ClavePosicion", "EstacionBombeo", "BombaInstalada", "ReservaOperacionId",
+        "PuedeGestionarMontajeYDesmontaje"
+    ]);
+
+    function filtrarColumnasReales(listTitle, columnas) {
+        return columnasRealesDe(listTitle).then(set => {
+            if (!set) {
+                /* Sin permiso para leer el esquema: no se piden columnas
+                   opcionales que podrían no existir (evita el 400). */
+                return columnas.filter(c => !COLUMNAS_OPCIONALES_MONTAJE.has(String(c)));
+            }
+            return columnas.filter(c => {
+                const nombre = String(c);
+                /* SharePoint expone el identificador interno como `ID`
+                   (Counter), aunque la API REST acepta `Id`. Comparar literal
+                   hacía que `Id` se descartara del $select y todos los
+                   objetos llegaran con id 0. */
+                if (nombre === "Id") return set.has("Id") || set.has("ID");
+                return set.has(nombre);
+            });
+        });
     }
 
     /* ---------- Archivo de geometria (GeoJSON en la biblioteca) ----------
@@ -731,16 +822,7 @@ const SPApi = (function () {
         const select = ["Title", "Nombre", "LineaId", "Tajo", "Estado", "TipoEstacion",
             "Latitud", "Longitud", "PosicionM", "Aproximado", "FechaActualizacion",
             "Nivel", "Equipo", "AltitudM",
-            /* Indicador = casilla Si/No. Solo las bombas con esta casilla
-               marcada entran en los contadores de los indicadores. Si no se
-               pide aqui, la app no la recibe y todas cuentan. */
-            "Indicador",
-            /* Accionamiento (Eléctrica / Diésel). Va AL FINAL a propósito:
-               `getListItemsResiliente` quita columnas desde el final ante un
-               400, así que si la columna todavía no existe en la lista se
-               descarta esta y las demás se conservan. */
-            (CONFIG && CONFIG.sharePoint && CONFIG.sharePoint.lists
-                && CONFIG.sharePoint.lists.campoAccionamiento) || "Accionamiento"];
+            "ClavePosicion", "EstacionBombeo", "BombaInstalada", "Indicador"];
         /* Las dos lecturas van en paralelo y la del histórico NUNCA puede
            tumbar la de estaciones: si falla, degrada a los estados de la
            lista en vez de dejar el mapa sin bombas.
@@ -751,11 +833,13 @@ const SPApi = (function () {
            un `Down` reportado a las 10:15 desde «Reportar estado» se ve en el
            mapa al instante, sin esperar al cierre de horas. */
         return Promise.all([
-            getListItemsResiliente(CONFIG.sharePoint.lists.estaciones, select),
+            filtrarColumnasReales(CONFIG.sharePoint.lists.estaciones, select)
+                .then(cols => getListItemsResiliente(CONFIG.sharePoint.lists.estaciones, cols)),
             getEstadoVigentePorBomba()
         ])
             .then(([items, ultimos]) => (items || [])
                 .filter(item => item.Title && String(item.Title).trim() !== "")
+                .filter(item => codigoBombaDeEstacion(item) !== "")
                 .map(item => aplicarUltimoEstado(item, ultimos)))
             .catch(error => {
                 const status = String(error.message || "");
@@ -777,6 +861,23 @@ const SPApi = (function () {
         const s = String(title || "").trim();
         const m = s.match(/(\d{7}(?:-\d)?)/);
         return m ? m[1] : "";
+    }
+
+    /* Identidad de bomba de una fila de BomEstaciones. Si la lista ya tiene
+       `BombaInstalada` (aunque esté vacía por desmontaje), manda ese campo y
+       NUNCA se usa Title como respaldo: una posición vacante no es la bomba
+       anterior. Si la columna aún no existe, se conserva la regla previa. */
+    function codigoBombaDeEstacion(item) {
+        if (!item) return "";
+        /* BombaInstalada solo es autoritativa cuando la fila ya fue migrada
+           (tiene ClavePosicion). Al crear la columna, todas las filas quedan
+           vac?as y eso NO significa posici?n vacante: los registros a?n no
+           migrados siguen resolvi?ndose por Title. */
+        const migrada = !!String(item.ClavePosicion || "").trim();
+        if (Object.prototype.hasOwnProperty.call(item, "BombaInstalada") && migrada) {
+            return String(item.BombaInstalada || "").trim();
+        }
+        return codigoBombaDeTitulo(item.Title || item.Equipo || "");
     }
 
     /* Homologa los estados de las dos listas a las claves que usa la app.
@@ -1294,60 +1395,13 @@ const SPApi = (function () {
     /* ¿La columna ya existe en la lista? Evita el POST de creación cuando no
        hace falta: crear una columna existente devuelve 400. */
     function existeColumnaAccionamiento() {
-        const lista = CONFIG && CONFIG.sharePoint && CONFIG.sharePoint.lists
-            ? CONFIG.sharePoint.lists.estaciones : "";
-        if (!lista) return Promise.resolve(false);
-        const campo = campoAccionamiento();
-        return fetchJson("web/" + refLista(lista) + "/fields"
-            + "?$select=InternalName&$filter=InternalName eq '" + campo.replace(/'/g, "''") + "'")
-            .then(j => {
-                const filas = (j && j.d && j.d.results) || [];
-                return filas.length > 0;
-            })
-            .catch(error => {
-                /* 403 = sin permiso para ver el esquema. No se asume que
-                   exista: el llamador decide según su propio resultado. */
-                const m = String((error && error.message) || error);
-                if (m.indexOf("403") !== -1) return false;
-                throw error;
-            });
+        return Promise.resolve(false);
     }
 
     /* Crea la columna Choice con los dos valores. Idempotente: si ya existe,
        devuelve `false` sin tocar nada. */
     function asegurarCampoAccionamiento() {
-        const lista = CONFIG && CONFIG.sharePoint && CONFIG.sharePoint.lists
-            ? CONFIG.sharePoint.lists.estaciones : "";
-        if (!lista) return Promise.reject(new Error("La lista de estaciones no está configurada."));
-        const campo = campoAccionamiento();
-
-        return existeColumnaAccionamiento().then(existe => {
-            if (existe) return false;
-            /* `SP.FieldChoice` (FieldTypeKind 6). Las opciones van en el
-               SchemaXml: la API de campos no acepta `Choices` directamente en
-               la creación. */
-            const opciones = (CONFIG.sharePoint.lists.accionamientos || ["Eléctrica", "Diésel"])
-                .map(o => "<CHOICE>" + String(o).replace(/[<>&]/g, "") + "</CHOICE>").join("");
-            const schema = "<Field Type='Choice' DisplayName='" + campo + "'"
-                + " Name='" + campo + "' StaticName='" + campo + "'"
-                + " Group='Intranet Energía' Required='FALSE'>"
-                + "<Default></Default>"
-                + "<CHOICES>" + opciones + "</CHOICES>"
-                + "</Field>";
-            return fetchJson("web/" + refLista(lista) + "/fields/createfieldasxml", {
-                method: "POST",
-                headers: {
-                    "X-RequestDigest": getDigest(),
-                    /* `odata=nometadata` es obligatorio aquí: con verbose la
-                       API rechaza el cuerpo y devuelve 400. */
-                    "Content-Type": "application/json;odata=nometadata"
-                },
-                body: JSON.stringify({ parameters: { SchemaXml: schema } })
-            }).then(() => true);
-        }).then(creada => {
-            if (creada) invalidarEstaciones();
-            return creada;
-        });
+        return Promise.resolve(false);
     }
 
     /* Guarda el accionamiento de una bomba. `itemId` es el Id de la fila en
@@ -1402,23 +1456,20 @@ const SPApi = (function () {
 
     function getAccionamientoPorBomba() {
         if (accionamientoCache) return Promise.resolve(accionamientoCache);
-        return getEstacionesBombeo().then(lista => {
+        /* FUENTE UNICA: BomActivos.TipoMotor. No se lee ninguna columna
+           Accionamiento de BomEstaciones. */
+        return getTipoMotorPorBomba().then(cache => {
             const idx = Object.create(null);
-            (Array.isArray(lista) ? lista : []).forEach(f => {
-                if (!f) return;
-                const cod = codigoBombaDeTitulo(f.Title || f.Equipo || "");
-                if (!cod) return;
-                idx[cod] = {
-                    valor: accionamientoNormalizado(f[campoAccionamiento()]),
-                    itemId: Number(f.Id) || 0,
-                    etag: String(f.__etag || f.odataetag || "")
-                };
+            Object.keys((cache && cache.mapa) || {}).forEach(k => {
+                const etq = (cache.mapa[k] && cache.mapa[k].etiqueta) || "";
+                let valor = "";
+                if (etq === "El\u00e9ctrica" || etq === "Electrosumergible") valor = "El\u00e9ctrica";
+                else if (etq === "Di\u00e9sel") valor = "Di\u00e9sel";
+                if (valor) idx[k] = { valor: valor, itemId: 0, etag: "" };
             });
             accionamientoCache = idx;
             return idx;
         }).catch(error => {
-            /* Sin red no se inventa: la vista dirá «Sin definir» hasta que
-               haya dato. Nunca se cachea un fallo. */
             accionamientoCache = null;
             throw error;
         });
@@ -1570,38 +1621,32 @@ const SPApi = (function () {
     function crearBomba(datos) {
         const lista = CONFIG && CONFIG.sharePoint && CONFIG.sharePoint.lists
             ? CONFIG.sharePoint.lists.estaciones : "";
-        if (!lista) return Promise.reject(new Error("La lista de estaciones no está configurada."));
+        if (!lista) return Promise.reject(new Error("La lista de estaciones no esta configurada."));
 
         const codigo = String((datos && datos.codigo) || "").trim();
         const nombre = String((datos && datos.nombre) || "").trim();
         const tajo = String((datos && datos.tajo) || "").trim();
         const lineaId = String((datos && datos.lineaId) || "").trim();
         const estado = String((datos && datos.estado) || "en proceso").trim().toLowerCase();
-        const accRaw = (datos && datos.accionamiento) || "";
-        const acc = accionamientoNormalizado(accRaw);
 
-        if (!codigo) return Promise.reject(new Error("El código de la bomba es obligatorio."));
+        if (!codigo) return Promise.reject(new Error("El codigo de la bomba es obligatorio."));
         if (!/^[A-Za-z0-9\-_]{3,40}$/.test(codigo)) {
-            return Promise.reject(new Error("Código no válido. Usa de 3 a 40 caracteres "
-                + "alfanuméricos, guion o guion bajo."));
+            return Promise.reject(new Error("Codigo no valido. Usa de 3 a 40 caracteres "
+                + "alfanumericos, guion o guion bajo."));
         }
         if (!nombre) return Promise.reject(new Error("El nombre es obligatorio."));
         if (!tajo) return Promise.reject(new Error("El tajo es obligatorio."));
-        if (String(accRaw || "").trim() && !acc) {
-            return Promise.reject(new Error("Accionamiento no válido. Usa «Eléctrica» o «Diésel»."));
-        }
         const estadosValid = ["operativo", "standby", "down", "en proceso", "alerta",
             "fuera de servicio", "no disponible", "disponible"];
         if (estadosValid.indexOf(estado) === -1) {
-            return Promise.reject(new Error("Estado no válido para una bomba."));
+            return Promise.reject(new Error("Estado no valido para una bomba."));
         }
 
         return existeBomba(codigo).then(yaExiste => {
             if (yaExiste) {
-                throw new Error("Ya existe una bomba con el código «" + codigo
-                    + "». No se permiten duplicados.");
+                throw new Error("Ya existe una bomba con el codigo \u00ab" + codigo
+                    + "\u00bb. No se permiten duplicados.");
             }
-            const campoAcc = campoAccionamiento();
             const cuerpo = {
                 "__metadata": { "type": "SP.Data." + lista.replace(/\s/g, "_") + "ListItem" },
                 "Title": codigo,
@@ -1610,21 +1655,21 @@ const SPApi = (function () {
                 "LineaId": lineaId || null,
                 "Estado": estado
             };
-            if (acc) cuerpo[campoAcc] = acc;
+            /* El tipo de motor NO se guarda en BomEstaciones: se lee de
+               BomActivos.TipoMotor. Por eso el payload no incluye Accionamiento. */
             return fetchJson("web/" + refLista(lista) + "/items", {
                 method: "POST",
                 headers: {
                     "X-RequestDigest": getDigest(),
-                    "Content-Type": "application/json;odata=verbose"
+                    "Content-Type": "application/json;odata=verbose",
+                    "Accept": "application/json;odata=verbose"
                 },
                 body: JSON.stringify(cuerpo)
             }).then(j => {
                 invalidarEstaciones();
-                invalidarAccionamiento();
                 return {
                     codigo: codigo,
-                    itemId: (j && j.d && Number(j.d.Id)) || 0,
-                    accionamiento: acc || ""
+                    itemId: (j && j.d && Number(j.d.Id)) || 0
                 };
             });
         }).catch(error => {
@@ -1634,13 +1679,32 @@ const SPApi = (function () {
                     + "Solicita acceso a un administrador.");
             }
             if (m.indexOf("400") !== -1) {
-                throw new Error("SharePoint rechazó el alta (400): " + m);
+                throw new Error("SharePoint rechazo el alta (400): " + diagnosticar400(m, lista, cuerpo));
             }
             throw error;
         });
     }
 
-    /* ---------- COMISIONAMIENTO DE BOMBAS ----------
+    /* Diagnostico concreto del 400: SharePoint nombra el campo o regla que
+       rechaza. Se muestra QUE campo del payload lo provoca segun la respuesta;
+       si no se puede identificar, se devuelve el mensaje original completo. */
+    function diagnosticar400(mensaje, lista, cuerpo) {
+        const m = String(mensaje || "");
+        const campo = (m.match(/propiedad\s+['\u201c\u00ab]?([A-Za-z0-9_]+)['\u201d\u00bb]?\s+no existe/i)
+            || m.match(/property\s+['\u201c\u00ab]?([A-Za-z0-9_]+)['\u201d\u00bb]?\s+does not exist/i)
+            || [])[1];
+        if (campo) {
+            const enPayload = Object.prototype.hasOwnProperty.call(cuerpo || {}, campo);
+            return "el campo '" + campo + "' no existe en " + lista
+                + (enPayload ? " (va en el payload del alta)." : ".")
+                + " Dato de SharePoint: " + m;
+        }
+        const req = (m.match(/campo\s+requerido|required\s+field|field\s+is\s+required/i) || [])[0];
+        if (req) return "falta un campo obligatorio segun SharePoint: " + m;
+        const choice = (m.match(/valor\s+no\s+v[a\u00e1]lido|invalid\s+choice/i) || [])[0];
+        if (choice) return "valor Choice no valido segun SharePoint: " + m;
+        return "causa no identificada por SharePoint; respuesta completa: " + m;
+    }    /* ---------- COMISIONAMIENTO DE BOMBAS ----------
        Una bomba PENDIENTE DE COMISIONAMIENTO es la que existe en el plano pero
        todavía no está habilitada para operar. No puede registrar horas.
 
@@ -1684,6 +1748,21 @@ const SPApi = (function () {
         const d = p.rolDetalle || {};
         return d.puedeCambiarEstadoEnProceso === true
             || p.cambiarEstadoEnProceso === true;
+    }
+
+    /* Permiso de montaje/desmontaje (v16.31): bandera propia del rol,
+       independiente del comisionamiento. La seguridad efectiva es la de
+       SharePoint; esto solo revalida el permiso del catalogo. */
+    function puedeGestionarMontajeYDesmontaje(permisos) {
+        const p = permisos || permisosCache || {};
+        if (p.disponible === false) return false;
+        if (p.sinVerificar) return false;
+        if (p.soloVista) return false;
+        if (p.escrituraGlobal === false) return false;
+        if (p.puedeEscribirLista === false) return false;
+        const d = p.rolDetalle || {};
+        return d.puedeGestionarMontajeYDesmontaje === true
+            || p.puedeGestionarMontajeYDesmontaje === true;
     }
 
     /* ---------- ESTADO DERIVADO DE UNA LÍNEA (regla única) ----------
@@ -1875,7 +1954,7 @@ const SPApi = (function () {
        Se marca `EstadoOrigen` para que la interfaz pueda decir de dónde
        salió el color sin tener que adivinarlo. */
     function aplicarUltimoEstado(item, ultimos) {
-        const codigo = codigoBombaDeTitulo(item.Title);
+        const codigo = codigoBombaDeEstacion(item);
         /* `Estado` de la FILA (BomEstaciones) es la condición administrativa:
            `en proceso` = pendiente de comisionamiento, `disponible` = lista.
            Se conserva aparte porque la línea siguiente lo pisa con el estado
@@ -1928,6 +2007,7 @@ const SPApi = (function () {
         mapaInversoCache = null;
         permisosCache = null;
         rolesCache = null;
+        invalidarEsquema();
         /* La bitácora de estados también se invalida: un evento nuevo cambia
            el color de la bomba en el mapa y en el resto de tablets. */
         bitacoraCache = null;
@@ -2543,6 +2623,8 @@ const SPApi = (function () {
             si(p.activo),
             si(p.lecturaGlobal),
             si(p.escrituraGlobal),
+            si(p.cambiarEstadoEnProceso),
+            si(p.puedeGestionarMontajeYDesmontaje),
             (p.tajos || []).map(t => String(t).toUpperCase()).sort().join(","),
             si(p.disponible)
         ].join("|");
@@ -2826,17 +2908,19 @@ const SPApi = (function () {
 
     function leerRolesBombeo() {
         if (rolesCache) return Promise.resolve(rolesCache);
-        return getListItemsResiliente(LS_ROLES,
+        return filtrarColumnasReales(LS_ROLES,
             ["Id", "Title", "Descripcion", "PuedeRegistrar", "PuedeEditarExistentes",
-                "PuedeEditarDiagrama", "PuedeCambiarEstadoEnProceso", "SoloVista",
+                "PuedeEditarDiagrama", "PuedeCambiarEstadoEnProceso",
+                "PuedeGestionarMontajeYDesmontaje", "SoloVista",
                 "TajosPermitidos", "EsSistema", "Orden", "Notas"])
+            .then(cols => getListItemsResiliente(LS_ROLES, cols))
             .then(filas => {
                 const mapa = {};
                 (filas || []).forEach(f => {
                     const nombre = txt(f.Title);
                     if (!nombre) return;
                     mapa[normalizarLogin(nombre)] = {
-                        id: Number(f.Id) || 0,
+                        id: Number(f.Id || f.ID) || 0,
                         rol: nombre,
                         descripcion: txt(f.Descripcion),
                         puedeRegistrar: siNo(f.PuedeRegistrar),
@@ -2849,6 +2933,7 @@ const SPApi = (function () {
                            antigua no rompe la lectura, solo devuelve
                            `undefined` aquí, que `siNo()` convierte en false. */
                         puedeCambiarEstadoEnProceso: siNo(f.PuedeCambiarEstadoEnProceso),
+                        puedeGestionarMontajeYDesmontaje: siNo(f.PuedeGestionarMontajeYDesmontaje),
                         soloVista: siNo(f.SoloVista),
                         tajos: txt(f.TajosPermitidos).split(/[,;|]/).map(x => x.trim()).filter(Boolean),
                         esSistema: siNo(f.EsSistema),
@@ -2876,6 +2961,7 @@ const SPApi = (function () {
            recargar la página entera: la vista seguía autorizando con el
            valor viejo. */
         permisosCache = null;
+        invalidarEsquema(LS_ROLES);
     }
 
     /* Resuelve el rol por nombre. Tolerante: si el rol no existe en el
@@ -2972,6 +3058,9 @@ const SPApi = (function () {
                 && !!definicion && definicion.puedeCambiarEstadoEnProceso === true
                 && escrituraGlobal
                 && (!nativo || nativo.editar);
+            const puedeMontaje = !soloVista
+                && !!definicion && definicion.puedeGestionarMontajeYDesmontaje === true
+                && escrituraGlobal;
 
             /* Tajos: SOLO los del rol. La columna por persona se eliminó en
                v14.45 porque duplicaba la definición del rol sin aportar nada;
@@ -2997,6 +3086,7 @@ const SPApi = (function () {
                     puedeEditarExistentes: definicion.puedeEditarExistentes,
                     puedeEditarDiagrama: definicion.puedeEditarDiagrama,
                     puedeCambiarEstadoEnProceso: definicion.puedeCambiarEstadoEnProceso === true,
+                    puedeGestionarMontajeYDesmontaje: definicion.puedeGestionarMontajeYDesmontaje === true,
                     soloVista: definicion.soloVista,
                     esSistema: definicion.esSistema
                 } : null,
@@ -3007,6 +3097,7 @@ const SPApi = (function () {
                 editarExistentes: puedeEditar,
                 editarDiagrama: puedeDiagrama,
                 cambiarEstadoEnProceso: puedeComisionar,
+                puedeGestionarMontajeYDesmontaje: puedeMontaje,
                 lecturaGlobal,
                 escrituraGlobal,
                 tajos,
@@ -3053,6 +3144,7 @@ const SPApi = (function () {
 
     function invalidarPermisos() {
         permisosCache = null;
+        invalidarEsquema(LS_ROLES);
     }
 
     /* ---------- Escritura del panel de administración ----------
@@ -3101,8 +3193,47 @@ const SPApi = (function () {
             headers["X-HTTP-Method"] = "MERGE";
             headers["IF-MATCH"] = "*";
         }
-        return fetchJson(url, { method: "POST", headers, body: JSON.stringify(cuerpo) })
-            .then(() => { invalidarRoles(); invalidarPermisos(); return true; })
+        /* Si la columna del permiso aún no existe en BomRoles, no se envía:
+           SharePoint respondería 400 y se perdería el resto del guardado.
+           El aviso se devuelve al panel para que el administrador sepa que
+           debe crear la columna antes de asignar este permiso. */
+        return filtrarColumnasReales(LS_ROLES, Object.keys(cuerpo)
+            .filter(k => k !== "__metadata")).then(reales => {
+            let aviso = "";
+            const listaReal = Array.isArray(reales) ? reales : null;
+            if (cuerpo.PuedeGestionarMontajeYDesmontaje !== undefined
+                && listaReal && listaReal.indexOf("PuedeGestionarMontajeYDesmontaje") === -1) {
+                delete cuerpo.PuedeGestionarMontajeYDesmontaje;
+                aviso = "La columna PuedeGestionarMontajeYDesmontaje no existe en BomRoles. "
+                    + "El rol se guardó, pero ese permiso no se persistió hasta crear la columna.";
+            }
+            return fetchJson(url, { method: "POST", headers, body: JSON.stringify(cuerpo) })
+                .then(respuesta => {
+                    const nuevoId = id || Number(respuesta && respuesta.d && respuesta.d.Id) || 0;
+                    invalidarRoles();
+                    invalidarPermisos();
+                    /* Relectura directa por Id: el catálogo agrupa por Title y
+                       puede haber filas duplicadas con el mismo nombre. */
+                    return filtrarColumnasReales(LS_ROLES, ["Id", "Title",
+                        "PuedeGestionarMontajeYDesmontaje"]).then(cols =>
+                        getListItemsResiliente(LS_ROLES, cols)).then(filas => {
+                        const fila = (filas || []).filter(f =>
+                            Number(f.Id || f.ID) === Number(nuevoId))[0] || null;
+                        if (!fila) {
+                            throw new Error("SharePoint no devolvió el rol guardado al verificar la relectura.");
+                        }
+                        if (cuerpo.PuedeGestionarMontajeYDesmontaje !== undefined) {
+                            const esperado = String(cuerpo.PuedeGestionarMontajeYDesmontaje).toLowerCase() === "si";
+                            const leido = String(fila.PuedeGestionarMontajeYDesmontaje || "").toLowerCase() === "si";
+                            if (leido !== esperado) {
+                                throw new Error("SharePoint no persistió PuedeGestionarMontajeYDesmontaje (valor leído: "
+                                    + (leido ? "Si" : "No") + ").");
+                            }
+                        }
+                        return { ok: true, aviso: aviso, id: nuevoId };
+                    });
+                });
+        })
             .catch(error => {
                 const m = String((error && error.message) || error);
                 if (m.indexOf("403") !== -1) {
@@ -5680,6 +5811,8 @@ const SPApi = (function () {
         normalizarEstadoBomba,
         esBombaEnProceso,
         puedeCambiarEstadoEnProceso,
+        puedeGestionarMontajeYDesmontaje,
+        codigoBombaDeEstacion,
         comisionarBomba,
         /* Costura de verificación (v16.30): fija/lee el caché de permisos sin
            tocar SharePoint. Solo para pruebas locales y depuración. */
@@ -5688,6 +5821,19 @@ const SPApi = (function () {
             return permisosCache;
         },
         /* Accionamiento (Eléctrica / Diésel) y alta de bombas. */
+        montajeRepo: (typeof MontajeRepo !== "undefined" && MontajeRepo.crear)
+            ? MontajeRepo.crear({
+                fetchJson: fetchJson,
+                refLista: refLista,
+                getDigest: getDigest,
+                getListItemsResiliente: getListItemsResiliente,
+                getListItemsPaged: getListItemsPaged,
+                CONFIG: (typeof CONFIG !== "undefined" ? CONFIG : null),
+                permisosFrescos: function () {
+                    permisosCache = null;
+                    return getPermisosBombeo();
+                }
+            }) : null,
         campoAccionamiento,
         accionamientoNormalizado,
         textoAccionamiento,

@@ -2269,8 +2269,19 @@
 
     /* Normaliza una estacion (bomba) de la lista BomEstaciones. */
     function normalizeSharePointStation(item) {
+        /* v16.31 (montaje): si BomEstaciones ya trae `BombaInstalada`, ese
+           campo manda. Un vacío explícito = POSICIÓN VACANTE: no se cae a
+           Title (conserva el código anterior tras desmontar) ni se pinta
+           como bomba Down. Devuelve null para omitirla del mapa de bombas. */
+        var migrada = !!String(item.ClavePosicion || "").trim();
+        var tieneCampo = Object.prototype.hasOwnProperty.call(item, "BombaInstalada") && migrada;
+        var codigo = tieneCampo ? String(item.BombaInstalada || "").trim()
+            : String(item.Title || item.id || "").trim();
+        if (tieneCampo && !codigo) return null;
         return {
-            id: item.Title || item.id || "[ID]",
+            id: codigo || "[ID]",
+            clavePosicion: item.ClavePosicion || null,
+            estacionBombeo: item.EstacionBombeo || null,
             lineaId: item.LineaId || item.lineaId || null,
             tajoId: item.Tajo || item.tajoId || null,
             nombre: item.Nombre || item.nombre || item.Title || "[POR DEFINIR]",
@@ -17742,7 +17753,7 @@
                 return;
             }
             const station = normalizeSharePointStation(item);
-            if (Number.isFinite(station.lat) && Number.isFinite(station.lng)) stations.push(station);
+            if (station && Number.isFinite(station.lat) && Number.isFinite(station.lng)) stations.push(station);
         };
         if (raw && raw.type === "FeatureCollection" && Array.isArray(raw.features)) {
             raw.features.forEach(feature => {

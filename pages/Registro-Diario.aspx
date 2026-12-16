@@ -31,14 +31,15 @@
     <link href="../lib/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
     <link href="../lib/sweetalert2/sweetalert2.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=16.28" rel="stylesheet">
+    <link href="../css/energia.css?v=16.32" rel="stylesheet">
     <!-- Estilos EXCLUSIVOS de esta vista. Se cargan solo aqui y todas las
          reglas van prefijadas con .rd- para que no alcancen al mapa, a los
          reportes ni a las demas paginas. -->
-    <link href="../css/registro-diario.css?v=16.28" rel="stylesheet">
+    <link href="../css/registro-diario.css?v=16.32" rel="stylesheet">
     <!-- Panel de administración. Solo esta vista lo carga. -->
-    <link href="../css/panel-admin.css?v=16.28" rel="stylesheet">
-    <link href="../css/confirmar.css?v=16.28" rel="stylesheet">
+    <link href="../css/panel-admin.css?v=16.32" rel="stylesheet">
+    <link href="../css/panel-montaje.css?v=16.32" rel="stylesheet">
+    <link href="../css/confirmar.css?v=16.32" rel="stylesheet">
 
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
     <link rel="alternate icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
@@ -47,7 +48,7 @@
          negro, por eso se usa un archivo RGB dedicado y no el favicon.
          Ruta relativa directa, sin redirecciones. El `?v=` lo versiona
          tools\subir-version.ps1 junto con el resto de los assets. -->
-    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=16.28">
+    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=16.32">
 
     <!-- ============================================================
          PWA — Sistema de Bombeo (instalable en tablet, celular y PC).
@@ -59,7 +60,7 @@
          al login, con lo que el manifiesto se ignora y la app se instala como
          un marcador sin ícono ni nombre.
          ============================================================ -->
-    <link rel="manifest" href="manifest-registro-diario.json?v=16.28" crossorigin="use-credentials">
+    <link rel="manifest" href="manifest-registro-diario.json?v=16.32" crossorigin="use-credentials">
     <meta name="theme-color" content="#00649E">
     <meta name="application-name" content="Sistema de Bombeo">
 
@@ -468,6 +469,12 @@
                 <!-- Resumen en vivo del tajo. Solo en modo «estado». -->
                 <div class="rd-resumen-vivo" data-rd-resumen-vivo hidden
                      role="status" aria-live="polite"></div>
+                <!-- Montaje en posicion vacante: solo visible en modo estado y
+                     solo con el permiso PuedeGestionarMontajeYDesmontaje. -->
+                <button type="button" class="rd-btn rd-btn-secundario" data-rd-montaje-acciones
+                        hidden aria-label="Montar bomba en posicion vacante">
+                    <i class="fas fa-plus-circle" aria-hidden="true"></i> Montar bomba
+                </button>
             </div>
 
             <div class="rd-avance" data-rd-avance role="status" aria-live="polite" data-rd-solo-horas>
@@ -1020,17 +1027,20 @@
     <script src="../lib/jquery/jquery.min.js"></script>
     <script src="../lib/bootstrap/bootstrap.bundle.min.js"></script>
     <script src="../lib/sweetalert2/sweetalert2.all.min.js"></script>
-    <script src="../js/confirmar.js?v=16.28"></script>
+    <script src="../js/confirmar.js?v=16.32"></script>
     <!-- Three.js LOCAL. Se usa solo en el visor 3D de esta vista; ninguna
          otra pagina lo carga. Sin CDN: el sitio debe funcionar en la red
          corporativa sin salida a Internet. -->
     <script src="../lib/three/three.min.js"></script>
-    <script src="../js/config.js?v=16.28"></script>
-    <script src="../js/env.js?v=16.28"></script>
-    <script src="../js/sharepoint-api.js?v=16.28"></script>
+    <script src="../js/config.js?v=16.32"></script>
+    <script src="../js/env.js?v=16.32"></script>
+    <script src="../js/montaje-core.js?v=16.32"></script>
+    <script src="../js/montaje-repo.js?v=16.32"></script>
+    <script src="../js/sharepoint-api.js?v=16.32"></script>
+    <script src="../js/panel-montaje.js?v=16.32"></script>
     <!-- Script EXCLUSIVO de esta vista. No lo carga ninguna otra página. -->
-    <script src="../js/registro-diario.js?v=16.28"></script>
+    <script src="../js/registro-diario.js?v=16.32"></script>
     <!-- Panel de administración. Depende de SPApi y de la vista. -->
-    <script src="../js/panel-admin.js?v=16.28"></script>
+    <script src="../js/panel-admin.js?v=16.32"></script>
 </body>
 </html>

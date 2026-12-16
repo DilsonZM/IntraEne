@@ -148,7 +148,10 @@
            comisionamiento. Se resuelve desde
            `BomRoles.PuedeCambiarEstadoEnProceso` en la capa REST y se aplana
            aquí porque el resto de la vista no conoce `rolDetalle`. */
-        cambiarEstadoEnProceso: false
+        cambiarEstadoEnProceso: false,
+        /* Permiso EFECTIVO del rol para montaje/desmontaje (BomRoles.
+           PuedeGestionarMontajeYDesmontaje). Independiente del anterior. */
+        puedeGestionarMontajeYDesmontaje: false
     };
 
     /* Un tajo concreto está permitido si no hay lista, o si está incluida.
@@ -214,6 +217,7 @@
                 escrituraGlobal: p.escrituraGlobal !== false,
                 puedeEscribirLista: !(p.nativo && p.nativo.agregar === false),
                 cambiarEstadoEnProceso: p.cambiarEstadoEnProceso === true,
+                puedeGestionarMontajeYDesmontaje: p.puedeGestionarMontajeYDesmontaje === true,
                 nativo: p.nativo || null,
                 tajos: (p.tajos || []).slice(),
                 verificadoEn: new Date().toISOString(),
@@ -348,6 +352,7 @@
                    habilitar una bomba durante un corte. La escritura real
                    sigue exigiendo conexión. */
                 permisos.cambiarEstadoEnProceso = cache.cambiarEstadoEnProceso === true;
+                permisos.puedeGestionarMontajeYDesmontaje = cache.puedeGestionarMontajeYDesmontaje === true;
                 permisos.nativo = cache.nativo || null;
                 permisos.sinRed = true;
                 permisos.sinVerificar = true;
@@ -403,6 +408,7 @@
             permisos.escrituraGlobal = p.escrituraGlobal !== false;
             permisos.puedeEscribirLista = !(p.nativo && p.nativo.agregar === false);
             permisos.cambiarEstadoEnProceso = p.cambiarEstadoEnProceso === true;
+            permisos.puedeGestionarMontajeYDesmontaje = p.puedeGestionarMontajeYDesmontaje === true;
             permisos.nativo = p.nativo || null;
             permisos.sinRed = false;
             permisos.sinVerificar = false;
@@ -442,6 +448,9 @@
         if (permisos.tajoRestringido) permisos.puedeEscribir = false;
 
         pintarPermisos();
+        if (typeof reflejarMontajeAcciones === "function") {
+            try { reflejarMontajeAcciones(); } catch (e) { /* noop */ }
+        }
         if (previo !== permisos.soloVista) pintarDiagrama();
 
         /* Firma de los permisos vigentes. La compuerta la compara cada 30 s
@@ -961,6 +970,16 @@
                 out.push(c);
             }
         };
+        /* v16.31 (montaje): si la fila ya trae `BombaInstalada`, ese campo
+           manda. Un valor vacío explícito significa POSICIÓN VACANTE y no se
+           rellena con Title (que conserva el código anterior tras desmontar). */
+        var migrada = !!String(f.ClavePosicion || "").trim();
+        if (Object.prototype.hasOwnProperty.call(f, "BombaInstalada") && migrada) {
+            var instalada = String(f.BombaInstalada || "").trim();
+            if (!instalada) return out;
+            agregar(instalada);
+            return out;
+        }
         agregar(f.Title);
         agregar(f.Equipo);
         return out;
@@ -1198,13 +1217,12 @@
        se deduce del nombre ni del código de la bomba. */
 
     function accionamientoDeBomba(codigo) {
-        var api = window.SPApi;
-        if (!api || typeof api.accionamientoNormalizado !== "function") return "";
-        var cod = codigoNumerico(codigo);
-        if (!cod) return "";
-        var mapa = estado.accionamientoPorBomba;
-        if (!mapa) return "";
-        return api.accionamientoNormalizado(mapa[cod] || "");
+        /* FUENTE UNICA: BomActivos.TipoMotor (ya cargado en tipoMotorPorBomba).
+           No se lee ninguna columna Accionamiento de BomEstaciones. */
+        var etq = etiquetaTipoMotorBomba(codigo);
+        if (etq === "El\u00e9ctrica" || etq === "Electrosumergible") return "El\u00e9ctrica";
+        if (etq === "Di\u00e9sel") return "Di\u00e9sel";
+        return "";
     }
 
     /* Texto para la ficha. Sin dato → «Sin definir», no un valor inventado. */
@@ -1221,34 +1239,11 @@
         return "";
     }
 
-    var ACCIONAMIENTO_CARGADO = false;
-
     function cargarAccionamientoBomba() {
-        if (ACCIONAMIENTO_CARGADO) return Promise.resolve(estado.accionamientoPorBomba || {});
-        var api = window.SPApi;
-        if (!api || typeof api.getAccionamientoPorBomba !== "function") {
-            return Promise.resolve({});
-        }
-        return api.getAccionamientoPorBomba().then(function (mapa) {
-            var idx = Object.create(null);
-            Object.keys(mapa || {}).forEach(function (k) {
-                if (mapa[k] && mapa[k].valor) idx[k] = mapa[k].valor;
-            });
-            estado.accionamientoPorBomba = idx;
-            ACCIONAMIENTO_CARGADO = true;
-            return idx;
-        }).catch(function (error) {
-            /* Sin red no se bloquea la vista: la ficha dirá «Sin definir», que
-               es la verdad disponible. Se reintenta en la próxima carga. */
-            console.warn("[Registro diario] No se pudo leer BomEstaciones."
-                + ((window.SPApi && SPApi.campoAccionamiento && SPApi.campoAccionamiento())
-                    || "Accionamiento") + ": " + (error && error.message));
-            return estado.accionamientoPorBomba || {};
-        });
+        return Promise.resolve(estado.accionamientoPorBomba || {});
     }
 
     function invalidarAccionamientoBomba() {
-        ACCIONAMIENTO_CARGADO = false;
         estado.accionamientoPorBomba = Object.create(null);
         if (window.SPApi && typeof SPApi.invalidarAccionamiento === "function") {
             try { SPApi.invalidarAccionamiento(); } catch (e) { /* sin caso */ }
@@ -1777,6 +1772,7 @@
             var n = normalizarTurno(estado.turno);
             ref.textContent = n === "Nocturno" ? "6p–6a" : "6a–6p";
         }
+        reflejarMontajeAcciones();
         var chip = $("[data-rd-turno-chip]");
         if (chip) {
             var nn = normalizarTurno(estado.turno);
@@ -3551,6 +3547,11 @@
 
         var resumen = $("[data-rd-resumen-vivo]");
         if (resumen) resumen.hidden = !esEstado;
+
+        /* Montaje en vacante: solo en cambio de estado y solo si el perfil
+           tiene el permiso. Sin permiso no se crea el boton ni se muestra
+           mensaje alguno. */
+        reflejarMontajeAcciones();
 
         /* El diagrama se oculta en matriz; la matriz se oculta fuera de ella. */
         var diagrama = $("[data-rd-diagrama]");
@@ -7364,6 +7365,152 @@
         }, 40);
     }
 
+    /* ---------- MONTAJE / DESMONTAJE (v16.31) ----------
+       Acciones exclusivas del modo cambio de estado. Con el permiso
+       `PuedeGestionarMontajeYDesmontaje` se ofrece el selector de acciones
+       (Cambiar estado / Reemplazar bomba / Desmontar bomba). Sin permiso se
+       conserva EXACTAMENTE el flujo actual: abre directo el formulario de
+       estado. La autoridad real sigue siendo SharePoint. */
+    function moduloMontajeActivoAhora() {
+        var cfg = (window.CONFIG || {});
+        var m = cfg.montaje || (cfg.sharePoint && cfg.sharePoint.montaje) || {};
+        return m.activo === true;
+    }
+
+    function puedeGestionarMontajeAhora() {
+        /* La bandera de despliegue apaga toda la experiencia nueva hasta
+           completar listas, migracion e integracion. Tener el permiso
+           guardado no habilita el modulo por si solo. */
+        return moduloMontajeActivoAhora()
+            && permisos.cargado === true && !permisos.soloVista
+            && permisos.puedeGestionarMontajeYDesmontaje === true
+            && permisos.escrituraGlobal !== false && tajoPermitido(estado.tajo);
+    }
+
+    function abrirAccionesMontaje(b) {
+        var modal = $("[data-rd-modal]");
+        if (!modal) return;
+        modal.innerHTML = ''
+            + '<div class="rd-modal-caja rd-modal-caja-estado rd-montaje-acciones-modal" role="document">'
+            + '  <div class="rd-modal-head">'
+            + '    <div class="rd-modal-head-txt">'
+            + '      <h2 class="rd-modal-titulo">Bomba ' + escapar(b.codigo) + '</h2>'
+            + '      <p class="rd-modal-meta">' + escapar(nombreTajo(estado.tajo))
+            + (b.lineas && b.lineas.length ? " · " + escapar(b.lineas.join(" / ")) : "")
+            + (nivelTexto(b.nivel, "") ? " · " + escapar(nivelTexto(b.nivel, "")) : "")
+            + "</p>"
+            + "    </div>"
+            + '    <button type="button" class="rd-modal-cerrar" data-rd-cerrar aria-label="Cerrar">'
+            + '<i class="fas fa-times" aria-hidden="true"></i></button>'
+            + "  </div>"
+            + '  <div class="rd-modal-cuerpo rd-montaje-acciones">'
+            + '    <button type="button" class="rd-montaje-accion" data-rd-accion="estado">'
+            + '      <i class="fas fa-exchange-alt" aria-hidden="true"></i><span>Cambiar estado</span></button>'
+            + '    <button type="button" class="rd-montaje-accion" data-rd-accion="reemplazo">'
+            + '      <i class="fas fa-sync-alt" aria-hidden="true"></i><span>Reemplazar bomba</span></button>'
+            + '    <button type="button" class="rd-montaje-accion" data-rd-accion="desmontaje">'
+            + '      <i class="fas fa-minus-circle" aria-hidden="true"></i><span>Desmontar bomba</span></button>'
+            + "  </div>"
+            + '  <div class="rd-modal-pie">'
+            + '    <button type="button" class="rd-btn rd-btn-secundario" data-rd-cerrar>Cancelar</button>'
+            + "  </div>"
+            + "</div>";
+        modal.hidden = false;
+        modal.removeAttribute("aria-hidden");
+        document.body.classList.add("rd-modal-abierto");
+        if (!modal.__rdAcciones) {
+            modal.__rdAcciones = true;
+            modal.addEventListener("click", function (ev) {
+                if (ev.target === modal) { cerrarModalEstado(); return; }
+                if (ev.target.closest("[data-rd-cerrar]")) { cerrarModalEstado(); return; }
+                var acc = ev.target.closest("[data-rd-accion]");
+                if (!acc) return;
+                var tipo = acc.getAttribute("data-rd-accion");
+                var codigo = modal.__bombaAcciones;
+                var b2 = null;
+                for (var i = 0; i < estado.bombas.length; i++) {
+                    if (estado.bombas[i].codigo === codigo) { b2 = estado.bombas[i]; break; }
+                }
+                if (!b2) return;
+                if (tipo === "estado") { modal.innerHTML = ""; abrirModalEstado(b2); return; }
+                if (!puedeGestionarMontajeAhora()) {
+                    mostrarToast("Tu rol no tiene permiso para gestionar montaje y desmontaje.", "error");
+                    cerrarModalEstado(); return;
+                }
+                if (!window.PanelMontaje || typeof window.PanelMontaje.abrir !== "function") {
+                    mostrarToast("El modulo de montaje no esta cargado.", "error"); return;
+                }
+                if (ev.stopPropagation) ev.stopPropagation();
+                window.PanelMontaje.abrir({ modo: tipo, bomba: b2 });
+            });
+        }
+        modal.__bombaAcciones = b.codigo;
+    }
+
+    function abrirMontajeEnVacante() {
+        if (!puedeGestionarMontajeAhora()) return;
+        var api = window.SPApi;
+        var repo = api && api.montajeRepo;
+        if (!repo || !window.PanelMontaje) {
+            mostrarToast("El modulo de montaje no esta disponible.", "error"); return;
+        }
+        repo.listarPosiciones().then(function (pos) {
+            var vacantes = (pos || []).filter(function (p) { return !String(p.bombaInstalada || "").trim(); });
+            var modal = $("[data-rd-modal]");
+            if (!modal) return;
+            modal.innerHTML = ''
+                + '<div class="rd-modal-caja rd-modal-caja-estado rd-montaje-acciones-modal" role="document">'
+                + '  <div class="rd-modal-head"><div class="rd-modal-head-txt">'
+                + '    <h2 class="rd-modal-titulo">Montar bomba en posicion vacante</h2>'
+                + '    <p class="rd-modal-meta">Selecciona la posicion destino</p></div>'
+                + '    <button type="button" class="rd-modal-cerrar" data-rd-cerrar aria-label="Cerrar">'
+                + '<i class="fas fa-times" aria-hidden="true"></i></button></div>'
+                + '  <div class="rd-modal-cuerpo rd-montaje-acciones">'
+                + (vacantes.length ? vacantes.map(function (p) {
+                    return '<button type="button" class="rd-montaje-accion" data-rd-vacante="'
+                        + escapar(p.clavePosicion || ("POS-" + p.titulo)) + '">'
+                        + '<i class="fas fa-plus-circle" aria-hidden="true"></i>'
+                        + "<span>" + escapar(p.clavePosicion || p.titulo)
+                        + (p.tajo ? " · " + escapar(p.tajo) : "")
+                        + (p.lineaId ? " · " + escapar(p.lineaId) : "") + "</span></button>";
+                }).join("") : '<div class="rd-montaje-vacio">No hay posiciones vacantes registradas.</div>')
+                + "  </div>"
+                + '  <div class="rd-modal-pie"><button type="button" class="rd-btn rd-btn-secundario" data-rd-cerrar>Cancelar</button></div>'
+                + "</div>";
+            modal.hidden = false;
+            modal.removeAttribute("aria-hidden");
+            document.body.classList.add("rd-modal-abierto");
+            modal.__vacantes = vacantes;
+            if (!modal.__rdVacantes) {
+                modal.__rdVacantes = true;
+                modal.addEventListener("click", function (ev) {
+                    if (ev.target === modal) { cerrarModalEstado(); return; }
+                    if (ev.target.closest("[data-rd-cerrar]")) { cerrarModalEstado(); return; }
+                    var btn = ev.target.closest("[data-rd-vacante]");
+                    if (!btn) return;
+                    var clave = btn.getAttribute("data-rd-vacante");
+                    var p = (modal.__vacantes || []).filter(function (x) {
+                        return (x.clavePosicion || ("POS-" + x.titulo)) === clave;
+                    })[0];
+                    if (!p) return;
+                    if (!puedeGestionarMontajeAhora()) {
+                        mostrarToast("Tu rol no tiene permiso para gestionar montaje y desmontaje.", "error");
+                        cerrarModalEstado(); return;
+                    }
+                    window.PanelMontaje.abrir({ modo: "montaje", posicion: p });
+                });
+            }
+        }).catch(function (err) {
+            mostrarToast("No se pudieron leer las posiciones: " + ((err && err.message) || err), "error");
+        });
+    }
+
+    function reflejarMontajeAcciones() {
+        var accionesVac = $("[data-rd-montaje-acciones]");
+        if (!accionesVac) return;
+        accionesVac.hidden = !(estado.modo === "estado" && puedeGestionarMontajeAhora());
+    }
+
     function cerrarModalEstado() {
         var modal = $("[data-rd-modal]");
         if (!modal) return;
@@ -8306,7 +8453,12 @@
 
         /* En modo «estado» el modal es otro: compacto, sin horas, sin turno
            y sin panel 3D. Se delega antes de construir el formulario largo. */
-        if (estado.modo === "estado") { abrirModalEstado(b); return; }
+        if (estado.modo === "estado") {
+            /* Con permiso de montaje/desmontaje se ofrece el selector de
+               acciones; SIN permiso se conserva exactamente el flujo actual. */
+            if (puedeGestionarMontajeAhora()) { abrirAccionesMontaje(b); return; }
+            abrirModalEstado(b); return;
+        }
 
         estado.bombaAbierta = b;
         estado.sucio = false;
@@ -11652,6 +11804,11 @@
         var selTajo = $("[data-rd-tajo]");
         var inputFecha = $("[data-rd-fecha]");
 
+        var btnMontajeVac = $("[data-rd-montaje-acciones]");
+        if (btnMontajeVac) {
+            btnMontajeVac.addEventListener("click", function () { abrirMontajeEnVacante(); });
+        }
+
         if (selTajo) {
             selTajo.addEventListener("change", function () {
                 var nuevo = selTajo.value;
@@ -11831,7 +11988,6 @@
                la matriz y el diagrama los necesitan y son síncronos. El
                accionamiento sigue el mismo camino. */
             cargarNivelesBomba().then(function () { repintarVistaActiva(); });
-            cargarAccionamientoBomba().then(function () { repintarVistaActiva(); });
             /* Tipo de motor: también se pinta síncrono, así que se repinta al
                llegar. Una sola lectura de BomActivos para todas las bombas. */
             cargarTipoMotorBomba().then(function () { repintarVistaActiva(); });
@@ -13278,7 +13434,8 @@
                 editarExistentes: permisos.editarExistentes,
                 puedeEscribir: puedeEscribirAhora(),
                 origen: permisos.origen,
-                cambiarEstadoEnProceso: permisos.cambiarEstadoEnProceso
+                cambiarEstadoEnProceso: permisos.cambiarEstadoEnProceso,
+                puedeGestionarMontajeYDesmontaje: permisos.puedeGestionarMontajeYDesmontaje === true
             };
         },
         /* ---------- Comisionamiento: verificación en consola ----------
@@ -13340,7 +13497,26 @@
         matriz: function () { return construirMatriz(); },
         /* Toast propio de la vista, para que el panel de administración use
            exactamente el mismo aviso y no un duplicado. */
-        toast: mostrarToast
+        toast: mostrarToast,
+        /* Integrales del panel contextual de montaje/desmontaje. */
+        modalEstadoAbierto: function () {
+            var m = $("[data-rd-modal]");
+            return !!(m && !m.hidden);
+        },
+        refrescarAsignaciones: function () {
+            invalidarEstadoEstacion();
+            var api = window.SPApi;
+            if (api && typeof api.invalidarTodo === "function") api.invalidarTodo();
+            return cargarContexto(true);
+        },
+        cerrarModalEstado: cerrarModalEstado,
+        prepararModalMontaje: function () {
+            var m = $("[data-rd-modal]");
+            if (!m) return;
+            m.innerHTML = "";
+            m.hidden = false;
+            document.body.classList.add("rd-modal-abierto");
+        }
     };
 })();
 

@@ -203,8 +203,6 @@
 
     function vistaBombas() {
         var defs = (CONFIG.sharePoint && CONFIG.sharePoint.lists) || {};
-        var campo = defs.campoAccionamiento || "Accionamiento";
-        var valores = defs.accionamientos || ["Eléctrica", "Diésel"];
         var lista = bombasDeUi();
         var q = normalizarTexto(ui.bombasFiltro || "");
         var partes = q ? q.split(" ") : [];
@@ -224,37 +222,21 @@
             return '<option value="' + esc(t) + '">' + esc(t) + "</option>";
         }).join("");
 
-        var opcionesAcc = '<option value="">Sin definir</option>'
-            + valores.map(function (v) {
-                return '<option value="' + esc(v) + '">' + esc(v) + "</option>";
-            }).join("");
-
         var filas = filtradas.map(function (b) {
-            var acc = b.accionamiento || "";
-            var sel = valores.map(function (v) {
-                return '<option value="' + esc(v) + '"' + (v === acc ? " selected" : "") + ">"
-                    + esc(v) + "</option>";
-            }).join("");
-            var sinDefinir = acc ? "" : " is-sin-definir";
+
             return "<tr data-admin-bomba-row>"
                 + "<td><b>" + esc(b.codigo) + "</b>"
                 + (b.nombre ? '<br><span class="rd-admin-sub">' + esc(b.nombre) + "</span>" : "")
                 + "</td>"
                 + "<td>" + esc(b.tajo || "[POR DEFINIR]") + "</td>"
                 + "<td>" + esc(b.lineaId || "[POR DEFINIR]") + "</td>"
-                + '<td><select class="rd-admin-select-acc' + sinDefinir + '"'
-                + ' data-admin-bomba-acc="' + esc(b.codigo) + '"'
-                + ' aria-label="Accionamiento de la bomba ' + esc(b.codigo) + '">'
-                + '<option value=""' + (acc ? "" : " selected") + ">Sin definir</option>"
-                + sel
-                + "</select></td>"
+                + "<td>" + esc(b.tipoMotor || "Sin dato") + "</td>"
                 + "</tr>";
         }).join("");
 
         return ''
             + '<p class="rd-admin-intro">Da de alta bombas nuevas en <b>'
-            + esc(defs.estaciones || "BomEstaciones") + "</b> y clasifica su "
-            + "<b>accionamiento</b>. El alta <b>no</b> modifica topología, geometría "
+            + esc(defs.estaciones || "BomEstaciones") + "</b>. El alta <b>no</b> modifica topología, geometría "
             + "ni históricos: la bomba aparece donde su tajo y su línea la resuelvan.</p>"
 
             + '<section class="rd-admin-bloque">'
@@ -295,12 +277,6 @@
             + '      <small class="rd-admin-hint">Por defecto <b>En proceso</b>: una '
             + "bomba nueva no puede registrar horas hasta comisionarse.</small>"
             + "    </label>"
-            + '    <label class="rd-admin-campo">'
-            + "      <span>Accionamiento</span>"
-            + '      <select id="rd-admin-b-acc">' + opcionesAcc + "</select>"
-            + '      <small class="rd-admin-hint">Si no lo sabes, déjalo en '
-            + "<b>Sin definir</b>. No se deduce del código.</small>"
-            + "    </label>"
             + "  </div>"
             + '  <div class="rd-admin-acciones">'
             + '    <button type="button" class="rd-admin-btn" id="rd-admin-b-guardar">'
@@ -312,7 +288,7 @@
 
             + '<section class="rd-admin-bloque">'
             + '  <h3 class="rd-admin-h3"><i class="fas fa-sliders" aria-hidden="true"></i>'
-            + " Accionamiento (" + esc(campo) + ")</h3>"
+            + " Tipo de motor (BomActivos.TipoMotor)</h3>"
             + '  <div class="rd-admin-usuarios-top">'
             + '    <span class="rd-admin-contador">' + filtradas.length
             + (filtradas.length === 1 ? " bomba" : " bombas") + "</span>"
@@ -321,7 +297,7 @@
             + '      value="' + esc(ui.bombasFiltro || "") + '">'
             + "  </div>"
             + '<table class="rd-admin-tabla"><thead><tr>'
-            + "<th>Código</th><th>Tajo</th><th>Línea</th><th>Accionamiento</th>"
+            + "<th>Código</th><th>Tajo</th><th>Línea</th><th>Tipo de motor</th>"
             + "</tr></thead><tbody>"
             + (filas || '<tr><td colspan="4"><em>Sin bombas que coincidan</em></td></tr>')
             + "</tbody></table>"
@@ -334,33 +310,34 @@
         if (ui.bombasCargando) return;
         ui.bombasCargando = true;
         pintar();
-        API.getAccionamientoPorBomba().then(function (mapa) {
+        var pMotor = (API && typeof API.getTipoMotorPorBomba === "function")
+            ? API.getTipoMotorPorBomba().catch(function () { return { mapa: {} }; })
+            : Promise.resolve({ mapa: {} });
+        pMotor.then(function (cache) {
+            var mapa = (cache && cache.mapa) || {};
             return API.getEstacionesBombeo().then(function (lista) {
                 var arr = Array.isArray(lista) ? lista : [];
                 ui.bombas = arr.map(function (f) {
-                    var cod = API.codigoBombaDeTitulo(f.Title || f.Equipo || "");
-                    var info = (mapa && mapa[cod]) || {};
+                    var cod = (API && typeof API.codigoBombaDeEstacion === "function")
+                        ? API.codigoBombaDeEstacion(f)
+                        : API.codigoBombaDeTitulo(f.Title || f.Equipo || "");
+                    var mt = mapa[cod] || {};
                     return {
                         codigo: cod || String(f.Title || "").trim(),
                         nombre: String(f.Nombre || "").trim(),
                         tajo: String(f.Tajo || "").trim(),
                         lineaId: String(f.LineaId || "").trim(),
                         estado: String(f.Estado || "").trim(),
-                        accionamiento: info.valor || "",
-                        itemId: info.itemId || Number(f.Id) || 0,
-                        etag: info.etag || String(f.__etag || "")
+                        tipoMotor: mt.etiqueta || "Sin dato"
                     };
                 }).filter(function (b) { return !!b.codigo; })
                   .sort(function (a, b) { return a.codigo.localeCompare(b.codigo); });
                 ui.bombasCargando = false;
                 pintar();
             });
-        }).catch(function (error) {
+        }).catch(function () {
             ui.bombasCargando = false;
-            ui.bombas = [];
             pintar();
-            toast("No se pudieron leer las bombas: "
-                + ((error && error.message) || error), "error");
         });
     }
 
@@ -374,7 +351,7 @@
                     var el = document.getElementById(id);
                     if (el) el.value = "";
                 });
-                ["rd-admin-b-tajo", "rd-admin-b-estado", "rd-admin-b-acc"].forEach(function (id) {
+                ["rd-admin-b-tajo", "rd-admin-b-estado"].forEach(function (id) {
                     var el = document.getElementById(id);
                     if (el) el.selectedIndex = 0;
                 });
@@ -390,13 +367,6 @@
                 if (n) { n.focus(); try { n.setSelectionRange(n.value.length, n.value.length); } catch (e) { } }
             });
         }
-        Array.prototype.forEach.call(
-            document.querySelectorAll("[data-admin-bomba-acc]"),
-            function (sel) {
-                sel.addEventListener("change", function () {
-                    guardarAccionamientoDesdePanel(sel);
-                });
-            });
         if (ui.bombas === null && !ui.bombasCargando) cargarBombas();
     }
 
@@ -423,7 +393,6 @@
         var tajo = String((document.getElementById("rd-admin-b-tajo") || {}).value || "").trim();
         var lineaId = String((document.getElementById("rd-admin-b-linea") || {}).value || "").trim();
         var estado = String((document.getElementById("rd-admin-b-estado") || {}).value || "en proceso");
-        var accionamiento = String((document.getElementById("rd-admin-b-acc") || {}).value || "");
 
         if (!codigo) return marcarErrorBomba("codigo", "El código es obligatorio.");
         if (!nombre) return marcarErrorBomba("nombre", "El nombre es obligatorio.");
@@ -434,40 +403,17 @@
 
         API.crearBomba({
             codigo: codigo, nombre: nombre, tajo: tajo,
-            lineaId: lineaId, estado: estado, accionamiento: accionamiento
+            lineaId: lineaId, estado: estado
         }).then(function (res) {
             if (btn) { btn.disabled = false; btn.classList.remove("is-cargando"); }
-            toast("Bomba " + res.codigo + " creada en " + tajo
-                + (res.accionamiento ? " · " + res.accionamiento : " · sin accionamiento"), "ok");
+            toast("Bomba " + res.codigo + " creada en " + tajo, "ok");
             ui.bombas = null;
-            API.invalidarAccionamiento();
             pintar();
         }).catch(function (error) {
             if (btn) { btn.disabled = false; btn.classList.remove("is-cargando"); }
             var m = String((error && error.message) || error);
             if (/duplicad|ya existe/i.test(m)) marcarErrorBomba("codigo", m);
             toast(m, "error");
-        });
-    }
-
-    function guardarAccionamientoDesdePanel(sel) {
-        var codigo = sel.getAttribute("data-admin-bomba-acc");
-        var valor = sel.value;
-        var fila = (ui.bombas || []).filter(function (b) { return b.codigo === codigo; })[0];
-        if (!fila) return;
-
-        sel.disabled = true;
-        API.guardarAccionamiento(fila.itemId, valor, fila.etag).then(function (texto) {
-            fila.accionamiento = valor;
-            sel.disabled = false;
-            sel.classList.toggle("is-sin-definir", !valor);
-            toast("Bomba " + codigo + " · accionamiento: " + texto, "ok");
-        }).catch(function (error) {
-            sel.disabled = false;
-            /* Se revierte el control al valor real: dejarlo en el valor
-               elegido haría creer que el cambio se guardó. */
-            sel.value = fila.accionamiento || "";
-            toast(String((error && error.message) || error), "error");
         });
     }
 
@@ -569,6 +515,10 @@
                 "Permite habilitar una bomba pendiente de comisionamiento "
                 + "mediante un cambio de estado autorizado.",
                 "puedeCambiarEstadoEnProceso", !!r.puedeCambiarEstadoEnProceso)
+            + tarjetaPermiso("Gestionar montaje y desmontaje de bombas",
+                "Autoriza montar, desmontar, reemplazar, trasladar e incorporar "
+                + "bombas en el desarrollo. Independiente del comisionamiento.",
+                "puedeGestionarMontajeYDesmontaje", !!r.puedeGestionarMontajeYDesmontaje)
             + tarjetaPermiso("Editar existentes", "Corregir registros ya reportados a SharePoint.",
                 "puedeEditarExistentes", r.puedeEditarExistentes)
             + tarjetaPermiso("Editar diagrama", "Modificar la configuración del diagrama.", "puedeEditarDiagrama", r.puedeEditarDiagrama)
@@ -1029,6 +979,7 @@
                     id: 0, rol: "", descripcion: "", puedeRegistrar: true,
                     puedeEditarExistentes: false, puedeEditarDiagrama: false,
                     puedeCambiarEstadoEnProceso: false,
+                    puedeGestionarMontajeYDesmontaje: false,
                     soloVista: false, tajos: [], esSistema: false
                 };
                 pintar();
@@ -1360,6 +1311,7 @@
                 ui.rolEditando.puedeRegistrar = false;
                 ui.rolEditando.puedeEditarExistentes = false;
                 ui.rolEditando.puedeEditarDiagrama = false;
+                ui.rolEditando.puedeGestionarMontajeYDesmontaje = false;
             }
         } else {
             ui.rolEditando[clave] = !ui.rolEditando[clave];
@@ -1384,6 +1336,7 @@
             puedeEditarExistentes: !!r.puedeEditarExistentes,
             puedeEditarDiagrama: !!r.puedeEditarDiagrama,
             puedeCambiarEstadoEnProceso: !!r.puedeCambiarEstadoEnProceso,
+            puedeGestionarMontajeYDesmontaje: !!r.puedeGestionarMontajeYDesmontaje,
             soloVista: !!r.soloVista,
             tajos: (r.tajos || []).slice(),
             esSistema: !!r.esSistema
@@ -1416,17 +1369,23 @@
             "PuedeEditarExistentes": si(r.puedeEditarExistentes),
             "PuedeEditarDiagrama": si(r.puedeEditarDiagrama),
             "PuedeCambiarEstadoEnProceso": si(r.puedeCambiarEstadoEnProceso),
+            "PuedeGestionarMontajeYDesmontaje": si(r.puedeGestionarMontajeYDesmontaje),
             "SoloVista": si(r.soloVista),
             "TajosPermitidos": (r.tajos || []).join(","),
             "EsSistema": r.id ? undefined : "No"
         };
         if (!r.id) delete datos.EsSistema;
-        API.guardarRolBombeo(datos, r.id || 0).then(function () {
+        API.guardarRolBombeo(datos, r.id || 0).then(function (res) {
+            if (res && res.aviso) setTimeout(function () { toast(res.aviso, "aviso"); }, 80);
             toast(r.id ? "Rol actualizado." : "Rol «" + nombre + "» creado.", "ok");
             ui.rolEditando = null;
             return cargar();
         }).catch(function (error) {
             toast("No se pudo guardar el rol: " + ((error && error.message) || error), "error");
+            /* No dejar el borrador como si el permiso hubiera quedado
+               persistido: se descarta la edición y se relee SharePoint. */
+            ui.rolEditando = null;
+            return cargar();
         });
     }
 

@@ -129,13 +129,6 @@ const CONFIG = {
             tajos: "BomTajos",
             lineasBombeo: "BomLineas",
             estaciones: "BomEstaciones",
-            /* Columna de `BomEstaciones` que dice cómo se acciona la bomba.
-               El catálogo se declara aquí —y no disperso en el código— porque
-               el nombre interno lo usan la capa REST, la ficha y la matriz.
-               Los dos valores son los únicos válidos; el vacío se muestra como
-               «Sin definir» y NUNCA se deduce del nombre ni del código. */
-            campoAccionamiento: "Accionamiento",
-            accionamientos: ["Eléctrica", "Diésel"],
             /* Maestro de activos alimentado desde Ellipse (`InfEstaciones.csv`).
                Guarda `Bomba` (código completo, sin prefijo) y `TipoMotor`, que
                es la fuente del tipo de accionamiento del desarrollo.
@@ -189,7 +182,26 @@ const CONFIG = {
             codigos: "BomCod",
             /* Curvas de secado: nivel de agua por sumidero y fecha.
                Una fila por Tajo + Fecha (clave estable "TAJO|YYYY-MM-DD"). */
-            curvasSecado: "BomCurvasSecado"
+            curvasSecado: "BomCurvasSecado",
+            /* Montaje / desmontaje (Fase 1-2). Listas nuevas propuestas:
+               se crean en SharePoint solo tras aprobacion. La bandera de
+               activacion vive en BomConfig (ControlMontajeActivo) y ademas
+               se refleja aqui como control de despliegue, no de seguridad. */
+            asignacionesBombas: "BomAsignacionesBombas",
+            movimientosBombas: "BomMovimientosBombas",
+            movimientosIntentos: "BomMovimientosIntentos"
+        },
+        /* ---------- MONTAJE / DESMONTAJE ----------
+           Control de despliegue (no seguridad). `activo` debe permanecer en
+           false hasta completar migracion, consumidores, permisos y pruebas.
+           El valor efectivo tambien se lee de BomConfig.ControlMontajeActivo. */
+        montaje: {
+            activo: false,
+            claveConfig: "ControlMontajeActivo",
+            destinatarioCorreo: "dilson.zuleta.ext@cerrejon.com",
+            condiciones: ["Operativa", "Con falla", "Pendiente de diagnostico"],
+            destinos: ["Otra estacion", "Taller", "Almacen", "Sin asignacion"],
+            compartidas: ["L5/L6-20", "L5/L6+40"]
         },
         /* OBSOLETO — la biblioteca de fotos es ahora la carpeta
            `activos.sistemas.bombeo.fotos` dentro de DocActivosElectricos.
