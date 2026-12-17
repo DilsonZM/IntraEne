@@ -209,7 +209,12 @@ const SPApi = (function () {
         if (/^SESION\b/.test(m)) return ERROR_TIPOS.SESION;
         if (/^RED\b/.test(m)) return ERROR_TIPOS.RED;
         if (/HTTP 40[13]\b/.test(m)) return ERROR_TIPOS.SESION;
-        if (/HTTP 5\d\d\b/.test(m)) return ERROR_TIPOS.RED;
+        /* Un HTTP 4xx/5xx de SharePoint es un RECHAZO DEL SERVIDOR con un
+           mensaje concreto (columna invalida, valor demasiado largo, Choice
+           fuera de catalogo...). Tratarlo como fallo de red hacia que la
+           vista dijera "sin conexion" y cosechara la operacion en la cola
+           local como si solo faltara senal. Se clasifica como DATO. */
+        if (/HTTP \d{3}\b/.test(m)) return ERROR_TIPOS.DATO;
         if (/Failed to fetch|NetworkError|Load failed|timeout|TIMEOUT|aborted|ERR_INTERNET|ERR_NETWORK|ERR_NAME|ERR_CONNECTION/i.test(m)) {
             return ERROR_TIPOS.RED;
         }
@@ -3144,7 +3149,8 @@ const SPApi = (function () {
             const tipo = errorTipo(error);
             permisosCache = {
                 disponible: false,
-                fallo: tipo === ERROR_TIPOS.RED ? "red" : "sesion",
+                fallo: tipo === ERROR_TIPOS.RED ? "red"
+                    : (tipo === ERROR_TIPOS.SESION ? "sesion" : "dato"),
                 error: String((error && error.message) || error),
                 rol: "", activo: false,
                 registrar: false, editarExistentes: false, editarDiagrama: false,
@@ -3170,7 +3176,10 @@ const SPApi = (function () {
             .then(() => ({ viva: true, motivo: "" }))
             .catch(error => ({
                 viva: false,
-                motivo: errorTipo(error) === ERROR_TIPOS.RED ? "red" : "sesion"
+                /* Solo SESION es sesion caida. Un rechazo del servidor
+                   (HTTP 4xx/5xx -> DATO) se reintenta como la red: no se
+                   pide login por un error del servidor. */
+                motivo: errorTipo(error) === ERROR_TIPOS.SESION ? "sesion" : "red"
             }));
     }
 
@@ -5914,6 +5923,10 @@ const SPApi = (function () {
         /* Icono de carpeta persistido como metadato de SharePoint. */
         getIconosCarpetas,
         setIconoCarpeta,
+        compartirVinculo,
+        puedeCompartir,
+        urlCompartirNativo,
+        urlDialogoCompartir,
         existeColumnaIcono,
         crearColumnaIcono,
         raizActivos,

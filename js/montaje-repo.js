@@ -475,6 +475,57 @@
             });
         }
 
+        /* ---------- DETALLE DE UN REGISTRO DE INTENTO ----------
+           `BomMovimientosIntentos.Detalle` es Text(255) en SharePoint. Un
+           objeto (por ejemplo la fila cruda de una posicion, con su
+           `__metadata`) serializa a 300-700 caracteres y SharePoint lo
+           rechaza con HTTP 500 "Valor de texto no valido".
+
+           `compactarDetalleIntentos` deja el detalle en 240 caracteres:
+             - quita `__metadata` (uri firmada, etag, id interno)
+             - quita cadenas absurdamente largas
+             - recorta y marca el recorte
+           Es idempotente: si ya es un texto corto, lo devuelve igual. */
+        function compactarDetalleIntentos(v) {
+            var MAX = 240;
+            var MARCA = "...[recortado]";
+            /* Quita las claves `__metadata`, `__deferred`, etc. de un objeto
+               y conserva solo valores primitivos: el JSON que resulta es
+               corto e identifica la fila (clave, bomba, estado). */
+            function limpiar(o) {
+                var out = {};
+                Object.keys(o || {}).forEach(function (k) {
+                    if (/^__/.test(k)) return;
+                    var val = o[k];
+                    if (val != null && typeof val === "object") return;
+                    out[k] = val;
+                });
+                return out;
+            }
+            function texto(x) {
+                if (x == null) return "";
+                if (typeof x === "object") {
+                    try { return JSON.stringify(limpiar(x)); } catch (e) { return String(x); }
+                }
+                var s = String(x);
+                /* El flujo real llega YA como texto JSON (`detallex` en
+                   core.js). Si es JSON de una fila de SharePoint, se limpia
+                   igual: sin `__metadata` ni uris firmadas. */
+                if (/^[{[]/.test(s.trim())) {
+                    try {
+                        var j = JSON.parse(s);
+                        if (j && typeof j === "object" && !Array.isArray(j)) {
+                            s = JSON.stringify(limpiar(j));
+                        }
+                    } catch (e) { /* no era JSON: se deja tal cual */ }
+                }
+                return s;
+            }
+            var t = texto(v).replace(/\s+/g, " ").trim();
+            if (t.length <= MAX) return t;
+            return t.slice(0, MAX - MARCA.length) + MARCA;
+        }
+
         function registrarIntento(intento) {
             var l = lista("movimientosIntentos") || "BomMovimientosIntentos";
             return crearItem(l, {
@@ -483,7 +534,10 @@
                 Secuencia: String(intento.secuencia || 0),
                 Accion: intento.accion || "",
                 Resultado: intento.resultado || "",
-                Detalle: intento.detalle || "",
+                /* `Detalle` es Text(255): se acota SIEMPRE antes de enviar.
+                   Ninguna ruta puede volver a mandar un JSON de 355
+                   caracteres a esta columna. */
+                Detalle: compactarDetalleIntentos(intento.detalle || ""),
                 Usuario: intento.usuario || "",
                 FechaHora: intento.fechaHora || new Date().toISOString()
             });
@@ -582,11 +636,15 @@
                         BombaInstalada: "", Estado: vacante
                     }));
                 }
-                /* REGLA v16.46: en un REEMPLAZO la entrante queda OPERATIVA
-                   (Estado "disponible"); en un montaje sigue "en proceso"
-                   porque requiere el comisionamiento de siempre. */
+                /* REGLA v16.46: en un REEMPLAZO la entrante queda OPERATIVA.
+                   Se escribe "operativo", que es el valor REAL del Choice
+                   BomEstaciones.Estado; "disponible" NO existe en ese
+                   catalogo (es vocabulario de linea) y dejaba la posicion
+                   con un estado que la app mostraba como «Sin estado».
+                   En un montaje sigue "en proceso" porque requiere el
+                   comisionamiento de siempre. */
                 ocuparDestino(posOrigen, op.bombaInstalada,
-                    op.tipoOperacion === "Reemplazo" ? "disponible" : "en proceso");
+                    op.tipoOperacion === "Reemplazo" ? "operativo" : "en proceso");
                 if (op.bombaRetirada) {
                     tareas.push(guardarAsignacion(op.bombaRetirada, {
                         PosicionClave: retiradaClave || "",
@@ -621,6 +679,18 @@
             }, Promise.resolve());
         }
 
+        /* Detalle COMPACTO para la verificacion: en vez de la fila cruda
+           (con `__metadata`, que rompe la columna Text(255) de los
+           intentos), se resume a lo que importa: clave, bomba y estado. */
+        function resumirDetalleVerificacion(f) {
+            if (!f) return "";
+            return {
+                clave: txt(f.ClavePosicion || f.clavePosicion),
+                bomba: txt(f.BombaInstalada || f.bombaInstalada),
+                estado: txt(f.Estado || f.estado)
+            };
+        }
+
         function verificarOperacion(args) {
             var op = args.operacion, plan = args.plan || {};
             var est = lista("estaciones");
@@ -650,33 +720,33 @@
                     if (op.tipoOperacion === "Desmontaje") {
                         var p = porClave(op.posicionClave);
                         verificado = !!p && txt(p.BombaInstalada) === "";
-                        detalle = p || null;
+                        detalle = resumirDetalleVerificacion(p);
                         if (retiradaClave) {
                             var pr = porClave(retiradaClave);
                             verificado = verificado && !!pr && txt(pr.BombaInstalada) === op.bombaRetirada;
-                            detalle = { origen: p || null, destino: pr || null };
+                            detalle = { origen: resumirDetalleVerificacion(p), destino: resumirDetalleVerificacion(pr) };
                         }
                     } else if (op.tipoOperacion === "Traslado") {
                         var po = porClave(op.posicionOrigenClave);
                         var pd = porClave(op.posicionDestinoClave);
                         verificado = !!pd && txt(pd.BombaInstalada) === op.bombaInstalada
                             && (op.origenExterno || (!!po && txt(po.BombaInstalada) === ""));
-                        detalle = { po: po || null, pd: pd || null };
+                        detalle = { po: resumirDetalleVerificacion(po), pd: resumirDetalleVerificacion(pd) };
                     } else {
                         var px = porClave(op.posicionClave);
                         verificado = !!px && txt(px.BombaInstalada) === op.bombaInstalada;
-                        detalle = px || null;
+                        detalle = resumirDetalleVerificacion(px);
                         if (retiradaClave) {
                             var p2 = porClave(retiradaClave);
                             verificado = verificado && !!p2 && txt(p2.BombaInstalada) === op.bombaRetirada;
-                            detalle = { origen: px || null, destino: p2 || null };
+                            detalle = { origen: resumirDetalleVerificacion(px), destino: resumirDetalleVerificacion(p2) };
                         }
                     }
                     if (plan.posOrigenEntrante && !plan.origenEntranteExterno
                         && txt(plan.origenEntranteClave)) {
                         var poe = porClave(plan.origenEntranteClave);
                         verificado = verificado && !!poe && txt(poe.BombaInstalada) === "";
-                        detalle = { origen: detalle, origenEntrante: poe || null };
+                        detalle = { origen: detalle, origenEntrante: resumirDetalleVerificacion(poe) };
                     }
                     if (!verificado) return { ok: false, detalle: detalle };
                     return validarRetirada().then(function (okRet) {
@@ -853,6 +923,8 @@
             commitirOperacion: commitirOperacion,
             reanudarCommit: function (args) { return commitirOperacion(args); },
             verificarOperacion: verificarOperacion,
+            compactarDetalleIntentos: compactarDetalleIntentos,
+            resumirDetalleVerificacion: resumirDetalleVerificacion,
             reservarNotificacionMovimiento: reservarNotificacionMovimiento
         };
     }

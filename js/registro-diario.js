@@ -385,11 +385,18 @@
                 permisos.soloVista = true;
                 permisos.sinRed = fallo === "red";
                 permisos.sinVerificar = true;
-                permisos.motivo = fallo === "red" ? "sin-red-sin-cache" : "sesion-expirada";
+                /* `dato` = SharePoint respondió con un rechazo del servidor
+                   (HTTP 4xx/5xx). No es «sin conexión» ni «sesión expirada»:
+                   el mensaje lo dice tal cual. */
+                permisos.motivo = fallo === "red" ? "sin-red-sin-cache"
+                    : (fallo === "dato" ? "error-servidor" : "sesion-expirada");
                 permisos.detalle = fallo === "red"
                     ? "Sin conexión y sin permisos guardados en esta tablet. "
                         + "Conéctate a la red para verificar tu rol."
-                    : "Sesión de SharePoint expirada. Toca «Reconectar» para iniciar sesión sin perder tu cola local.";
+                    : (fallo === "dato"
+                        ? "SharePoint rechazó la consulta de permisos (error del servidor). "
+                            + "Reintenta en unos segundos o avisa al administrador."
+                        : "Sesión de SharePoint expirada. Toca «Reconectar» para iniciar sesión sin perder tu cola local.");
                 permisos.puedeEscribir = false;
                 permisos.registrar = false;
                 permisos.editarExistentes = false;
@@ -581,7 +588,7 @@
             var cache = rolCacheadoValido(null);
             return aplicarPermisos({
                 disponible: false,
-                fallo: tipo === "sesion" ? "sesion" : "red",
+                fallo: tipo === "sesion" ? "sesion" : (tipo === "dato" ? "dato" : "red"),
                 cache: cache || null
             }, cache ? "cache" : "sin-permiso");
         });
@@ -12946,6 +12953,8 @@
                 })
                 .catch(function (error) {
                     var tipo = typeof api.errorTipo === "function" ? api.errorTipo(error) : "red";
+                    /* `dato` (error del servidor) se reintenta como la red:
+                       no se muestra «sesión expirada» por un HTTP 4xx/5xx. */
                     return { viva: false, motivo: tipo === "sesion" ? "sesion" : "red" };
                 })
             : Promise.resolve({ viva: true, motivo: "" });

@@ -80,7 +80,7 @@ function repoMemoria(seed) {
             } else {
 
                 est[p.posOrigen.clavePosicion].bombaInstalada = op.bombaInstalada;
-                est[p.posOrigen.clavePosicion].estado = op.tipoOperacion === "Reemplazo" ? "disponible" : "en proceso";
+                est[p.posOrigen.clavePosicion].estado = op.tipoOperacion === "Reemplazo" ? "operativo" : "en proceso";
 
                 if (op.bombaRetirada) asig[op.bombaRetirada] = { Bomba: op.bombaRetirada, PosicionClave: "", CondicionActual: op.condicionRetiro, DestinoTipo: op.destinoTipo, DestinoDetalle: op.destinoDetalle };
 
@@ -113,7 +113,7 @@ function repoMemoria(seed) {
             } else {
 
                 est[op.posicionClave].bombaInstalada = op.bombaInstalada;
-                est[op.posicionClave].estado = op.tipoOperacion === "Reemplazo" ? "disponible" : "en proceso";
+                est[op.posicionClave].estado = op.tipoOperacion === "Reemplazo" ? "operativo" : "en proceso";
 
                 if (op.bombaRetirada) asig[op.bombaRetirada] = { Bomba: op.bombaRetirada, PosicionClave: "", CondicionActual: op.condicionRetiro, DestinoTipo: op.destinoTipo, DestinoDetalle: op.destinoDetalle };
 
@@ -479,8 +479,9 @@ async function main() {
     repo = repoMemoria(seedBase()); e = core.crearEngine(repo);
     await e.ejecutar({ tipoOperacion: "Reemplazo", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", bombaInstalada: "5000333", destinoTipo: "Taller", destinoDetalle: "Taller Norte", claveIdempotencia: "K30" }, ctx);
     assert.equal(repo._est["POS-CRS-B3"].bombaInstalada, "5000333");
-    assert.equal(repo._est["POS-CRS-B3"].estado, "disponible");
-    assert.notEqual(repo._est["POS-CRS-B3"].estado, "en proceso");
+    assert.equal(repo._est["POS-CRS-B3"].estado, "operativo");
+    assert.notEqual(repo._est["POS-CRS-B3"].estado, "en proceso")
+    assert.notEqual(repo._est["POS-CRS-B3"].estado, "disponible");
     pass("El reemplazo deja la entrante operativa, sin pasar por En proceso");
 
     // 31 - La retirada deja de ocupar la posicion y conserva su identidad.

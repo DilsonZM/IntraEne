@@ -1,4 +1,4 @@
-/* ============================================================================
+﻿/* ============================================================================
    PRUEBA DE LA CAPA REST REAL (sin escribir en SharePoint)
    ----------------------------------------------------------------------------
    Se carga el repositorio DE PRODUCCION (`js/montaje-repo.js`) con un
@@ -207,6 +207,51 @@ async function main() {
     // 14 - actualizarItem sin Id numerico falla con un mensaje claro.
     await assert.rejects(() => sim.repo.actualizarMovimiento("MOV-NO-EXISTE", { Resultado: "X" }), /no encontrado/i);
     pass("Actualizar un movimiento inexistente falla con diagnostico");
+
+    // 15 - REGRESION HTTP 500 "Valor de texto no valido".
+    //      `BomMovimientosIntentos.Detalle` es Text(255). La verificacion
+    //      devolvia la fila cruda de SharePoint (355 caracteres con
+    //      __metadata) y SharePoint rechazaba el intento VERIFICAR.
+    assert.ok(typeof sim.repo.compactarDetalleIntentos === "function",
+        "el repo debe exponer compactarDetalleIntentos");
+    const filaCruda = {
+        __metadata: {
+            id: "7e5a819a-fc38-44ec-8eb4-2a503f660f25",
+            uri: "https://glencore.sharepoint.com/sites/colmnm365superintendenciaenergia/_api/Web/Lists(guid'40e1311d-9323-427d-9be9-00324237c7b6')/Items(18)",
+            etag: '"33"',
+            type: "SP.Data.BomEstacionesListItem"
+        },
+        Title: "5000299", Estado: "disponible", ClavePosicion: "POS-18", BombaInstalada: "5000230"
+    };
+    const crudo = JSON.stringify(filaCruda);
+    assert.ok(crudo.length > 255, "la fila cruda debe superar los 255 caracteres");
+    const compacto = sim.repo.compactarDetalleIntentos(filaCruda);
+    assert.ok(compacto.length <= 254, "el detalle compacto debe caber en Text(255), mide " + compacto.length);
+    assert.ok(compacto.indexOf("__metadata") === -1, "no debe viajar __metadata");
+    assert.ok(compacto.indexOf("_api/Web/Lists") === -1, "no debe viajar la uri firmada");
+    pass("Detalle de intento acotado a Text(255) y sin __metadata");
+
+    // 15b - Un texto realmente largo SI se recorta y se marca.
+    const largoTxt = "x".repeat(900);
+    const recortado = sim.repo.compactarDetalleIntentos(largoTxt);
+    assert.ok(recortado.length <= 254, "un texto largo debe caber en Text(255)");
+    assert.ok(/recortado/.test(recortado), "debe marcar el recorte");
+    pass("Texto largo: se recorta y se marca");
+
+    // 16 - El resumen de verificacion NO trae metadata y mide poco.
+    const resumen = sim.repo.resumirDetalleVerificacion(filaCruda);
+    const resumenTxt = JSON.stringify(resumen);
+    assert.ok(resumenTxt.length < 120, "el resumen debe ser corto, mide " + resumenTxt.length);
+    assert.equal(resumen.clave, "POS-18");
+    assert.equal(resumen.bomba, "5000230");
+    assert.equal(resumen.estado, "disponible");
+    assert.ok(resumenTxt.indexOf("__metadata") === -1);
+    pass("Resumen de verificacion compacto y sin metadata");
+
+    // 17 - Un detalle corto se deja intacto (idempotente).
+    assert.equal(sim.repo.compactarDetalleIntentos('["BOM:5000230","POS:POS-18"]'),
+        '["BOM:5000230","POS:POS-18"]');
+    pass("Detalle corto: no se toca");
 
     console.log("\nTOTAL PRUEBAS OK: " + n);
 }

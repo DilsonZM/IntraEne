@@ -789,8 +789,9 @@
                     posicion: origenClave, bombaInstalada: op.bombaInstalada,
                     /* REGLA v16.46: un reemplazo AUTORIZADO deja la entrante
                        OPERATIVA: no pasa por "En proceso" ni pide una segunda
-                       habilitacion. */
-                    estadoPosicion: "disponible", bombaRetirada: op.bombaRetirada,
+                       habilitacion. El valor persistido es "operativo" (el
+                       del Choice real; "disponible" es de linea). */
+                    estadoPosicion: "operativo", bombaRetirada: op.bombaRetirada,
                     destinoTipo: op.destinoTipo,
                     destinoDetalle: op.destinoDetalle || op.destinoEstacion || "",
                     posicionRetiradaDestino: retiradaClave,
