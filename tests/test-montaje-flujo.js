@@ -1,4 +1,4 @@
-const assert = require("assert");
+﻿const assert = require("assert");
 
 const core = require(require("path").join(__dirname, "..", "js", "montaje-core.js"));
 
@@ -29,6 +29,15 @@ function repoMemoria(seed) {
         getPosicion: c => Promise.resolve(est[c] || null),
 
         getAsignacion: b => Promise.resolve(asig[b] || null),
+        /* PUNTO 3: consulta SOLO LECTURA de la reserva vigente. */
+        consultarReserva: b => {
+            const a = asig[b];
+            const v = (a && a.Version) || "";
+            if (!a || !/^RESERVA\|/i.test(v)) {
+                return Promise.resolve({ reservada: false, operacion: "", bomba: b });
+            }
+            return Promise.resolve({ reservada: true, operacion: v.split("|")[1] || "", bomba: b });
+        },
 
         getMovimientoPorClave: k => Promise.resolve(Object.values(movs).find(m => m.ClaveIdempotencia === k) || null),
 
@@ -504,6 +513,73 @@ async function main() {
     assert.equal(ok33.ok, true);
     assert.equal(repo._est["POS-CRS-B3"].bombaInstalada, "");
     pass("Fallo parcial y recuperacion de la misma operacion");
+
+    // 34 - PUNTO 3: entrante RESERVADA por otra operacion.
+    //      El guardado se bloquea ANTES de crear la cabecera: no hay
+    //      movimiento nuevo, no hay intento y la reserva ajena sigue viva.
+    repo = repoMemoria(seedBase()); e = core.crearEngine(repo);
+    repo._asig["5000401"] = { Bomba: "5000401", PosicionClave: "", DestinoTipo: "Almacen", Version: "RESERVA|MOV-OTRA-9999" };
+    const movsAntes = Object.keys(repo._movs).length;
+    const intentosAntes = repo._intentos.length;
+    let err34 = null;
+    try {
+        await e.ejecutar({ tipoOperacion: "Reemplazo", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", bombaInstalada: "5000401", destinoTipo: "Almacen", destinoDetalle: "Almacen Central", claveIdempotencia: "K34" }, ctx);
+    } catch (x) { err34 = x; }
+    assert.ok(err34, "debe rechazar la entrante reservada");
+    assert.equal(err34.codigo, "RESERVA_BLOQUEANTE");
+    assert.equal(err34.operacionBloqueante, "MOV-OTRA-9999");
+    assert.equal(Object.keys(repo._movs).length, movsAntes, "no debe crear cabecera de movimiento");
+    assert.equal(repo._intentos.length, intentosAntes, "no debe registrar intento");
+    assert.equal(repo._asig["5000401"].Version, "RESERVA|MOV-OTRA-9999", "la reserva ajena no se libera");
+    pass("Entrante reservada por otra operacion: bloquea antes de crear la cabecera");
+
+    // 35 - PUNTO 3: la reserva de la bomba RETIRADA tambien bloquea.
+    repo = repoMemoria(seedBase()); e = core.crearEngine(repo);
+    repo._asig["5000338"] = { Bomba: "5000338", PosicionClave: "POS-CRS-B3", Version: "RESERVA|MOV-OTRA-8888" };
+    let err35 = null;
+    try {
+        await e.ejecutar({ tipoOperacion: "Desmontaje", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", destinoTipo: "Taller", destinoDetalle: "Taller Norte", claveIdempotencia: "K35" }, ctx);
+    } catch (x) { err35 = x; }
+    assert.ok(err35);
+    assert.equal(err35.codigo, "RESERVA_BLOQUEANTE");
+    assert.equal(Object.keys(repo._movs).length, 0, "no debe crear cabecera de movimiento");
+    pass("Bomba retirada reservada: tambien bloquea antes de escribir");
+
+    // 36 - PUNTO 3: la reserva APUNTA a una operacion propia que ya existe
+    //      con la misma clave de idempotencia: no se crea otra cabecera.
+    repo = repoMemoria(seedBase()); e = core.crearEngine(repo);
+    repo._movs["MOV-K36"] = { Title: "MOV-K36", ClaveIdempotencia: "K36", Resultado: "Pendiente" };
+    repo._asig["5000401"] = { Bomba: "5000401", PosicionClave: "", DestinoTipo: "Almacen", Version: "RESERVA|MOV-K36" };
+    const r36 = await e.ejecutar({ tipoOperacion: "Reemplazo", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", bombaInstalada: "5000401", destinoTipo: "Almacen", destinoDetalle: "Almacen Central", claveIdempotencia: "K36" }, ctx);
+    assert.equal(r36.repetido, true, "no se crea una segunda cabecera para la misma operacion");
+    assert.equal(Object.keys(repo._movs).length, 1);
+    pass("Reserva propia de la operacion en curso: no se duplica la cabecera");
+
+    // 38 - PUNTO 3: reserva COLGADA (la operacion que la tomo ya no esta
+    //      pendiente). Se informa con precision y NO se libera sola.
+    repo = repoMemoria(seedBase()); e = core.crearEngine(repo);
+    repo._movs["MOV-VIEJA"] = { Title: "MOV-VIEJA", ClaveIdempotencia: "KVIEJA", Resultado: "Fallido" };
+    repo._asig["5000401"] = { Bomba: "5000401", PosicionClave: "", DestinoTipo: "Almacen", Version: "RESERVA|MOV-VIEJA" };
+    let err38 = null;
+    try {
+        await e.ejecutar({ tipoOperacion: "Reemplazo", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", bombaInstalada: "5000401", destinoTipo: "Almacen", destinoDetalle: "Almacen Central", claveIdempotencia: "K38" }, ctx);
+    } catch (x) { err38 = x; }
+    assert.ok(err38);
+    assert.equal(err38.codigo, "RESERVA_BLOQUEANTE");
+    assert.ok(/colgada/i.test(err38.message), "debe avisar que la reserva quedo colgada");
+    assert.equal(repo._asig["5000401"].Version, "RESERVA|MOV-VIEJA", "la reserva no se libera sola");
+    pass("Reserva colgada: se informa y no se libera automaticamente");
+
+    // 37 - PUNTO 3: consulta de reserva SOLO LECTURA (no escribe nada).
+    repo = repoMemoria(seedBase());
+    const consulta = await repo.consultarReserva("5000401");
+    assert.equal(consulta.reservada, false);
+    repo._asig["5000401"] = { Bomba: "5000401", Version: "RESERVA|MOV-X" };
+    const consulta2 = await repo.consultarReserva("5000401");
+    assert.equal(consulta2.reservada, true);
+    assert.equal(consulta2.operacion, "MOV-X");
+    assert.equal(Object.keys(repo._movs).length, 0, "la consulta no crea movimientos");
+    pass("Consulta de reserva: solo lectura, sin escritura");
 
     console.log("\nTOTAL PRUEBAS OK: " + n);
 

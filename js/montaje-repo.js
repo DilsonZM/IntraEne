@@ -221,6 +221,28 @@
                 });
         }
 
+        /* Consulta SOLO LECTURA de la reserva vigente de una bomba.
+           Devuelve { reservada, operacion } sin escribir nada: permite
+           avisar al usuario en el momento de elegir la entrante y evita
+           crear una cabecera de movimiento para un conflicto ya conocido. */
+        function consultarReserva(bomba) {
+            var l = lista("asignacionesBombas") || "BomAsignacionesBombas";
+            return getListItemsResiliente(l, ["Id", "Title", "Bomba", "Version"])
+                .then(function (filas) {
+                    var b = txt(bomba);
+                    var f = (filas || []).filter(function (x) {
+                        return txt(x.Bomba) === b || txt(x.Title) === b;
+                    }).sort(function (x, y) { return idDe(x) - idDe(y); })[0];
+                    var v = txt(f && f.Version);
+                    if (!f || !/^RESERVA\|/i.test(v)) {
+                        return { reservada: false, operacion: "", bomba: b };
+                    }
+                    return { reservada: true, operacion: v.split("|")[1] || "", bomba: b };
+                }).catch(function () {
+                    return { reservada: false, operacion: "", bomba: txt(bomba), desconocido: true };
+                });
+        }
+
         function getMovimientoPorClave(clave) {
             var l = lista("movimientosBombas") || "BomMovimientosBombas";
             if (!txt(clave)) return Promise.resolve(null);
@@ -239,7 +261,7 @@
             return crearItem(l, cabecera).then(function (r) {
                 if (!r.Id) {
                     var e = new Error("La cabecera del movimiento se creo pero SharePoint no "
-                        + "devolvio el Id numerico: no se puede continuar la operacion.");
+                        + "devolvió el Id numérico: no se puede continuar la operación.");
                     e.codigo = "SIN_ID"; throw e;
                 }
                 return { Title: r.Title || cabecera.Title, Id: r.Id };
@@ -378,7 +400,7 @@
             var tipo = partes[0], valor = partes.slice(1).join(":");
             if (tipo === "POS") {
                 return getPosicion(valor).then(function (p) {
-                    if (!p) throw new Error("Posicion no encontrada: " + valor);
+                    if (!p) throw new Error("Posición no encontrada: " + valor);
                     if (p.reservaOperacion && p.reservaOperacion !== operacionId) {
                         return { ok: false, operacion: p.reservaOperacion };
                     }
@@ -707,7 +729,7 @@
         }
 
         /* Alta o actualizacion de la fila de asignacion vigente de una
-           bomba. Si la fila esta reservada por OTRA operacion, se aborta:
+           bomba. Si la fila está reservada por OTRA operacion, se aborta:
            el conflicto se detecta ANTES de escribir nada. */
         function guardarAsignacion(bomba, datos, operacionId) {
             /* Clave de configuracion (no nombre): la usan crearItem y
@@ -716,7 +738,7 @@
             return getAsignacion(bomba).then(function (a) {
                 var marca = "RESERVA|" + txt(operacionId);
                 if (a && /RESERVA\|/i.test(txt(a.Version)) && txt(a.Version) !== marca) {
-                    var e = new Error("La bomba " + bomba + " esta reservada por la operacion "
+                    var e = new Error("La bomba " + bomba + " está reservada por la operación "
                         + (txt(a.Version).split("|")[1] || "") + ". No se aplico el movimiento.");
                     e.codigo = "CONFLICTO";
                     throw e;
@@ -821,6 +843,7 @@
             getAsignacion: getAsignacion,
             getMovimiento: getMovimiento,
             getMovimientoPorClave: getMovimientoPorClave,
+            consultarReserva: consultarReserva,
             crearMovimiento: crearMovimiento,
             actualizarMovimiento: actualizarMovimiento,
             listarAsignaciones: listarAsignaciones,

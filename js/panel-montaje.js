@@ -14,8 +14,8 @@
 
        REGLAS
          · Al elegir la entrante se oculta el buscador y se muestra su codigo
-           con «Cambiar seleccion»; se conservan los demas datos.
-         · Una entrante MONTADA en otra posicion BLOQUEA el reemplazo: hay que
+           con «Cambiar selección»; se conservan los demas datos.
+         · Una entrante MONTADA en otra posición BLOQUEA el reemplazo: hay que
            registrar antes su desmontaje en el origen.
          · En un reemplazo la entrante queda OPERATIVA (no «En proceso»).
          · Los errores se muestran junto al campo concreto.
@@ -44,7 +44,8 @@
         guardando: false,
         claveIdempotencia: "",
         posicionVacante: null,
-        mostrarBuscador: true
+        mostrarBuscador: true,
+        reservaEntrante: null
     };
 
     var DESTINOS = ["Taller", "Almacen", "Otra linea o posicion", "Sin asignacion"];
@@ -100,7 +101,7 @@
                 identificador = txt(u.Email || u.LoginName);
             }
         } catch (e) { /* noop */ }
-        return { nombre: nombre || "Usuario de la sesion", identificador: identificador,
+        return { nombre: nombre || "Usuario de la sesión", identificador: identificador,
             fecha: new Date().toISOString() };
     }
 
@@ -108,7 +109,7 @@
     function cargarDatos(forzar) {
         if (ui.datos && !forzar) return Promise.resolve(ui.datos);
         var r = repo();
-        if (!r) return Promise.reject(new Error("El servicio de movimientos no esta disponible."));
+        if (!r) return Promise.reject(new Error("El servicio de movimientos no está disponible."));
         ui.cargando = true;
         return Promise.all([
             r.listarMaestros().catch(function () { return []; }),
@@ -220,7 +221,7 @@
                unico: el selector anterior solo ofrecia "Otra ubicacion" y
                hacia el formulario inestable sin aportar nada. */
             if (catalogo.length) {
-                html += '<label class="rd-montaje-campo"><span>Ubicacion *</span>'
+                html += '<label class="rd-montaje-campo"><span>Ubicación *</span>'
                     + '<select data-rm-f="destinoUbicacion"><option value="">Selecciona...</option>'
                     + catalogo.map(function (u) {
                         return '<option value="' + esc(u) + '"' + (b.destinoUbicacion === u ? " selected" : "") + ">"
@@ -241,7 +242,7 @@
                         + esc(t) + "</option>";
                 }).join("") + "</select>" + campoError("destinoTajo") + "</label>";
             if (txt(b.destinoTajo)) {
-                html += '<label class="rd-montaje-campo"><span>Linea de destino *</span>'
+                html += '<label class="rd-montaje-campo"><span>Línea de destino *</span>'
                     + '<select data-rm-f="destinoLinea"><option value="">Selecciona...</option>'
                     + lineasDeTajo(b.destinoTajo).map(function (l) {
                         return '<option value="' + esc(l) + '"' + (b.destinoLinea === l ? " selected" : "") + ">"
@@ -249,7 +250,7 @@
                     }).join("") + "</select>" + campoError("destinoLinea") + "</label>";
             }
             if (txt(b.destinoTajo) && txt(b.destinoLinea)) {
-                html += '<label class="rd-montaje-campo"><span>Posicion de destino *</span>'
+                html += '<label class="rd-montaje-campo"><span>Posición de destino *</span>'
                     + '<select data-rm-f="posicionDestinoClave"><option value="">Selecciona...</option>'
                     + posicionesDeLinea(b.destinoTajo, b.destinoLinea).map(function (p) {
                         return '<option value="' + esc(p.clavePosicion) + '"'
@@ -265,10 +266,10 @@
                     + ". Registrar el destino NO es confirmar otro montaje.</div>";
             }
         } else if (dest === "Sin asignacion") {
-            html += '<label class="rd-montaje-campo"><span>Ubicacion conocida</span>'
+            html += '<label class="rd-montaje-campo"><span>Ubicación conocida</span>'
                 + '<input type="text" data-rm-f="destinoDetalle" value="' + esc(b.destinoDetalle || "")
                 + '" placeholder="Solo si la conoces">' + campoError("destinoDetalle") + "</label>"
-                + '<label class="rd-montaje-campo"><span>Ubicacion pendiente</span>'
+                + '<label class="rd-montaje-campo"><span>Ubicación pendiente</span>'
                 + '<label class="rd-montaje-check"><input type="checkbox" data-rm-f="ubicacionPendiente"'
                 + (b.ubicacionPendiente ? " checked" : "") + '> No se conoce todavia</label></label>';
         }
@@ -279,7 +280,7 @@
         var b = ui.borrador || {};
         var dest = txt(b.destinoTipo);
         var html = '<div class="rd-montaje-grid">'
-            + '<label class="rd-montaje-campo"><span>¿Donde queda la retirada? *</span>'
+            + '<label class="rd-montaje-campo"><span>¿Dónde queda la retirada? *</span>'
             + '<select data-rm-f="destinoTipo"><option value="">Selecciona...</option>'
             + DESTINOS.map(function (d) {
                 return '<option value="' + esc(d) + '"' + (dest === d ? " selected" : "") + ">"
@@ -292,6 +293,42 @@
         return html;
     }
 
+    /* ---------- RESERVA DE LA ENTRANTE (SOLO LECTURA) ----------
+       Se consulta al seleccionar la entrante y se vuelve a consultar a
+       pedido del usuario. Una reserva AJENA no se libera nunca: solo se
+       informa. */
+    function consultarReservaEntrante(codigo) {
+        var r = repo();
+        if (!r || typeof r.consultarReserva !== "function" || !codigo) {
+            return Promise.resolve(null);
+        }
+        return r.consultarReserva(codigo).then(function (res) {
+            ui.reservaEntrante = (res && res.reservada)
+                ? { bomba: codigo, operacion: res.operacion || "" }
+                : null;
+            return ui.reservaEntrante;
+        }).catch(function () {
+            ui.reservaEntrante = null;
+            return null;
+        });
+    }
+
+    /* ---------- AVISO DE ENTRANTE RESERVADA ---------- */
+    function avisoReserva() {
+        var res = ui.reservaEntrante;
+        if (!res) return "";
+        return '<div class="rd-montaje-aviso rd-montaje-bloqueo">'
+            + '<i class="fas fa-lock" aria-hidden="true"></i><div>'
+            + "<b>La bomba " + esc(res.bomba) + " está reservada"
+            + (res.operacion ? " por la operación " + esc(res.operacion) : " por otra operación")
+            + ".</b> No se puede usar en este movimiento hasta que esa operación "
+            + "se cierre. La reserva no se libera desde aquí."
+            + '<div class="rd-montaje-acciones-origen">'
+            + '<button type="button" class="rd-montaje-btn" data-rm-revisar-reserva>'
+            + '<i class="fas fa-sync" aria-hidden="true"></i> Actualizar comprobación</button>'
+            + "</div></div></div>";
+    }
+
     /* ---------- TARJETA DE LA ENTRANTE ---------- */
     function tarjetaEntrante() {
         var c = candidataActual();
@@ -299,10 +336,10 @@
         return '<div class="rd-montaje-entrante">'
             + '<div class="rd-montaje-entrante-cab"><span>Bomba que entra</span>'
             + '<button type="button" class="rd-montaje-btn-cambiar" data-rm-cambiar>'
-            + '<i class="fas fa-undo" aria-hidden="true"></i> Cambiar seleccion</button></div>'
+            + '<i class="fas fa-undo" aria-hidden="true"></i> Cambiar selección</button></div>'
             + '<div class="rd-montaje-entrante-ficha">'
-            + '<div><span>Codigo</span><b>' + esc(c.bomba) + "</b></div>"
-            + '<div><span>Ubicacion</span><b>' + esc(c.ubicacionTexto || "Sin verificar") + "</b></div>"
+            + '<div><span>Código</span><b>' + esc(c.bomba) + "</b></div>"
+            + '<div><span>Ubicación</span><b>' + esc(c.ubicacionTexto || "Sin verificar") + "</b></div>"
             + "</div></div>";
     }
 
@@ -314,7 +351,7 @@
             var origen = [c.tajo, c.lineaId, c.posicion].filter(Boolean).join(" | ");
             return '<div class="rd-montaje-aviso rd-montaje-bloqueo">'
                 + '<i class="fas fa-lock" aria-hidden="true"></i><div>'
-                + "<b>Esta bomba esta instalada en " + esc(origen || "otra posicion")
+                + "<b>Esta bomba está instalada en " + esc(origen || "otra posición")
                 + ".</b> Registra primero su desmontaje."
                 + (c.posicion && c.fuente === "local"
                     ? '<div class="rd-montaje-acciones-origen">'
@@ -328,13 +365,13 @@
         }
         if (c.situacion === "ubicacion_sin_verificar") {
             return '<div class="rd-montaje-aviso rd-montaje-bloqueo">'
-                + '<i class="fas fa-question-circle" aria-hidden="true"></i><div><b>Asignacion por verificar.</b> '
-                + esc(c.discrepancia || "No se conoce donde esta esta bomba.")
+                + '<i class="fas fa-question-circle" aria-hidden="true"></i><div><b>Asignación por verificar.</b> '
+                + esc(c.discrepancia || "No se conoce dónde está esta bomba.")
                 + " No se asume que este disponible.</div></div>";
         }
         if (c.situacion === "taller" && c.discrepancia) {
             return '<div class="rd-montaje-aviso rd-montaje-bloqueo">'
-                + '<i class="fas fa-question-circle" aria-hidden="true"></i><div><b>Asignacion por verificar.</b> '
+                + '<i class="fas fa-question-circle" aria-hidden="true"></i><div><b>Asignación por verificar.</b> '
                 + esc(c.discrepancia) + "</div></div>";
         }
         return "";
@@ -366,8 +403,13 @@
         var b = ui.borrador || {};
         var entra = ui.seleccion ? ui.seleccion : "Seleccionar bomba";
         var sale = ui.bomba ? (ui.bomba.codigoCompleto || ui.bomba.codigo) : "";
-        var linea = "<div class=\"rd-montaje-linea\"><span>Sale: <b>" + esc(sale) + "</b></span>"
-            + "<span>→</span><span>Entra: <b>" + esc(entra) + "</b></span></div>";
+        /* En un DESMONTAJE no hay bomba entrante: no se muestra la flecha
+           ni «Entra». En un reemplazo se muestran ambas. */
+        var esDesmontaje = /desmontar/i.test(String(titulo || ""));
+        var linea = esDesmontaje
+            ? "<div class=\"rd-montaje-linea\"><span>Sale: <b>" + esc(sale) + "</b></span></div>"
+            : "<div class=\"rd-montaje-linea\"><span>Sale: <b>" + esc(sale) + "</b></span>"
+                + "<span>→</span><span>Entra: <b>" + esc(entra) + "</b></span></div>";
         return '<div class="rd-modal-head">'
             + '<div class="rd-modal-head-txt"><h2 class="rd-modal-titulo">' + esc(titulo) + "</h2>"
             + '<p class="rd-modal-meta">' + esc(meta) + "</p>" + linea + "</div>"
@@ -393,7 +435,7 @@
             + '<div class="rd-montaje-caja rd-montaje-instalada"><span>ENTRA</span>'
             + entra + "</div></div>"
             + '<div class="rd-montaje-resumen-lineas">'
-            + '<div><span>Posicion</span><b>' + esc(pos.clavePosicion || d.posicionClave || "") + "</b></div>"
+            + '<div><span>Posición</span><b>' + esc(pos.clavePosicion || d.posicionClave || "") + "</b></div>"
             + '<div><span>Comentario</span><b>' + esc(d.observaciones || "-") + "</b></div>"
             + '<div><span>Registrado por</span><b>' + esc(u.nombre) + "</b></div>"
             + "</div>";
@@ -429,6 +471,7 @@
         } else {
             if (esReemplazo || esMontaje) {
                 cuerpo += avisoEntrante();
+                cuerpo += avisoReserva();
                 if (ui.mostrarBuscador || !ui.seleccion) {
                     cuerpo += '<div class="rd-montaje-buscador">'
                         + '<input type="search" data-rm-consulta value="' + esc(ui.consulta)
@@ -457,8 +500,8 @@
             + '<div class="rd-modal-cuerpo rd-montaje-cuerpo">'
             + (ui.error && !ui.errorCampo ? '<div class="rd-montaje-error">' + esc(ui.error) + "</div>" : "")
             + (activo() ? "" : '<div class="rd-montaje-aviso"><i class="fas fa-triangle-exclamation"></i> '
-                + "El modulo esta desactivado hasta completar validaciones.</div>")
-            + (ui.cargando ? '<div class="rd-montaje-vacio">Cargando catalogo tecnico...</div>' : cuerpo)
+                + "El módulo está desactivado hasta completar validaciones.</div>")
+            + (ui.cargando ? '<div class="rd-montaje-vacio">Cargando catálogo técnico...</div>' : cuerpo)
             + "</div>"
             + '<div class="rd-modal-pie">' + pie + "</div></div>";
         m.hidden = false;
@@ -540,16 +583,16 @@
                 throw Object.assign(new Error("No puedes reemplazar una bomba por si misma."), { campo: "" });
             }
             if (cand.situacion === "ubicacion_sin_verificar") {
-                throw Object.assign(new Error("Asignacion por verificar: no se conoce donde esta esta bomba. "
+                throw Object.assign(new Error("Asignación por verificar: no se conoce dónde está esta bomba. "
                     + "Verifica o regulariza la asignacion antes de instalarla."), { campo: "" });
             }
             if (cand.situacion === "montada_otra_linea") {
                 var origen = [cand.tajo, cand.lineaId, cand.posicion].filter(Boolean).join(" | ");
-                throw Object.assign(new Error("Esta bomba esta instalada en " + (origen || "otra posicion")
+                throw Object.assign(new Error("Esta bomba está instalada en " + (origen || "otra posición")
                     + ". Registra primero su desmontaje."), { campo: "" });
             }
             if (cand.situacion === "montada_misma_linea") {
-                throw Object.assign(new Error("Esta bomba ya esta montada en esta posicion."), { campo: "" });
+                throw Object.assign(new Error("Esta bomba ya está montada en esta posición."), { campo: "" });
             }
         }
 
@@ -625,8 +668,8 @@
     function ejecutar() {
         if (ui.guardando) return;
         if (!permitido()) { ui.error = "Tu rol ya no tiene permiso para gestionar montaje y desmontaje."; ui.errorCampo = ""; htmlPanel(); return; }
-        if (!activo()) { ui.error = "El modulo de movimientos esta desactivado en configuracion."; ui.errorCampo = ""; htmlPanel(); return; }
-        if (navigator.onLine === false) { ui.error = "Sin conexion: los movimientos solo se ejecutan en linea."; ui.errorCampo = ""; htmlPanel(); return; }
+        if (!activo()) { ui.error = "El módulo de movimientos está desactivado en configuración."; ui.errorCampo = ""; htmlPanel(); return; }
+        if (navigator.onLine === false) { ui.error = "Sin conexión: los movimientos solo se ejecutan en línea."; ui.errorCampo = ""; htmlPanel(); return; }
         var c = core(), r = repo();
         var datos = Object.assign({}, ui.resumen && ui.resumen.datos ? ui.resumen.datos : ui.borrador);
         if (!ui.claveIdempotencia) {
@@ -672,9 +715,12 @@
         }).catch(function (err) {
             ui.guardando = false;
             if (btn) { btn.disabled = false; btn.textContent = "Confirmar"; }
-            ui.error = "No se completo el movimiento: " + ((err && err.message) || err)
+            /* Un bloqueo por reserva ajena ya trae su diagnostico: no se
+               antepone el prefijo generico ni se pierde el formulario. */
+            var esReserva = err && err.codigo === "RESERVA_BLOQUEANTE";
+            ui.error = (esReserva ? "" : "No se completo el movimiento: ") + ((err && err.message) || err)
                 + (err && err.operacionId ? " (#" + err.operacionId + ")" : "")
-                + (err && err.recuperable ? " Puedes reintentar la misma operacion sin duplicarla." : "");
+                + (err && err.recuperable ? " Puedes reintentar la misma operación sin duplicarla." : "");
             ui.errorCampo = "";
             /* Se conserva el formulario: no se anuncia exito parcial. */
             ui.modo = ui.borrador.tipoOperacion === "Desmontaje" ? "desmontaje" : "reemplazo";
@@ -700,12 +746,12 @@
             return txt(p.clavePosicion) === clave;
         })[0];
         if (!pos) {
-            ui.error = "La posicion de origen " + clave + " no esta disponible en BomEstaciones.";
+            ui.error = "La posición de origen " + clave + " no está disponible en BomEstaciones.";
             ui.errorCampo = ""; htmlPanel(); return;
         }
         var bomba = txt(pos.bombaInstalada);
         if (!bomba) {
-            ui.error = "La posicion de origen " + clave + " ya no tiene ninguna bomba instalada.";
+            ui.error = "La posición de origen " + clave + " ya no tiene ninguna bomba instalada.";
             ui.errorCampo = "";
             ui.seleccion = null;
             ui.mostrarBuscador = true;
@@ -715,7 +761,7 @@
         var selBomba = null;
         (estadoBombas() || []).forEach(function (b) { if (codigoDe(b) === bomba) selBomba = b; });
         if (!selBomba) {
-            ui.error = "La bomba " + bomba + " de la posicion de origen no esta en este tajo.";
+            ui.error = "La bomba " + bomba + " de la posición de origen no está en este tajo.";
             ui.errorCampo = ""; htmlPanel(); return;
         }
         /* Se conserva el borrador del reemplazo (destino, comentario) y se
@@ -748,6 +794,11 @@
                 htmlPanel();
                 return;
             }
+            var revisarReserva = t.closest("[data-rm-revisar-reserva]");
+            if (revisarReserva) {
+                consultarReservaEntrante(ui.seleccion).then(function () { htmlPanel(); });
+                return;
+            }
             var irOrigen = t.closest("[data-rm-ir-origen]");
             if (irOrigen) { irAlOrigen(irOrigen.getAttribute("data-rm-ir-origen")); return; }
             var cand = t.closest("[data-rm-cand]");
@@ -759,7 +810,7 @@
                     ui.errorCampo = ""; htmlPanel(); return;
                 }
                 if (obj && obj.situacion === "ubicacion_sin_verificar") {
-                    ui.error = "Asignacion por verificar: no se conoce donde esta esta bomba.";
+                    ui.error = "Asignación por verificar: no se conoce dónde está esta bomba.";
                     ui.errorCampo = ""; htmlPanel(); return;
                 }
                 /* Cambio de entrante: se limpia lo especifico de la anterior
@@ -769,6 +820,7 @@
                 ui.mostrarBuscador = false;
                 ui.error = ""; ui.errorCampo = "";
                 htmlPanel();
+                consultarReservaEntrante(cod).then(function () { htmlPanel(); });
                 return;
             }
             if (t.closest("[data-rm-atras]")) {

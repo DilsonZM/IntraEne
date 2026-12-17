@@ -5666,7 +5666,7 @@
                             + "</div>";
                     }
                     var e = c.equipo;
-                    /* Posicion vacante migrada: ?Sin bomba instalada?, nunca
+                    /* Posicion vacante migrada: «Sin bomba instalada», nunca
                        Down ni el codigo anterior; no cuenta en indicadores. */
                     if (e.vacante) {
                         return '<button type="button" class="rd-matriz-celda rd-matriz-vacante"'
@@ -5676,7 +5676,7 @@
                             + (c.span > 1 ? ' data-rd-matriz-span="' + c.span + '"' : "")
                             + ' style="grid-column:' + (c.col + 2)
                             + ' / span ' + c.span + ';background:#F8FAFB;color:#8A6D00;border:1px dashed #BEA791"'
-                            + ' title="' + escapar("Posicion vacante ? sin bomba instalada ? " + (e.posicionClave || "")) + '">'
+                            + ' title="' + escapar("Posición vacante · sin bomba instalada · " + (e.posicionClave || "")) + '">'
                             + "Sin bomba instalada</button>";
                     }
                     /* «No reportado» tiene su propio color: gris muy claro
@@ -7704,7 +7704,7 @@
                     var cl = clavePosicionDeFilaEstacion(rp.fila);
                     return " · " + escapar(cl + (rp.migrada ? "" : " (sin migrar)"));
                 }
-                return " · " + escapar((rp && rp.motivo) || "Posicion sin verificar");
+                return " · " + escapar((rp && rp.motivo) || "Posición sin verificar");
             })()
             + "</p>"
             + "    </div>"
@@ -7748,7 +7748,7 @@
                     cerrarModalEstado(); return;
                 }
                 if (!window.PanelMontaje || typeof window.PanelMontaje.abrir !== "function") {
-                    mostrarToast("El modulo de montaje no esta cargado.", "error"); return;
+                    mostrarToast("El módulo de montaje no está cargado.", "error"); return;
                 }
                 if (ev.stopPropagation) ev.stopPropagation();
                 var posReal = resolverPosicionEstacion(b2);
@@ -7772,15 +7772,15 @@
             return clavePosicionDeFilaEstacion(f) === clavePosicion;
         })[0];
         if (!fila) {
-            mostrarToast("No se encontro la posicion " + clavePosicion + " en BomEstaciones.", "error");
+            mostrarToast("No se encontró la posición " + clavePosicion + " en BomEstaciones.", "error");
             return;
         }
         if (!filaEstacionMigrada(fila)) {
-            mostrarToast("Posicion no migrada: no se habilitan movimientos sobre ella.", "error");
+            mostrarToast("Posición no migrada: no se habilitan movimientos sobre ella.", "error");
             return;
         }
         if (String(fila.BombaInstalada || "").trim()) {
-            mostrarToast("La posicion ya tiene una bomba instalada. Actualiza la vista.", "error");
+            mostrarToast("La posición ya tiene una bomba instalada. Actualiza la vista.", "error");
             return;
         }
         if (!puedeGestionarMontajeAhora()) {
@@ -7788,7 +7788,7 @@
             return;
         }
         if (!window.PanelMontaje || typeof window.PanelMontaje.abrir !== "function") {
-            mostrarToast("El modulo de montaje no esta cargado.", "error"); return;
+            mostrarToast("El módulo de montaje no está cargado.", "error"); return;
         }
         var pos = Object.assign(posicionActualDeFila(fila), {
             id: fila.Id, titulo: fila.Title,
@@ -7804,7 +7804,7 @@
         var api = window.SPApi;
         var repo = api && api.montajeRepo;
         if (!repo || !window.PanelMontaje) {
-            mostrarToast("El modulo de montaje no esta disponible.", "error"); return;
+            mostrarToast("El módulo de montaje no está disponible.", "error"); return;
         }
         repo.listarPosiciones().then(function (pos) {
             var vacantes = (pos || []).filter(function (p) { return !String(p.bombaInstalada || "").trim(); });
@@ -7813,8 +7813,8 @@
             modal.innerHTML = ''
                 + '<div class="rd-modal-caja rd-modal-caja-estado rd-montaje-acciones-modal" role="document">'
                 + '  <div class="rd-modal-head"><div class="rd-modal-head-txt">'
-                + '    <h2 class="rd-modal-titulo">Montar bomba en posicion vacante</h2>'
-                + '    <p class="rd-modal-meta">Selecciona la posicion destino</p></div>'
+                + '    <h2 class="rd-modal-titulo">Montar bomba en posición vacante</h2>'
+                + '    <p class="rd-modal-meta">Selecciona la posición destino</p></div>'
                 + '    <button type="button" class="rd-modal-cerrar" data-rd-cerrar aria-label="Cerrar">'
                 + '<i class="fas fa-times" aria-hidden="true"></i></button></div>'
                 + '  <div class="rd-modal-cuerpo">'

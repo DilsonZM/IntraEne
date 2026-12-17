@@ -194,7 +194,7 @@
         function exigirContexto(ctx) {
             ctx = ctx || {};
             if (ctx.enLinea === false) {
-                var e = new Error("Sin conexion: los movimientos solo se ejecutan en linea.");
+                var e = new Error("Sin conexión: los movimientos solo se ejecutan en línea.");
                 e.codigo = "OFFLINE"; throw e;
             }
             if (!permisoValido(ctx.permisos)) {
@@ -202,7 +202,7 @@
                 p.codigo = "SIN_PERMISO"; throw p;
             }
             if (!ctx.migracionCompletada) {
-                var m = new Error("El modulo aun no esta habilitado: falta migracion/validacion.");
+                var m = new Error("El módulo aún no está habilitado: falta migración/validación.");
                 m.codigo = "MODULO_INACTIVO"; throw m;
             }
         }
@@ -236,7 +236,7 @@
                     var r = recursos[i];
                     return repo.reservar(r, op.id, ctx.usuario).then(function (res) {
                         if (!res || res.ok === false) {
-                            var e = new Error("Recurso " + r + " reservado por otra operacion"
+                            var e = new Error("Recurso " + r + " reservado por otra operación"
                                 + (res && res.operacion ? " (" + res.operacion + ")" : "") + ".");
                             e.codigo = "CONFLICTO";
                             e.operacionBloqueante = res && res.operacion;
@@ -301,7 +301,7 @@
              ? Destino de la retirada (obligatorio).
              ? Ubicacion correspondiente (obligatoria si el destino la exige).
              ? Para el REEMPLAZO: la bomba entrante debe existir y NO estar
-               montada en otra posicion (esa se desmonta antes, por separado).
+               montada en otra posición (esa se desmonta antes, por separado).
            La condicion tecnica, el motivo, la aptitud, la fecha y la OT ya no
            se piden: no se inventan ni se exigen como requisitos ocultos. */
         function validarRetiro(datos) {
@@ -335,7 +335,7 @@
                    dependientes) o un destino descrito. Registrar el destino
                    NO es confirmar otro montaje. */
                 if (!txt(datos.posicionDestinoClave) && !txt(datos.destinoDetalle)) {
-                    var dt = new Error("Elige la linea y la posicion de destino.");
+                    var dt = new Error("Elige la línea y la posición de destino.");
                     dt.codigo = "DESTINO_LINEA"; throw dt;
                 }
             }
@@ -345,7 +345,7 @@
             var tipo = txt(datos.tipoOperacion);
             if ([TIPOS.MONTAJE, TIPOS.DESMONTAJE, TIPOS.REEMPLAZO,
                  TIPOS.TRASLADO, TIPOS.INCORPORACION].indexOf(tipo) === -1) {
-                throw Object.assign(new Error("Tipo de movimiento no valido."), { codigo: "TIPO" });
+                throw Object.assign(new Error("Tipo de movimiento no válido."), { codigo: "TIPO" });
             }
             var p = Object.assign({}, datos);
             p.tipoOperacion = tipo;
@@ -373,7 +373,7 @@
             var comprobarActivo = (typeof repo.moduloActivo === "function")
                 ? Promise.resolve(repo.moduloActivo()).then(function (ok) {
                     if (ok === false) {
-                        throw Object.assign(new Error("El modulo de montaje esta desactivado en configuracion."),
+                        throw Object.assign(new Error("El módulo de montaje está desactivado en configuración."),
                             { codigo: "MODULO_INACTIVO" });
                     }
                 })
@@ -382,7 +382,32 @@
                 return repo.getMovimientoPorClave(op.claveIdempotencia);
             }).then(function (prev) {
                 if (prev) return { repetido: true, movimiento: prev, ok: prev.Resultado === "Completado" };
-                return ejecutarNuevo(op, ctx);
+                /* PUNTO 3: se comprueba la reserva de las bombas ANTES de
+                   entrar en la operacion. Si una está reservada por OTRA
+                   operacion se aborta aqui: no se crea cabecera, no se
+                   registra intento y la reserva ajena NO se libera. */
+                return consultarReservasBloqueantes(op, prev && prev.Title).then(function (bloqueos) {
+                    if (bloqueos && bloqueos.length) {
+                        var detalle = bloqueos.map(function (x) {
+                            if (x.estado === "colgada") {
+                                return "la bomba " + x.bomba + " tiene una reserva colgada de la operación "
+                                    + (x.operacion || "sin identificar")
+                                    + (x.resultadoOperacion ? " (" + x.resultadoOperacion + ")" : "")
+                                    + "; esa reserva no se libera desde aquí y requiere el "
+                                    + "procedimiento de recuperación";
+                            }
+                            return "la bomba " + x.bomba + (x.operacion
+                                ? " está reservada por la operación " + x.operacion
+                                : " está reservada por otra operación");
+                        }).join("; ");
+                        var e = new Error("No se aplico el movimiento: " + detalle + ".");
+                        e.codigo = "RESERVA_BLOQUEANTE";
+                        e.operacionBloqueante = bloqueos[0].operacion || "";
+                        e.bombasReservadas = bloqueos;
+                        throw e;
+                    }
+                    return ejecutarNuevo(op, ctx);
+                });
             });
         }
 
@@ -463,7 +488,7 @@
                             if (typeof repo.revalidarAntesDeEscribir === "function") {
                                 return repo.revalidarAntesDeEscribir(ctx).then(function (ok) {
                                     if (!ok) throw Object.assign(
-                                        new Error("El permiso o la sesion cambiaron antes de escribir."),
+                                        new Error("El permiso o la sesión cambiaron antes de escribir."),
                                         { codigo: "SIN_PERMISO" });
                                 });
                             }
@@ -479,6 +504,7 @@
                         })
                         .catch(function (error) {
                             var conflicto = error && (error.codigo === "CONFLICTO"
+
                                 || error.codigo === "SIN_PERMISO"
                                 || error.codigo === "MODULO_INACTIVO");
                             var accion = conflicto ? "RECHAZAR" : "FALLO";
@@ -501,6 +527,55 @@
             });
         }
 
+        /* Reservas vigentes que bloquean una operacion. Solo LECTURA:
+           no escribe ni libera nada. La reserva ajena NUNCA se libera
+           automaticamente: se informa al usuario. */
+        function consultarReservasBloqueantes(op, operacionPropia) {
+            var bombas = [];
+            function add(b) {
+                var v = txt(b);
+                if (v && bombas.indexOf(v) === -1) bombas.push(v);
+            }
+            add(op.bombaInstalada);
+            add(op.bombaRetirada);
+            if (typeof repo.consultarReserva !== "function") {
+                return Promise.resolve([]);
+            }
+            var propia = txt(operacionPropia);
+            return bombas.reduce(function (p, b) {
+                return p.then(function (acum) {
+                    return repo.consultarReserva(b).then(function (r) {
+                        if (r && r.reservada && (!propia || txt(r.operacion) !== propia)) {
+                            /* La reserva propia (la de la operacion que ya
+                               existe con esta misma clave) NO bloquea: esa
+                               operacion se reanuda, no se duplica. */
+                            var op = txt(r.operacion);
+                            var pend = { bomba: b, operacion: op, estado: "activa" };
+                            if (op && typeof repo.getMovimiento === "function") {
+                                return repo.getMovimiento(op).then(function (mov) {
+                                    if (mov && mov.Resultado && mov.Resultado !== "Pendiente") {
+                                        /* Reserva COLGADA: la operacion que
+                                           la tomo ya no esta pendiente. Se
+                                           informa con precision; NO se
+                                           libera automaticamente. */
+                                        pend.estado = "colgada";
+                                        pend.resultadoOperacion = mov.Resultado;
+                                    } else if (!mov) {
+                                        pend.estado = "colgada";
+                                        pend.resultadoOperacion = "";
+                                    }
+                                    acum.push(pend);
+                                    return acum;
+                                }).catch(function () { acum.push(pend); return acum; });
+                            }
+                            acum.push(pend);
+                        }
+                        return acum;
+                    }).catch(function () { return acum; });
+                });
+            }, Promise.resolve([]));
+        }
+
         function evaluarReglas(op) {
             return Promise.resolve().then(function () {
                 var necesitaRetiro = (op.tipoOperacion === TIPOS.DESMONTAJE
@@ -508,7 +583,7 @@
                     || op.tipoOperacion === TIPOS.TRASLADO);
                 var getPos = function (clave) {
                     return Promise.resolve(repo.getPosicion(clave)).then(function (p) {
-                        if (!p) throw Object.assign(new Error("Posicion no encontrada: " + clave), { codigo: "POS_NO_EXISTE" });
+                        if (!p) throw Object.assign(new Error("Posición no encontrada: " + clave), { codigo: "POS_NO_EXISTE" });
                         return normalizarPosicion(p);
                     });
                 };
@@ -522,12 +597,12 @@
                         obtenerAsignacion(op.bombaInstalada), getPos(op.posicionOrigenClave || op.posicionClave)]).then(function (r) {
                         var pos = r[0], master = r[1], asig = r[2];
                         if (txt(pos.bombaInstalada)) {
-                            var occ = new Error("La posicion no esta vacante. Contiene la bomba " + pos.bombaInstalada + ".");
+                            var occ = new Error("La posición no está vacante. Contiene la bomba " + pos.bombaInstalada + ".");
                             occ.codigo = "POS_OCUPADA"; throw occ;
                         }
                         var posAsig = txt(asig.PosicionClave);
                         if (posAsig && posAsig !== clavePosicion(pos)) {
-                            var e = new Error("La bomba ya esta montada en " + posAsig + ". Usa Traslado.");
+                            var e = new Error("La bomba ya está montada en " + posAsig + ". Usa Traslado.");
                             e.codigo = "BOMBA_EN_OTRA_POSICION"; throw e;
                         }
                         return armarPlan(op, pos, null, master, getPos);
@@ -538,7 +613,7 @@
                     return getPos(op.posicionClave).then(function (pos) {
                         var retirada = op.bombaRetirada || txt(pos.bombaInstalada);
                         if (!txt(pos.bombaInstalada) || txt(pos.bombaInstalada) !== retirada) {
-                            throw Object.assign(new Error("La bomba indicada no esta en la posicion."), { codigo: "BOMBA_NO_EN_POSICION" });
+                            throw Object.assign(new Error("La bomba indicada no está en la posición."), { codigo: "BOMBA_NO_EN_POSICION" });
                         }
                         op.bombaRetirada = retirada;
                         validarRetiro(op);
@@ -548,7 +623,7 @@
                             var master = r[0], pd = r[1];
                             if (pd && op.montajeConfirmado === true) {
                                 if (txt(pd.bombaInstalada) && txt(pd.bombaInstalada) !== retirada) {
-                                    throw Object.assign(new Error("La posicion destino ya esta ocupada por "
+                                    throw Object.assign(new Error("La posición destino ya está ocupada por "
                                         + pd.bombaInstalada + ". No se puede confirmar el montaje directo; "
                                         + "use un reemplazo o un traslado con relevo."), { codigo: "POS_OCUPADA" });
                                 }
@@ -585,11 +660,11 @@
                                origen: el reemplazo queda BLOQUEADO. */
                             throw Object.assign(new Error("La bomba " + op.bombaInstalada
                                 + " figura instalada en " + posAsig
-                                + ". Antes de instalarla aqui, registra su desmontaje en el origen."),
+                                + ". Antes de instalarla aquí, registra su desmontaje en el origen."),
                                 { codigo: "BOMBA_EN_OTRA_POSICION" });
                         }
                         if (!vieneMontada && posAsig && posAsig === clavePosicion(pos)) {
-                            throw Object.assign(new Error("La bomba entrante ya esta en la posicion."),
+                            throw Object.assign(new Error("La bomba entrante ya está en la posición."),
                                 { codigo: "MISMA_BOMBA" });
                         }
                         /* Sin traslado implicito: no hay posicion de origen que
@@ -599,7 +674,7 @@
                             var planPromise;
                             if (pd && op.montajeConfirmado === true) {
                                 if (txt(pd.bombaInstalada)) {
-                                    throw Object.assign(new Error("La posicion destino ya esta ocupada por "
+                                    throw Object.assign(new Error("La posición destino ya está ocupada por "
                                         + pd.bombaInstalada + "."), { codigo: "POS_OCUPADA" });
                                 }
                                 planPromise = armarPlan(op, pos, retirada, entrante, getPos, pd);
@@ -609,7 +684,7 @@
                             return planPromise.then(function (plan) {
                                 if (poEntrante && !poEntrante.externa) {
                                     if (txt(poEntrante.bombaInstalada) !== op.bombaInstalada) {
-                                        throw Object.assign(new Error("La bomba entrante no esta en la posicion de origen "
+                                        throw Object.assign(new Error("La bomba entrante no está en la posición de origen "
                                             + op.posicionOrigenClave + "."), { codigo: "BOMBA_NO_EN_POSICION" });
                                     }
                                     plan.posOrigenEntrante = poEntrante;
@@ -638,7 +713,7 @@
                     obtenerAsignacion(op.bombaInstalada)]).then(function (r) {
                     var po = r[0], pd = r[1], master = r[2], asig = r[3];
                     if (!op.origenExterno && po.bombaInstalada !== op.bombaInstalada) {
-                        throw Object.assign(new Error("La bomba no esta en la posicion de origen."), { codigo: "BOMBA_NO_EN_POSICION" });
+                        throw Object.assign(new Error("La bomba no está en la posición de origen."), { codigo: "BOMBA_NO_EN_POSICION" });
                     }
                     if (op.origenExterno && !op.trasladoConfirmado) {
                         throw Object.assign(new Error("Confirma explicitamente el origen externo del traslado."),
@@ -646,7 +721,7 @@
                     }
                     if (txt(asig.PosicionClave) && asig.PosicionClave !== origen
                         && asig.PosicionClave !== clavePosicion(pd)) {
-                        throw Object.assign(new Error("La bomba figura en otra posicion."), { codigo: "BOMBA_EN_OTRA_POSICION" });
+                        throw Object.assign(new Error("La bomba figura en otra posición."), { codigo: "BOMBA_EN_OTRA_POSICION" });
                     }
                     if (!op.requiereTraslado && !op.trasladoConfirmado) {
                         throw Object.assign(new Error("Confirma explicitamente el traslado de la bomba."),
@@ -654,7 +729,7 @@
                     }
                     if (txt(pd.bombaInstalada)) {
                         if (!op.bombaRetirada || op.bombaRetirada !== txt(pd.bombaInstalada)) {
-                            throw Object.assign(new Error("La posicion destino ya tiene la bomba "
+                            throw Object.assign(new Error("La posición destino ya tiene la bomba "
                                 + pd.bombaInstalada + "; indica la bomba retirada para el traslado con reemplazo."),
                                 { codigo: "POS_OCUPADA" });
                         }
@@ -977,17 +1052,17 @@
                     inconsistencias.push({ tipo: tipo, id: id, fila: titulo || clave, detalle: detalle });
                 }
                 if (!esCodigoBombaValido(cod)) {
-                    bloquear("SIN_CODIGO", "La fila no tiene un codigo de bomba valido (Title: " + (titulo || "vac?o") + ").");
+                    bloquear("SIN_CODIGO", "La fila no tiene un código de bomba válido (Title: " + (titulo || "vacío") + ").");
                     return;
                 }
                 if (conteoPorCodigo[cod] > 1) {
                     bloquear("BOMBA_DUPLICADA", "La bomba " + cod + " aparece en " + conteoPorCodigo[cod]
-                        + " filas de BomEstaciones; no se resuelve automaticamente cual es la posicion vigente.");
+                        + " filas de BomEstaciones; no se resuelve automáticamente cuál es la posición vigente.");
                     return;
                 }
                 var maestros = analisisMaestro.validos.filter(function (x) { return x.codigo === cod; });
                 if (!maestros.length) {
-                    bloquear("SIN_MAESTRO", "El codigo " + cod + " no existe en BomActivos.");
+                    bloquear("SIN_MAESTRO", "El código " + cod + " no existe en BomActivos.");
                     return;
                 }
                 var m = maestros[0].row;
@@ -1119,7 +1194,7 @@
                 var poseria = posLocalGestionada || posLocal[0] || null;
                 var asignPos = asign ? txt(asign.PosicionClave) : "";
                 var situacion = "ubicacion_sin_verificar";
-                var etiqueta = "Ubicaci?n sin verificar";
+                var etiqueta = "Ubicación sin verificar";
                 var posKey = "";
                 var tajo = "";
                 var lineaId = "";
@@ -1153,18 +1228,18 @@
                     if (asignPos || poseria) {
                         var mismaLinea = lineaDest && txt(lineaId).toUpperCase() === lineaDest;
                         situacion = mismaLinea ? "montada_misma_linea" : "montada_otra_linea";
-                        etiqueta = mismaLinea ? "Montada en esta l?nea" : "Montada en otra l?nea";
+                        etiqueta = mismaLinea ? "Montada en esta línea" : "Montada en otra línea";
                         fuente = "local";
                         ubicacionLocal = [tajo, lineaId, nivel].filter(Boolean).join(" | ");
                     } else if (/^taller/i.test(destinoTipo) || /^reconstruccion/i.test(destinoTipo)
                         || /^mtto\s*bombas/i.test(destinoTipo) || /^bodega/i.test(destinoTipo)) {
-                        situacion = "taller"; etiqueta = "En taller o almac?n"; fuente = "local";
+                        situacion = "taller"; etiqueta = "En taller o almacén"; fuente = "local";
                         ubicacionLocal = [destinoTipo, destinoDetalle].filter(Boolean).join(" | ");
                     } else if (/^almac/i.test(destinoTipo)) {
-                        situacion = "almacen"; etiqueta = "En almac?n"; fuente = "local";
+                        situacion = "almacen"; etiqueta = "En almacén"; fuente = "local";
                         ubicacionLocal = [destinoTipo, destinoDetalle].filter(Boolean).join(" | ");
                     } else if (/sin asignacion/i.test(destinoTipo)) {
-                        situacion = "sin_asignacion"; etiqueta = "Sin asignaci?n"; fuente = "local";
+                        situacion = "sin_asignacion"; etiqueta = "Sin asignación"; fuente = "local";
                         ubicacionLocal = [destinoTipo, destinoDetalle].filter(Boolean).join(" | ");
                     }
                 } else if (/^taller/i.test(tajoMaestro) || /^reconstruccion/i.test(tajoMaestro)
@@ -1175,12 +1250,12 @@
                        bodega. La bomba no esta "montada en otra linea": esta
                        FUERA, y por eso exige confirmacion de liberacion. */
                     situacion = "taller";
-                    etiqueta = "En taller o almac?n (maestro)";
+                    etiqueta = "En taller o almacén";
                     destinoDetalle = tajoMaestro || m.Referencia || "";
                     ubicacionMaestro = [tajoMaestro, m.Referencia].filter(Boolean).join(" | ");
                     ubicacionLocal = "";
                 } else if (/^almac/i.test(tajoMaestro) || /^bodega/i.test(tajoMaestro)) {
-                    situacion = "almacen"; etiqueta = "En almac?n (maestro)";
+                    situacion = "almacen"; etiqueta = "En almacén";
                     destinoDetalle = tajoMaestro;
                     ubicacionMaestro = tajoMaestro;
                 } else if (est || tajoMaestro || lineaMaestro) {
@@ -1198,30 +1273,30 @@
                 if (!ubicacionMaestro) ubicacionMaestro = [est, lineaMaestro, tajoMaestro, m.Referencia].filter(Boolean).join(" | ");
                 ubicacionTexto = ubicacionLocal
                     ? (ubicacionMaestro && ubicacionMaestro !== ubicacionLocal
-                        ? ubicacionLocal + " | Maestro: " + ubicacionMaestro
+                        ? ubicacionLocal + " | " + ubicacionMaestro
                         : ubicacionLocal)
                     : (ubicacionMaestro
-                        ? "Maestro: " + ubicacionMaestro
-                        : "Ubicaci?n sin verificar");
+                        ? "" + ubicacionMaestro
+                        : "Ubicación sin verificar");
 
                 if (poseria && tajoMaestro && txt(poseria.tajo) &&
                     normalizarComparable(poseria.tajo) !== normalizarComparable(tajoMaestro)) {
                     discrepancia = "Maestro Ellipse: " + tajoMaestro
-                        + " | Asignaci?n local: " + poseria.tajo;
+                        + " | Asignación local: " + poseria.tajo;
                 }
                 if (asignPos && posLocal.length &&
                     !posLocal.some(function (p) {
                         return txt(p.clavePosicion).toUpperCase() === asignPos.toUpperCase();
                     })) {
                     discrepancia = (discrepancia ? discrepancia + " ? " : "")
-                        + "Asignaci?n local apunta a " + asignPos + " sin fila de posici?n coincidente";
+                        + "Asignación local apunta a " + asignPos + " sin fila de posición coincidente";
                 }
                 if (posLocal.length > 1) {
                     discrepancia = (discrepancia ? discrepancia + " ? " : "")
                         + "La bomba aparece en " + posLocal.length
-                        + " posiciones locales: no se asigna ubicaci?n hasta conciliarlas";
+                        + " posiciones locales: no se asigna ubicación hasta conciliarlas";
                     situacion = "ubicacion_sin_verificar";
-                    etiqueta = "Ubicaci?n contradictoria";
+                    etiqueta = "Ubicación contradictoria";
                 }
 
                 salida.push({
@@ -1268,7 +1343,7 @@
         function etiquetaUbicacionMaestro(tajoMaestro, est) {
             if (tajoMaestro && est) return "Montada en " + tajoMaestro + " (" + est + ")";
             if (tajoMaestro) return "Montada en " + tajoMaestro;
-            return "Asociada a " + (est || "estaci?n");
+            return "Asociada a " + (est || "estación");
         }
         return {
             clasificarCandidatos: clasificarCandidatos,
@@ -1279,6 +1354,7 @@
             validarRetiro: validarRetiro,
             permisoValido: permisoValido,
             recursosOperacion: recursosOperacion,
+            consultarReservasBloqueantes: consultarReservasBloqueantes,
             simularMigracion: simularMigracion,
             analizarMigracion: analizarMigracion,
             analizarMaestros: analizarMaestros,
