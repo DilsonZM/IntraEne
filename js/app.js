@@ -17569,7 +17569,7 @@
 
             if (estaciones && estaciones.length) {
                 const nuevas = estaciones.map(normalizeSharePointStation)
-                    .filter(st => Number.isFinite(st.lat) && Number.isFinite(st.lng));
+                    .filter(st => st && Number.isFinite(st.lat) && Number.isFinite(st.lng));
                 if (nuevas.length) {
                     /* El estado que ve el usuario es el VIGENTE (el del último
                        reporte si existe). La huella usa ese campo, no el crudo
@@ -17649,7 +17649,7 @@
         SPApi.getEstacionesBombeo().then(items => {
             if (!items || !items.length) return;
             const nuevas = items.map(normalizeSharePointStation)
-                .filter(st => Number.isFinite(st.lat) && Number.isFinite(st.lng));
+                .filter(st => st && Number.isFinite(st.lat) && Number.isFinite(st.lng));
             if (!nuevas.length) return;
             const spIds = new Set(nuevas.map(s => s.id));
             const resto = (operationalMapState.stations || [])

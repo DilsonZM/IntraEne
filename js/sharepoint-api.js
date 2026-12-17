@@ -682,7 +682,7 @@ const SPApi = (function () {
            Con el ETag real, SharePoint responde 412 y NO se aplica nada. */
         const conETag = { "Accept": "application/json;odata=verbose" };
 
-        return fetchJson("web/" + refLista(lista) + "/items?$select=Id,Title,Tajo,Estado"
+        return fetchJson("web/" + refLista(lista) + "/items?$select=Id,Title,Tajo,Estado,ClavePosicion,BombaInstalada"
                 + (taj ? "&$filter=Tajo eq '" + taj.replace(/'/g, "''") + "'" : "")
                 + "&$top=1000", { headers: conETag })
             .then(respuesta => {
@@ -690,7 +690,7 @@ const SPApi = (function () {
                    se aceptan las dos formas por si el cliente cambia. */
                 const crudo = respuesta && (respuesta.d || respuesta);
                 const filas = (crudo && (crudo.results || crudo.value)) || [];
-                const fila = filas.filter(f => String(f.Title).trim() === bomba)[0];
+                const fila = filas.filter(f => codigoBombaDeEstacion(f) === bomba)[0];
                 if (!fila) {
                     throw new Error("No se encontró la bomba " + bomba + " en BomEstaciones.");
                 }
@@ -838,8 +838,17 @@ const SPApi = (function () {
             getEstadoVigentePorBomba()
         ])
             .then(([items, ultimos]) => (items || [])
-                .filter(item => item.Title && String(item.Title).trim() !== "")
-                .filter(item => codigoBombaDeEstacion(item) !== "")
+                /* Una fila migrada con ClavePosicion y BombaInstalada vacia
+                   es una POSICION VACANTE valida: debe seguir viajando a los
+                   consumidores para que muestren ?Sin bomba instalada? y no
+                   desaparecer de la lista. */
+                .filter(item => item && ((item.Title && String(item.Title).trim() !== "")
+                    || String(item.ClavePosicion || "").trim() !== ""))
+                .filter(item => {
+                    const migrada = !!String(item.ClavePosicion || "").trim();
+                    if (migrada) return true;
+                    return codigoBombaDeEstacion(item) !== "";
+                })
                 .map(item => aplicarUltimoEstado(item, ultimos)))
             .catch(error => {
                 const status = String(error.message || "");
@@ -1612,7 +1621,7 @@ const SPApi = (function () {
         if (!buscado) return Promise.resolve(false);
         return getEstacionesBombeo().then(lista => {
             return (lista || []).some(f => {
-                const cod = codigoCanonico(f.Title || f.Equipo || "");
+                const cod = codigoCanonico(codigoBombaDeEstacion(f) || f.Title || f.Equipo || "");
                 return cod.toLowerCase() === buscado;
             });
         });
@@ -2205,6 +2214,29 @@ const SPApi = (function () {
        Devuelve el evento normalizado o `null` si NO existe. Si la lectura
        falla (red, 401/403/500) la promesa se RECHAZA: el enlace directo debe
        distinguir «ese evento no está» de «no se pudo consultar». */
+    /* Lectura de UN movimiento por su identificador (Title). La usa el
+       enlace directo del correo de movimientos. */
+    function getMovimientoBombeo(id) {
+        const lista = CONFIG && CONFIG.sharePoint && CONFIG.sharePoint.lists
+            ? CONFIG.sharePoint.lists.movimientosBombas : "";
+        if (!lista || !id) return Promise.resolve(null);
+        return getListItemsResiliente(lista, [
+            "Title", "ClaveIdempotencia", "TipoOperacion", "PosicionClave",
+            "PosicionOrigenClave", "PosicionDestinoClave", "BombaRetirada",
+            "BombaInstalada", "OrigenBombaInstalada", "CondicionRetiro",
+            "DestinoTipo", "DestinoDetalle", "DestinoEstacion", "MotivoDescripcion",
+            "Observaciones", "ReferenciaOT", "FechaEfectiva", "FechaRegistro",
+            "UsuarioResponsable", "Resultado", "DetalleResultado", "CorreoEstado",
+            "Tajo", "LineaId", "Nivel", "EstacionBombeo"
+        ]).then(filas => {
+            const f = (filas || []).filter(x => String(x.Title || "") === String(id))[0];
+            return f || null;
+        }).catch(error => {
+            console.warn("[Movimientos] No se pudo leer el movimiento: " + ((error && error.message) || error));
+            return null;
+        });
+    }
+
     function getEventoBitacoraPorId(idEvento) {
         const id = Number(idEvento);
         if (!id || !puedeConsultar() || !LS_BITACORA) return Promise.resolve(null);
@@ -5736,6 +5768,7 @@ const SPApi = (function () {
         getEstadosBitacora,
         getEventosBitacora,
         getEventoBitacoraPorId,
+        getMovimientoBombeo,
         getEventoAnteriorBitacora,
         getEventosBitacoraEnRango,
         getEstadoVigentePorBomba,

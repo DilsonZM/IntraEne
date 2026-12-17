@@ -27,7 +27,49 @@
     };
 
     var CONDICIONES = ["Operativa", "Con falla", "Pendiente de diagnostico"];
-    var DESTINOS = ["Otra estacion", "Otra linea o estacion", "Taller", "Almacen", "Sin asignacion"];
+    var DESTINOS = ["Otra linea o posicion", "Taller", "Almacen", "Sin asignacion"];
+    var DESTINO_PENDIENTE = "Ubicacion pendiente de confirmar";
+
+    function normalizarDestino(v) {
+        var s = txt(v).toLowerCase();
+        if (!s) return "";
+        if (s.indexOf("taller") !== -1) return "Taller";
+        if (s.indexOf("almac") !== -1 || s.indexOf("reserva") !== -1 || s.indexOf("bodega") !== -1) return "Almacen";
+        if (s.indexOf("sin asign") !== -1 || s.indexOf("sin estaci") !== -1) return "Sin asignacion";
+        if (s.indexOf("otra") !== -1 || s.indexOf("linea") !== -1 || s.indexOf("posici") !== -1
+            || s.indexOf("estacion") !== -1) return "Otra linea o posicion";
+        return txt(v);
+    }
+
+    function fechaValida(v) {
+        var s = txt(v);
+        if (!s) return false;
+        var d = new Date(s);
+        return !isNaN(d.getTime());
+    }
+
+    function opcionDestino(datos) {
+        if (datos.ubicacionPendiente === true) return DESTINO_PENDIENTE;
+        var det = txt(datos.destinoDetalle);
+        if (txt(datos.destinoTipo) === "Sin asignacion" && !det) return DESTINO_PENDIENTE;
+        return det || txt(datos.destinoEstacion);
+    }
+
+    function numeroOTexto(v) { return typeof v === "number" && isFinite(v) ? String(v) : txt(v); }
+
+    function clavePosicionDeFila(fila) {
+        fila = fila || {};
+        var existe = txt(fila.ClavePosicion || fila.clavePosicion);
+        if (existe) return existe;
+        var id = fila.Id || fila.id || fila.ID;
+        return id ? "POS-" + id : "";
+    }
+
+    function normalizarComparable(s) {
+        return txt(s).normalize ? txt(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+            .toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim()
+            : txt(s).toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
+    }
 
     function txt(v) { return String(v == null ? "" : v).trim(); }
     function ahoraISO() { return new Date().toISOString(); }
@@ -36,6 +78,72 @@
         var s = txt(v);
         var m = s.match(/(\d{7}(?:-\d)?)/);
         return m ? m[1] : s;
+    }
+
+    /* Identidad real de una fila de BomActivos. En el maestro conviven filas
+       con Bomba = DO/DI/N/A y el código real en Referencia o en Title
+       (BOMBA-5000128). Se usa el primer código válido y se informa el motivo
+       cuando no hay ninguno: no se excluye en silencio. */
+    function esCodigoBombaValido(v) {
+        return /^\d{7}(?:-\d)?$/.test(txt(v));
+    }
+
+    function identidadMaestro(row) {
+        row = row || {};
+        var candidatos = [row.Bomba, row.bomba, row.Referencia, row.referencia, row.Title, row.title];
+        /* Un Title tipo BOMBA-5000128 contiene el código tras el prefijo. */
+        candidatos = candidatos.concat([
+            row.Title, row.title
+        ]);
+        for (var i = 0; i < candidatos.length; i++) {
+            var s = txt(candidatos[i]);
+            if (!s) continue;
+            if (esCodigoBombaValido(s)) return s;
+            var m = s.match(/(?:^|\b)(?:BOMBA[-_ ]?)(\d{7}(?:-\d)?)(?:\b|$)/i);
+            if (m && esCodigoBombaValido(m[1])) return m[1];
+        }
+        return "";
+    }
+
+    function motivoExclusionMaestro(row) {
+        row = row || {};
+        if (!txt(row.Bomba || row.bomba)) {
+            if (txt(row.Title || row.title)) return "Sin código de bomba en Bomba/Referencia (Title: " + txt(row.Title) + ")";
+            return "Registro sin código de bomba";
+        }
+        return "Identificador no numérico sin Referencia utilizable: " + txt(row.Bomba);
+    }
+
+    function analizarMaestros(maestros) {
+        var validos = [], excluidos = [], vistos = Object.create(null);
+        (maestros || []).forEach(function (m) {
+            var cod = identidadMaestro(m);
+            if (!cod) {
+                excluidos.push({
+                    bomba: txt(m && (m.Bomba || m.Title)) || "[sin código]",
+                    titulo: txt(m && m.Title),
+                    motivo: motivoExclusionMaestro(m)
+                });
+                return;
+            }
+            var clave = cod.toUpperCase();
+            if (vistos[clave]) {
+                /* Se conserva la fila con Bomba numérica (es la identidad
+                   oficial) y se informa la duplicada. */
+                if (esCodigoBombaValido(m && m.Bomba) && !esCodigoBombaValido(vistos[clave].row && vistos[clave].row.Bomba)) {
+                    excluidos.push({ bomba: vistos[clave].codigo, titulo: vistos[clave].row.Title,
+                        motivo: "Registro duplicado en BomActivos; se conserva la fila con Bomba numérica" });
+                    vistos[clave] = { codigo: cod, row: m };
+                } else {
+                    excluidos.push({ bomba: cod, titulo: m && m.Title,
+                        motivo: "Registro duplicado en BomActivos; se conserva el primero" });
+                }
+                return;
+            }
+            vistos[clave] = { codigo: cod, row: m };
+            validos.push({ codigo: cod, row: m });
+        });
+        return { validos: validos, excluidos: excluidos };
     }
 
     function normalizarPosicion(p) {
@@ -48,12 +156,25 @@
             bombaInstalada: txt(p.BombaInstalada || p.bombaInstalada),
             tajo: txt(p.Tajo || p.tajo),
             lineaId: txt(p.LineaId || p.lineaId),
-            nivel: txt(p.Nivel || p.nivel),
+            nivel: numeroOTexto(p.Nivel != null ? p.Nivel : p.nivel),
             estado: txt(p.Estado || p.estado),
             reservaOperacion: txt(p.ReservaOperacionId || p.reservaOperacion),
             etag: txt(p.__etag || p.etag),
             crudo: p
         };
+    }
+
+    function clavePosicion(p) {
+        p = normalizarPosicion(p);
+        return p.clavePosicion || (p.id ? "POS-" + p.id : "");
+    }
+
+    function clavePosicionDeFila(fila) {
+        fila = fila || {};
+        var existe = txt(fila.ClavePosicion || fila.clavePosicion);
+        if (existe) return existe;
+        var id = fila.Id || fila.id || fila.ID;
+        return id ? "POS-" + id : "";
     }
 
     function crearEngine(repo, opciones) {
@@ -93,8 +214,11 @@
         function recursosOperacion(op) {
             var out = [];
             function add(tipo, valor) { if (txt(valor)) out.push(claveRecurso(tipo, valor)); }
-            add("POS", op.posicionOrigenClave || op.posicionClave);
-            add("POS", op.posicionDestinoClave);
+            /* Un origen externo no es una posicion gestionada: no se reserva
+               en BomEstaciones. */
+            if (!op.origenExterno) add("POS", op.posicionOrigenClave || op.posicionClave);
+            if (!op.origenExterno || op.posicionDestinoClave) add("POS", op.posicionDestinoClave);
+            add("POS", op.posicionRetiradaDestino);
             add("BOM", op.bombaRetirada);
             add("BOM", op.bombaRetiradaDestino);
             add("BOM", op.bombaInstalada);
@@ -174,7 +298,8 @@
 
         function validarRetiro(datos) {
             if (!datos) return false;
-            if (CONDICIONES.indexOf(txt(datos.condicionRetiro)) === -1) {
+            var cond = txt(datos.condicionRetiro);
+            if (CONDICIONES.indexOf(cond) === -1) {
                 var e = new Error("Selecciona la condicion tecnica al retirar.");
                 e.codigo = "CONDICION"; throw e;
             }
@@ -182,22 +307,84 @@
                 var m = new Error("La descripcion del motivo es obligatoria.");
                 m.codigo = "MOTIVO"; throw m;
             }
-            if (DESTINOS.indexOf(txt(datos.destinoTipo)) === -1) {
+            var destino = normalizarDestino(datos.destinoTipo);
+            if (DESTINOS.indexOf(destino) === -1) {
                 var d = new Error("Selecciona el destino de la bomba retirada.");
                 d.codigo = "DESTINO"; throw d;
             }
-            if (txt(datos.destinoTipo) === "Otra estacion" && !txt(datos.destinoEstacion)) {
-                var de = new Error("Indica la estacion de destino.");
-                de.codigo = "DESTINO_ESTACION"; throw de;
+            if (!fechaValida(datos.fechaEfectiva)) {
+                var fe = new Error("Indica la fecha y hora efectiva del movimiento.");
+                fe.codigo = "FECHA_EFECTIVA"; throw fe;
             }
-            if (txt(datos.destinoTipo) === "Otra linea o estacion" && !txt(datos.destinoEstacion)) {
-                var dl = new Error("Indica la linea o estacion de destino.");
-                dl.codigo = "DESTINO_ESTACION"; throw dl;
+            if (destino === "Otra linea o posicion") {
+                /* Si se envia hacia una posicion concreta, debe ser una
+                   posicion gestionada y distinta de la de origen. */
+                var pd = txt(datos.posicionDestinoClave);
+                if (pd && pd === txt(datos.posicionClave)) {
+                    var mismo = new Error("El destino debe ser una posicion distinta de la de origen.");
+                    mismo.codigo = "DESTINO_MISMA"; throw mismo;
+                }
+                if (datos.montajeConfirmado === true && !pd) {
+                    var mc = new Error("Indica la posicion destino para confirmar el montaje.");
+                    mc.codigo = "DESTINO_POSICION"; throw mc;
+                }
+                if (!pd && !txt(datos.destinoDetalle) && !txt(datos.destinoEstacion)) {
+                    var dl = new Error("Indica la linea o posicion de destino.");
+                    dl.codigo = "DESTINO_ESTACION"; throw dl;
+                }
             }
-            if ((txt(datos.destinoTipo) === "Taller" || txt(datos.destinoTipo) === "Almacen")
-                && !txt(datos.destinoDetalle)) {
-                var dd = new Error("Indica el nombre del taller o almacen.");
-                dd.codigo = "DESTINO_DETALLE"; throw dd;
+            if (destino === "Taller") {
+                if (!txt(datos.destinoDetalle)) {
+                    var dd = new Error("Indica el nombre del taller.");
+                    dd.codigo = "DESTINO_DETALLE"; throw dd;
+                }
+                if (!txt(datos.motivoDescripcion)) {
+                    var mt = new Error("Indica el motivo de ingreso al taller.");
+                    mt.codigo = "MOTIVO_TALLER"; throw mt;
+                }
+            }
+            if (destino === "Almacen" && !txt(datos.destinoDetalle)) {
+                var da = new Error("Indica el nombre o la ubicacion del almacen o reserva.");
+                da.codigo = "DESTINO_DETALLE"; throw da;
+            }
+            if (destino === "Sin asignacion") {
+                var pendiente = datos.ubicacionPendiente === true;
+                if (pendiente) {
+                    if (!txt(datos.observaciones)) {
+                        var ob = new Error("Describe en observaciones por que la ubicacion de la bomba queda pendiente de confirmar.");
+                        ob.codigo = "OBSERVACION_PENDIENTE"; throw ob;
+                    }
+                } else if (!txt(datos.destinoDetalle)) {
+                    var ui = new Error("Indica la ubicacion fisica de la bomba.");
+                    ui.codigo = "DESTINO_DETALLE"; throw ui;
+                }
+            }
+            /* Observaciones obligatorias cuando hay falla o excepcion. */
+            var hayFalla = /falla/i.test(cond) || /falla/i.test(txt(datos.observaciones));
+            var excepcion = datos.ubicacionPendiente === true || datos.origenExterno === true
+                || /desconoc|no se sabe|sin verificar|ambigu/i.test(txt(datos.observaciones)
+                    + " " + txt(datos.motivoDescripcion));
+            if ((hayFalla || excepcion) && !txt(datos.observaciones)) {
+                var ox = new Error("Describe en observaciones la falla o la excepcion del movimiento.");
+                ox.codigo = "OBSERVACION_REQUERIDA"; throw ox;
+            }
+            /* Si viene de taller o almacen y se monta: liberacion/aptitud. */
+            if (datos.vieneDeTaller && (datos.tipoOperacion === TIPOS.MONTAJE
+                || datos.tipoOperacion === TIPOS.REEMPLAZO || datos.tipoOperacion === TIPOS.TRASLADO)) {
+                if (datos.liberacionConfirmada !== true) {
+                    var lb = new Error("Confirma la liberacion o aptitud para montaje de la bomba que viene de taller.");
+                    lb.codigo = "LIBERACION"; throw lb;
+                }
+                if (!txt(datos.liberacionResponsable) || !txt(datos.liberacionReferencia)) {
+                    var lr = new Error("Registra el responsable y la referencia u observacion de la liberacion.");
+                    lr.codigo = "LIBERACION_DATOS"; throw lr;
+                }
+            }
+            /* Si la bomba entrante esta montada en otra posicion gestionada:
+               el traslado debe ser explicito. */
+            if (datos.requiereTraslado && datos.trasladoConfirmado !== true) {
+                var tc = new Error("Confirma explicitamente el traslado de la bomba desde su posicion de origen.");
+                tc.codigo = "TRASLADO_CONFIRMAR"; throw tc;
             }
         }
 
@@ -211,6 +398,12 @@
             p.tipoOperacion = tipo;
             p.bombaInstalada = codigoBomba(datos.bombaInstalada);
             p.bombaRetirada = codigoBomba(datos.bombaRetirada);
+            p.destinoTipo = normalizarDestino(datos.destinoTipo);
+            /* Fecha efectiva: el formulario la precarga con la hora actual;
+               si no llega, se toma el instante de registro (nunca se deja
+               vacia en una operacion persistida). */
+            if (!txt(p.fechaEfectiva)) p.fechaEfectiva = reloj();
+            if (p.destinoTipo !== "Sin asignacion") p.ubicacionPendiente = false;
             return p;
         }
 
@@ -246,6 +439,31 @@
             }).then(function (plan) {
                 op.id = idGen();
                 op.recursos = recursosOperacion(op);
+                /* Campos logicos que no tienen columna propia se conservan
+                   dentro de los JSON de auditoria, sin crear columnas nuevas
+                   ni tocar BomCod/BomActivos. */
+                var extra = {
+                    origenBombaInstalada: op.origenBombaInstalada || "",
+                    origenExterno: !!op.origenExterno,
+                    requiereTraslado: !!op.requiereTraslado,
+                    trasladoConfirmado: op.trasladoConfirmado === true,
+                    posicionOrigenEntrante: op.posicionOrigenClave || "",
+                    origenEntranteExterno: !!op.origenExterno,
+                    vieneDeTaller: !!op.vieneDeTaller,
+                    liberacionConfirmada: op.liberacionConfirmada === true,
+                    liberacionResponsable: op.liberacionResponsable || "",
+                    liberacionReferencia: op.liberacionReferencia || "",
+                    ubicacionPendiente: op.ubicacionPendiente === true,
+                    montajeConfirmado: op.montajeConfirmado === true,
+                    posicionRetiradaDestino: op.posicionRetiradaDestino || "",
+                    condicionEntrante: op.condicionEntrante || "",
+                    estadoOperativoPrevio: op.estadoOperativoPrevio || "",
+                    estadoOperativoFecha: op.estadoOperativoFecha || "",
+                    destinatarioCorreo: (op.destinatarioCorreo
+                        || (root.CONFIG && root.CONFIG.montaje && root.CONFIG.montaje.destinatarioCorreo)
+                        || (root.CONFIG && root.CONFIG.sharePoint && root.CONFIG.sharePoint.montaje
+                            && root.CONFIG.sharePoint.montaje.destinatarioCorreo) || "")
+                };
                 var cabecera = {
                     Title: op.id,
                     ClaveIdempotencia: op.claveIdempotencia || op.id,
@@ -271,8 +489,8 @@
                     FechaEfectiva: op.fechaEfectiva || reloj(),
                     FechaRegistro: reloj(),
                     UsuarioResponsable: ctx.usuario || "",
-                    AsignacionAntes: JSON.stringify(plan.antes),
-                    AsignacionDespues: JSON.stringify(plan.despues),
+                    AsignacionAntes: JSON.stringify(Object.assign({}, plan.antes, { extra: extra })),
+                    AsignacionDespues: JSON.stringify(Object.assign({}, plan.despues, { extra: extra })),
                     SnapshotRetirada: JSON.stringify(plan.fotoRetirada || {}),
                     SnapshotInstalada: JSON.stringify(plan.fotoInstalada || {}),
                     Resultado: "Pendiente",
@@ -333,66 +551,138 @@
         function evaluarReglas(op) {
             return Promise.resolve().then(function () {
                 var necesitaRetiro = (op.tipoOperacion === TIPOS.DESMONTAJE
-                    || op.tipoOperacion === TIPOS.REEMPLAZO);
-                if (necesitaRetiro) validarRetiro(op);
-                var posClave = op.posicionClave || op.posicionOrigenClave;
+                    || op.tipoOperacion === TIPOS.REEMPLAZO
+                    || op.tipoOperacion === TIPOS.TRASLADO);
                 var getPos = function (clave) {
                     return Promise.resolve(repo.getPosicion(clave)).then(function (p) {
                         if (!p) throw Object.assign(new Error("Posicion no encontrada: " + clave), { codigo: "POS_NO_EXISTE" });
-                        return p;
+                        return normalizarPosicion(p);
                     });
                 };
+                var claveDest = function (op2) {
+                    return op2.posicionDestinoClave || (op2.posicionOrigenClave !== op2.posicionClave
+                        ? op2.posicionClave : "") || "";
+                };
+
                 if (op.tipoOperacion === TIPOS.MONTAJE || op.tipoOperacion === TIPOS.INCORPORACION) {
-                    return Promise.all([getPos(posClave), buscarMaster(op.bombaInstalada),
-                        obtenerAsignacion(op.bombaInstalada)]).then(function (r) {
+                    return Promise.all([getPos(op.posicionClave), buscarMaster(op.bombaInstalada),
+                        obtenerAsignacion(op.bombaInstalada), getPos(op.posicionOrigenClave || op.posicionClave)]).then(function (r) {
                         var pos = r[0], master = r[1], asig = r[2];
-                        if (txt(pos.bombaInstalada)) throw Object.assign(new Error("La posicion no esta vacante."), { codigo: "POS_OCUPADA" });
-                        if (txt(asig.PosicionClave)) {
-                            var e = new Error("La bomba ya esta montada en " + asig.PosicionClave + ". Usa Traslado.");
+                        if (txt(pos.bombaInstalada)) {
+                            var occ = new Error("La posicion no esta vacante. Contiene la bomba " + pos.bombaInstalada + ".");
+                            occ.codigo = "POS_OCUPADA"; throw occ;
+                        }
+                        var posAsig = txt(asig.PosicionClave);
+                        if (posAsig && posAsig !== clavePosicion(pos)) {
+                            var e = new Error("La bomba ya esta montada en " + posAsig + ". Usa Traslado.");
                             e.codigo = "BOMBA_EN_OTRA_POSICION"; throw e;
                         }
                         return armarPlan(op, pos, null, master, getPos);
                     });
                 }
+
                 if (op.tipoOperacion === TIPOS.DESMONTAJE) {
-                    return getPos(posClave).then(function (pos) {
+                    return getPos(op.posicionClave).then(function (pos) {
                         var retirada = op.bombaRetirada || txt(pos.bombaInstalada);
                         if (!txt(pos.bombaInstalada) || txt(pos.bombaInstalada) !== retirada) {
                             throw Object.assign(new Error("La bomba indicada no esta en la posicion."), { codigo: "BOMBA_NO_EN_POSICION" });
                         }
                         op.bombaRetirada = retirada;
-                        return buscarMaster(retirada, true).then(function (master) {
+                        validarRetiro(op);
+                        return Promise.all([buscarMaster(retirada, true),
+                            op.posicionDestinoClave ? getPos(op.posicionDestinoClave) : Promise.resolve(null)])
+                            .then(function (r) {
+                            var master = r[0], pd = r[1];
+                            if (pd && op.montajeConfirmado === true) {
+                                if (txt(pd.bombaInstalada) && txt(pd.bombaInstalada) !== retirada) {
+                                    throw Object.assign(new Error("La posicion destino ya esta ocupada por "
+                                        + pd.bombaInstalada + ". No se puede confirmar el montaje directo; "
+                                        + "use un reemplazo o un traslado con relevo."), { codigo: "POS_OCUPADA" });
+                                }
+                                if (!txt(pd.bombaInstalada) && op.destinoTipo !== "Otra linea o posicion") {
+                                    op.destinoTipo = "Otra linea o posicion";
+                                }
+                                return armarPlan(op, pos, master, null, getPos, pd);
+                            }
                             return armarPlan(op, pos, master, null, getPos);
                         });
                     });
                 }
+
                 if (op.tipoOperacion === TIPOS.REEMPLAZO) {
-                    return Promise.all([getPos(posClave), buscarMaster(op.bombaInstalada || ""),
-                        buscarMaster(op.bombaRetirada || "", true), obtenerAsignacion(op.bombaInstalada)])
+                    return Promise.all([getPos(op.posicionClave), buscarMaster(op.bombaInstalada || ""),
+                        buscarMaster(op.bombaRetirada || "", true), obtenerAsignacion(op.bombaInstalada),
+                        op.posicionDestinoClave ? getPos(op.posicionDestinoClave) : Promise.resolve(null)])
                         .then(function (r) {
-                        var pos = r[0], entrante = r[1], retirada = r[2], asig = r[3];
+                        var pos = r[0], entrante = r[1], retirada = r[2], asig = r[3], pd = r[4];
                         if (pos.bombaInstalada !== op.bombaRetirada) {
-                            throw Object.assign(new Error("La bomba retirada no coincide con la instalada."), { codigo: "BOMBA_NO_EN_POSICION" });
+                            throw Object.assign(new Error("La bomba retirada no coincide con la instalada."),
+                                { codigo: "BOMBA_NO_EN_POSICION" });
                         }
                         if (op.bombaRetirada === op.bombaInstalada) {
-                            throw Object.assign(new Error("La bomba entrante debe ser distinta de la retirada."), { codigo: "MISMA_BOMBA" });
+                            throw Object.assign(new Error("La bomba entrante debe ser distinta de la retirada."),
+                                { codigo: "MISMA_BOMBA" });
                         }
-                        if (txt(asig.PosicionClave)) {
-                            var e = new Error("La bomba entrante ya esta montada en " + asig.PosicionClave + ". Usa Traslado.");
-                            e.codigo = "BOMBA_EN_OTRA_POSICION"; throw e;
+                        validarRetiro(op);
+                        var posAsig = txt(asig.PosicionClave);
+                        var vieneMontada = !!posAsig && posAsig !== clavePosicion(pos);
+                        if (vieneMontada) {
+                            if (!op.trasladoConfirmado) {
+                                throw Object.assign(new Error("La bomba entrante esta montada en "
+                                    + posAsig + ". Confirma explicitamente el traslado para liberar esa posicion."),
+                                    { codigo: "BOMBA_EN_OTRA_POSICION" });
+                            }
+                            if (!op.posicionOrigenClave) op.posicionOrigenClave = posAsig;
                         }
-                        return armarPlan(op, pos, retirada, entrante, getPos);
+                        if (!vieneMontada && posAsig && posAsig === clavePosicion(pos)) {
+                            throw Object.assign(new Error("La bomba entrante ya esta en la posicion."),
+                                { codigo: "MISMA_BOMBA" });
+                        }
+                        var getOrigenEntrante = function () {
+                            if (!op.posicionOrigenClave || op.posicionOrigenClave === clavePosicion(pos)) {
+                                return Promise.resolve(null);
+                            }
+                            if (op.origenExterno) {
+                                return Promise.resolve({ clavePosicion: op.posicionOrigenClave,
+                                    bombaInstalada: op.bombaInstalada, externa: true });
+                            }
+                            return getPos(op.posicionOrigenClave);
+                        };
+                        return getOrigenEntrante().then(function (poEntrante) {
+                            var planPromise;
+                            if (pd && op.montajeConfirmado === true) {
+                                if (txt(pd.bombaInstalada)) {
+                                    throw Object.assign(new Error("La posicion destino ya esta ocupada por "
+                                        + pd.bombaInstalada + "."), { codigo: "POS_OCUPADA" });
+                                }
+                                planPromise = armarPlan(op, pos, retirada, entrante, getPos, pd);
+                            } else {
+                                planPromise = armarPlan(op, pos, retirada, entrante, getPos);
+                            }
+                            return planPromise.then(function (plan) {
+                                if (poEntrante && !poEntrante.externa) {
+                                    if (txt(poEntrante.bombaInstalada) !== op.bombaInstalada) {
+                                        throw Object.assign(new Error("La bomba entrante no esta en la posicion de origen "
+                                            + op.posicionOrigenClave + "."), { codigo: "BOMBA_NO_EN_POSICION" });
+                                    }
+                                    plan.posOrigenEntrante = poEntrante;
+                                    plan.origenEntranteClave = op.posicionOrigenClave;
+                                } else if (poEntrante && poEntrante.externa) {
+                                    plan.origenEntranteExterno = true;
+                                    plan.origenEntranteClave = op.posicionOrigenClave;
+                                }
+                                return plan;
+                            });
+                        });
                     });
                 }
-                /* TRASLADO. Soporta dos formas:
-                   (1) posicion destino vacante: origen -> destino;
-                   (2) posicion destino ocupada: relevo (bombaRetirada) con
-                       datos de retiro obligatorios. Si el origen no esta
-                       gestionado por la app (`origenExterno`), solo se
-                       registra el movimiento local y no se toca la posicion
-                       externa. */
+
+                /* TRASLADO: la bomba entrante esta montada en una posicion
+                   gestionada y se mueve a la posicion seleccionada. La
+                   posicion destino puede estar vacante (traslado simple) o
+                   ocupada (traslado con relevo, con datos de retiro). */
                 var origen = op.posicionOrigenClave;
-                var destino = op.posicionDestinoClave;
+                var destino = op.posicionDestinoClave || op.posicionClave;
                 var getOrigen = op.origenExterno
                     ? Promise.resolve({ clavePosicion: origen, bombaInstalada: op.bombaInstalada,
                         tajo: op.tajo, lineaId: op.lineaId, nivel: op.nivel })
@@ -403,13 +693,22 @@
                     if (!op.origenExterno && po.bombaInstalada !== op.bombaInstalada) {
                         throw Object.assign(new Error("La bomba no esta en la posicion de origen."), { codigo: "BOMBA_NO_EN_POSICION" });
                     }
-                    if (txt(asig.PosicionClave) && asig.PosicionClave !== origen) {
+                    if (op.origenExterno && !op.trasladoConfirmado) {
+                        throw Object.assign(new Error("Confirma explicitamente el origen externo del traslado."),
+                            { codigo: "TRASLADO_CONFIRMAR" });
+                    }
+                    if (txt(asig.PosicionClave) && asig.PosicionClave !== origen
+                        && asig.PosicionClave !== clavePosicion(pd)) {
                         throw Object.assign(new Error("La bomba figura en otra posicion."), { codigo: "BOMBA_EN_OTRA_POSICION" });
+                    }
+                    if (!op.requiereTraslado && !op.trasladoConfirmado) {
+                        throw Object.assign(new Error("Confirma explicitamente el traslado de la bomba."),
+                            { codigo: "TRASLADO_CONFIRMAR" });
                     }
                     if (txt(pd.bombaInstalada)) {
                         if (!op.bombaRetirada || op.bombaRetirada !== txt(pd.bombaInstalada)) {
-                            throw Object.assign(new Error("La posicion destino ya tiene otra bomba; "
-                                + "indica la bomba retirada para el traslado con reemplazo."),
+                            throw Object.assign(new Error("La posicion destino ya tiene la bomba "
+                                + pd.bombaInstalada + "; indica la bomba retirada para el traslado con reemplazo."),
                                 { codigo: "POS_OCUPADA" });
                         }
                         validarRetiro(op);
@@ -417,40 +716,60 @@
                             return armarPlan(op, po, ret, master, getPos, pd);
                         });
                     }
-                    return armarPlan(op, po, master, master, getPos, pd);
+                    return armarPlan(op, po, null, master, getPos, pd);
                 });
             });
         }
 
         function armarPlan(op, posOrigen, masterRetirada, masterInstalada, getPos, posDestinoDado) {
             var posDestino = posDestinoDado || null;
-            var origenClave = posOrigen.clavePosicion || posOrigen.titulo;
-            var destClave = posDestino ? (posDestino.clavePosicion || posDestino.titulo) : "";
+            var origenClave = clavePosicion(posOrigen) || posOrigen.titulo;
+            var destClave = posDestino ? (clavePosicion(posDestino) || posDestino.titulo) : "";
+            var retiradaClave = "";
+            if (op.destinoTipo === "Otra linea o posicion" && op.montajeConfirmado === true) {
+                retiradaClave = destClave;
+            }
             op.posicionClave = op.posicionClave || origenClave;
+            if (op.tipoOperacion === TIPOS.TRASLADO) {
+                op.posicionOrigenClave = op.posicionOrigenClave || origenClave;
+                op.posicionDestinoClave = op.posicionDestinoClave || destClave;
+            }
+            if (retiradaClave) op.posicionRetiradaDestino = retiradaClave;
             op.tajo = op.tajo || posOrigen.tajo || (posDestino && posDestino.tajo) || "";
             op.lineaId = op.lineaId || posOrigen.lineaId || (posDestino && posDestino.lineaId) || "";
             op.nivel = op.nivel || posOrigen.nivel || (posDestino && posDestino.nivel) || "";
             op.estacionBombeo = op.estacionBombeo || posOrigen.estacionBombeo || "";
             var antes = {
-                posicion: posOrigen.clavePosicion || posOrigen.titulo,
+                posicion: origenClave,
+                posicionDestino: destClave,
                 bombaInstalada: posOrigen.bombaInstalada || "",
-                bombaRetirada: masterRetirada ? (codigoBomba(masterRetirada.bomba || masterRetirada.Bomba || masterRetirada.Title)) : "",
-                origenEntrante: masterInstalada ? (op.origenBombaInstalada || "") : ""
+                bombaRetirada: masterRetirada
+                    ? codigoBomba(masterRetirada.bomba || masterRetirada.Bomba || masterRetirada.Title) : "",
+                bombaInstaladaDestino: posDestino ? (posDestino.bombaInstalada || "") : "",
+                origenEntrante: masterInstalada ? (op.origenBombaInstalada || "") : "",
+                estadoOperativoPrevio: op.estadoOperativoPrevio || "",
+                estadoOperativoFecha: op.estadoOperativoFecha || ""
             };
             var despues = {};
             if (op.tipoOperacion === TIPOS.MONTAJE || op.tipoOperacion === TIPOS.INCORPORACION) {
-                despues = { posicion: origenClave, bombaInstalada: op.bombaInstalada, estadoPosicion: "en proceso", destinoRetirada: "" };
+                despues = { posicion: origenClave, bombaInstalada: op.bombaInstalada,
+                    estadoPosicion: "en proceso", destinoRetirada: "" };
             } else if (op.tipoOperacion === TIPOS.DESMONTAJE) {
                 despues = {
                     posicion: origenClave, bombaInstalada: "", estadoPosicion: "vacante",
                     bombaRetirada: op.bombaRetirada, condicion: op.condicionRetiro,
-                    destinoTipo: op.destinoTipo, destinoDetalle: op.destinoDetalle || op.destinoEstacion || ""
+                    destinoTipo: op.destinoTipo, destinoDetalle: op.destinoDetalle || op.destinoEstacion || "",
+                    posicionRetiradaDestino: retiradaClave,
+                    bombaInstaladaDestino: retiradaClave ? op.bombaRetirada : ""
                 };
             } else if (op.tipoOperacion === TIPOS.REEMPLAZO) {
                 despues = {
-                    posicion: origenClave, bombaInstalada: op.bombaInstalada, estadoPosicion: "en proceso",
-                    bombaRetirada: op.bombaRetirada, condicion: op.condicionRetiro,
-                    destinoTipo: op.destinoTipo, destinoDetalle: op.destinoDetalle || op.destinoEstacion || ""
+                    posicion: origenClave, bombaInstalada: op.bombaInstalada,
+                    estadoPosicion: "en proceso", bombaRetirada: op.bombaRetirada,
+                    condicion: op.condicionRetiro, destinoTipo: op.destinoTipo,
+                    destinoDetalle: op.destinoDetalle || op.destinoEstacion || "",
+                    posicionRetiradaDestino: retiradaClave,
+                    bombaInstaladaDestino: retiradaClave ? op.bombaRetirada : ""
                 };
             } else {
                 despues = {
@@ -467,8 +786,11 @@
             }
             op.bombaRetiradaDestino = (posDestino && txt(posDestino.bombaInstalada)) || "";
             return Promise.resolve({
-                antes: antes, despues: despues, posOrigen: posOrigen, posDestino: posDestino,
-                fotoRetirada: fotoTecnica(masterRetirada), fotoInstalada: fotoTecnica(masterInstalada)
+                antes: antes, despues: despues,
+                posOrigen: posOrigen, posDestino: posDestino,
+                posRetiradaDestinoClave: retiradaClave,
+                fotoRetirada: fotoTecnica(masterRetirada),
+                fotoInstalada: fotoTecnica(masterInstalada)
             });
         }
 
@@ -486,7 +808,27 @@
                         Resultado: "Completado", DetalleResultado: "Verificado por relectura"
                     });
                 })
-                .then(function () { return liberarRecursos(op); })
+                .then(function () {
+                    if (typeof repo.reservarNotificacionMovimiento === "function") {
+                        return repo.reservarNotificacionMovimiento({
+                            operacionId: op.id,
+                            movimiento: op,
+                            plan: plan || {}
+                        }).then(function (resNot) {
+                            if (resNot && resNot.ok) {
+                                return repo.actualizarMovimiento(op.id, {
+                                    CorreoEstado: "Reservado"
+                                }).catch(function () { return null; });
+                            }
+                            return null;
+                        }).catch(function () { return null; });
+                    }
+                    return null;
+                })
+                .then(function () {
+                    op.recursos = op.recursos || recursosOperacion(op);
+                    return liberarRecursos(op);
+                })
                 .then(function () {
                     return { ok: true, repetido: false, movimiento: { Title: op.id,
                         Resultado: "Completado", TipoOperacion: op.tipoOperacion,
@@ -504,6 +846,8 @@
                 if (mov.Resultado === "Completado") {
                     return { ok: true, yaCompletado: true, movimiento: mov };
                 }
+                var extra = {};
+                try { extra = JSON.parse(mov.AsignacionDespues || "{}").extra || {}; } catch (e) { extra = {}; }
                 var op = {
                     id: mov.Title,
                     claveIdempotencia: mov.ClaveIdempotencia || mov.Title,
@@ -511,17 +855,31 @@
                     posicionClave: mov.PosicionClave,
                     posicionOrigenClave: mov.PosicionOrigenClave,
                     posicionDestinoClave: mov.PosicionDestinoClave,
+                    posicionRetiradaDestino: extra.posicionRetiradaDestino || "",
                     bombaRetirada: mov.BombaRetirada,
                     bombaInstalada: mov.BombaInstalada,
                     condicionRetiro: mov.CondicionRetiro,
-                    destinoTipo: mov.DestinoTipo,
+                    destinoTipo: normalizarDestino(mov.DestinoTipo),
                     destinoDetalle: mov.DestinoDetalle,
                     destinoEstacion: mov.DestinoEstacion,
                     motivoCodigo: mov.MotivoCodigo,
                     motivoDescripcion: mov.MotivoDescripcion,
                     observaciones: mov.Observaciones,
                     referenciaOT: mov.ReferenciaOT,
-                    fechaEfectiva: mov.FechaEfectiva
+                    fechaEfectiva: mov.FechaEfectiva,
+                    origenExterno: extra.origenExterno === true,
+                    requiereTraslado: extra.requiereTraslado === true,
+                    trasladoConfirmado: extra.trasladoConfirmado === true,
+                    montajeConfirmado: extra.montajeConfirmado === true,
+                    ubicacionPendiente: extra.ubicacionPendiente === true,
+                    vieneDeTaller: extra.vieneDeTaller === true,
+                    liberacionConfirmada: extra.liberacionConfirmada === true,
+                    liberacionResponsable: extra.liberacionResponsable || "",
+                    liberacionReferencia: extra.liberacionReferencia || "",
+                    origenBombaInstalada: extra.origenBombaInstalada || "",
+                    condicionEntrante: extra.condicionEntrante || "",
+                    estadoOperativoPrevio: extra.estadoOperativoPrevio || "",
+                    estadoOperativoFecha: extra.estadoOperativoFecha || ""
                 };
                 return reservarRecursos(op, ctx).then(function () {
                     /* Reconstruye el plan desde el estado persistido: el
@@ -536,19 +894,22 @@
                     if (op.tipoOperacion === TIPOS.DESMONTAJE) {
                         return repo.getPosicion(op.posicionClave).then(function (p) {
                             var b = op.bombaRetirada || txt(p && p.bombaInstalada);
-                            return buscarMaster(b).then(function (m) {
+                            return Promise.all([buscarMaster(b),
+                                op.posicionRetiradaDestino ? repo.getPosicion(op.posicionRetiradaDestino) : Promise.resolve(null)])
+                                .then(function (r) {
                                 return armarPlan(Object.assign({}, op, {
                                     bombaRetirada: b,
                                     posicionClave: op.posicionClave || (p && p.clavePosicion)
-                                }), p, m, null, repo.getPosicion);
+                                }), p, r[0], null, repo.getPosicion, r[1]);
                             });
                         });
                     }
                     if (op.tipoOperacion === TIPOS.REEMPLAZO) {
                         return Promise.all([repo.getPosicion(op.posicionClave),
-                            buscarMaster(op.bombaRetirada), buscarMaster(op.bombaInstalada)])
+                            buscarMaster(op.bombaRetirada), buscarMaster(op.bombaInstalada),
+                            op.posicionRetiradaDestino ? repo.getPosicion(op.posicionRetiradaDestino) : Promise.resolve(null)])
                             .then(function (r) {
-                            return armarPlan(op, r[0], r[1], r[2], repo.getPosicion);
+                            return armarPlan(op, r[0], r[1], r[2], repo.getPosicion, r[3]);
                         });
                     }
                     return Promise.all([repo.getPosicion(op.posicionOrigenClave),
@@ -574,109 +935,205 @@
         function bombasSinEstacion() {
             return Promise.resolve(repo.listarAsignaciones()).then(function (filas) {
                 return (filas || []).filter(function (a) {
-                    return !txt(a.PosicionClave) && txt(a.Bomba);
+                    return !txt(a.PosicionClave) && txt(a.Bomba) && !/^RESERVA\|/i.test(txt(a.Version));
                 }).map(function (a) {
-                    var destino = txt(a.DestinoTipo);
-                    var etiqueta = destino === "Taller" ? "En taller"
-                        : destino === "Almacen" ? "En almacen"
-                        : destino === "Otra estacion" ? "Traslado a estacion"
-                        : (txt(a.DestinoDetalle) ? txt(a.DestinoDetalle) : "Pendiente de ubicacion");
-                    return Object.assign({}, a, { etiquetaUbicacion: etiqueta });
+                    var destino = normalizarDestino(a.DestinoTipo);
+                    var detalle = txt(a.DestinoDetalle);
+                    var etiqueta = destino === "Taller" ? ("En taller" + (detalle ? " · " + detalle : ""))
+                        : destino === "Almacen" ? ("En almacén" + (detalle ? " · " + detalle : ""))
+                        : destino === "Otra linea o posicion" ? ("Traslado a " + (detalle || txt(a.DestinoEstacion)))
+                        : (detalle ? detalle : "Sin asignación");
+                    return Object.assign({}, a, {
+                        etiquetaUbicacion: etiqueta,
+                        condicion: txt(a.CondicionActual) || "Sin dato"
+                    });
                 });
             });
         }
 
-        /* Migracion en seco: no escribe nada. */
-        function simularMigracion(entrada, opcionesMig) {
+        /* Migracion: analisis deterministico por fila de BomEstaciones.
+           - La clave de posicion es estable y NO depende del codigo de bomba
+             ni de Title: `POS-<Id>`. Cambiar la bomba de una posicion no
+             cambia su clave.
+           - Solo se marca VALIDA una relacion inequivoca: codigo de 7 digitos
+             (con sufijo opcional -n) presente en BomEstaciones, un unico
+             registro en BomActivos, relacion ESTAxxx valida, y ubicacion del
+             maestro coherente con el tajo local.
+           - Duplicados (p.ej. 5000228 en dos filas), sin codigo, o con
+             discrepancia de ubicacion quedan BLOQUEADOS: no se migran ni se
+             adivinan.
+           - 5000231 y 5000294 (EWP L5/L6) se conservan como posiciones
+             fisicas unicas compartidas por dos lineas.
+           - `dryRun` por defecto: no escribe ni toca nada. */
+        function analizarMigracion(entrada, opcionesMig) {
             opcionesMig = opcionesMig || {};
-            var posiciones = (entrada.posiciones || []).map(normalizarPosicion);
+            var filas = (entrada.posiciones || []);
             var activos = entrada.activos || [];
             var asignaciones = entrada.asignaciones || [];
-            var maestroPorBomba = {}, estaPorBomba = {};
-            activos.forEach(function (a) {
-                var b = codigoBomba(a.Bomba || a.bomba || a.Title || "");
-                if (b) maestroPorBomba[b] = a;
-                var e = txt(a.Estacion || a.EstacionTittle || a.estacion);
-                if (b && e) estaPorBomba[b] = e;
-            });
-            var porBomba = {}, porClave = {}, inconsistencias = [];
-            posiciones.forEach(function (p) {
-                var b = codigoBomba(p.bombaInstalada || p.titulo);
-                if (p.clavePosicion) {
-                    if (porClave[p.clavePosicion]) {
-                        inconsistencias.push({ tipo: "POSICION_DUPLICADA", clave: p.clavePosicion, detalle: "Dos filas comparten ClavePosicion." });
-                    }
-                    porClave[p.clavePosicion] = p;
-                }
-                if (b) {
-                    if (!porBomba[b]) porBomba[b] = [];
-                    porBomba[b].push(p);
-                }
-                if (p.estacionBombeo && !/^ESTA\d{3}$/.test(p.estacionBombeo)) {
-                    inconsistencias.push({ tipo: "ESTA_INVALIDO", clave: p.clavePosicion || p.titulo, detalle: p.estacionBombeo });
-                }
-            });
-            var duplicadas = Object.keys(porBomba).filter(function (b) { return porBomba[b].length > 1; });
-            duplicadas.forEach(function (b) {
-                inconsistencias.push({
-                    tipo: "BOMBA_DUPLICADA", bomba: b,
-                    detalle: porBomba[b].map(function (p) { return p.titulo || p.clavePosicion; }).join(", ")
-                });
-            });
-            var sinAsignacion = Object.keys(maestroPorBomba).filter(function (b) { return !porBomba[b]; });
-            var bombaCompartida = [];
-            if (opcionesMig.compartidas && opcionesMig.compartidas.length) {
-                bombaCompartida = opcionesMig.compartidas.map(function (b) {
-                    var c = codigoBomba(b);
-                    return { bomba: c, fisicaUnica: true, montajes: porBomba[c] ? porBomba[c].length : 0 };
-                });
+            var analisisMaestro = analizarMaestros(activos);
+            var maestroPorBomba = {};
+            analisisMaestro.validos.forEach(function (x) { maestroPorBomba[x.codigo.toUpperCase()] = x.row; });
+            var aliasTajo = { "LA-PUENTE": "LA PUENTE", "LA PUENTE": "LA PUENTE" };
+            function normTajo(v) {
+                var n = normalizarComparable(v);
+                return aliasTajo[n] || n;
             }
-            var posicionesPropuestas = posiciones.map(function (p) {
-                var b = codigoBomba(p.bombaInstalada || p.titulo);
-                return {
-                    origen: p.titulo,
-                    clavePosicion: p.clavePosicion || (p.titulo ? "POS-" + p.titulo : ""),
-                    estacionBombeo: p.estacionBombeo || estaPorBomba[b] || "",
-                    bombaInstalada: b,
-                    tajo: p.tajo, lineaId: p.lineaId, nivel: p.nivel,
-                    estado: p.estado
+            function normLinea(v) {
+                return normalizarComparable(v);
+            }
+            /* Conteo de codigos por fila para detectar duplicidades ANTES de
+               migrar. Un codigo repetido no permite saber cual fila es la
+               posicion vigente: ambas quedan ambiguas. */
+            var conteoPorCodigo = {};
+            filas.forEach(function (f) {
+                var c = codigoBomba(f.Title || f.title || "");
+                if (!c) return;
+                conteoPorCodigo[c] = (conteoPorCodigo[c] || 0) + 1;
+            });
+            /* Posiciones fisicas por linea/nivel para detectar filas que
+               describen la misma posicion fisica (no asumir 51 = 51). */
+            var conteoPorPosicionFisica = {};
+            filas.forEach(function (f) {
+                var k = normTajo(f.Tajo || f.tajo) + "|" + normLinea(f.LineaId || f.lineaId) + "|" + normalizarComparable(f.Nivel != null ? f.Nivel : f.nivel);
+                if (k === "||") return;
+                conteoPorPosicionFisica[k] = (conteoPorPosicionFisica[k] || 0) + 1;
+            });
+            var propuestas = [], bloqueadas = [], inconsistencias = [];
+            var porBomba = {}, porLineaNivel = {};
+            filas.forEach(function (f) {
+                var id = f.Id || f.id || 0;
+                var clave = "POS-" + id;
+                var titulo = txt(f.Title || f.titulo);
+                var cod = codigoBomba(titulo);
+                var nf = {
+                    id: id, titulo: titulo, clavePosicion: clave,
+                    tajo: txt(f.Tajo || f.tajo), lineaId: txt(f.LineaId || f.lineaId),
+                    nivel: numeroOTexto(f.Nivel != null ? f.Nivel : f.nivel),
+                    estado: txt(f.Estado || f.estado),
+                    estacionBombeo: txt(f.EstacionBombeo || f.estacionBombeo),
+                    bombaInstalada: cod,
+                    lineasExtra: []
                 };
+                var kFisica = normTajo(nf.tajo) + "|" + normLinea(nf.lineaId) + "|" + normalizarComparable(nf.nivel);
+                if (kFisica !== "||" && conteoPorPosicionFisica[kFisica] > 1) {
+                    nf.compartida = true;
+                }
+
+                function bloquear(tipo, detalle, extra) {
+                    nf.motivo = tipo;
+                    nf.detalle = detalle;
+                    bloqueadas.push(Object.assign({ id: id, titulo: titulo, codigo: cod, clavePosicion: clave,
+                        tipo: tipo, detalle: detalle, fila: nf }, extra || {}));
+                    inconsistencias.push({ tipo: tipo, id: id, fila: titulo || clave, detalle: detalle });
+                }
+                if (!esCodigoBombaValido(cod)) {
+                    bloquear("SIN_CODIGO", "La fila no tiene un codigo de bomba valido (Title: " + (titulo || "vac?o") + ").");
+                    return;
+                }
+                if (conteoPorCodigo[cod] > 1) {
+                    bloquear("BOMBA_DUPLICADA", "La bomba " + cod + " aparece en " + conteoPorCodigo[cod]
+                        + " filas de BomEstaciones; no se resuelve automaticamente cual es la posicion vigente.");
+                    return;
+                }
+                var maestros = analisisMaestro.validos.filter(function (x) { return x.codigo === cod; });
+                if (!maestros.length) {
+                    bloquear("SIN_MAESTRO", "El codigo " + cod + " no existe en BomActivos.");
+                    return;
+                }
+                var m = maestros[0].row;
+                if (!/^ESTA\d{3}$/.test(txt(m.Estacion))) {
+                    bloquear("ESTA_INVALIDO", "BomActivos no tiene una estacion ESTAxxx valida para " + cod + ".");
+                    return;
+                }
+                var ubMaestro = normTajo(m.Ubicacion != null ? m.Ubicacion : m.Ubicacion);
+                var tajoLocal = normTajo(nf.tajo);
+                if (ubMaestro && tajoLocal && ubMaestro !== tajoLocal) {
+                    bloquear("UBICACION_DISCREPANTE", "Maestro (Ellipse) ubica " + cod + " en ?" + txt(m.Ubicacion)
+                        + "? y BomEstaciones en ?" + nf.tajo + "?.");
+                    return;
+                }
+                if (!ubMaestro) {
+                    bloquear("UBICACION_DESCONOCIDA", "BomActivos no tiene ubicacion para " + cod + ".");
+                    return;
+                }
+                /* EWP L5/L6: dos lineas comparten la misma posicion fisica.
+                   Se documenta como compartida sin duplicar la asignacion. */
+                var lineas = [nf.lineaId];
+                if (Array.isArray(opcionesMig.compartidas)) {
+                    opcionesMig.compartidas.forEach(function (c) {
+                        var cc = codigoBomba(c);
+                        if (cc === cod) nf.compartida = true;
+                    });
+                }
+                nf.estacionBombeo = txt(m.Estacion);
+                nf.modelo = txt(m.ModeloBomba);
+                nf.tipoMotor = txt(m.TipoMotor);
+                nf.ubicacionMaestro = txt(m.Ubicacion);
+                nf.lineas = lineas;
+                nf.lineaReferencia = txt(m.Linea);
+                nf.validada = true;
+                porBomba[cod] = nf;
+                propuestas.push(nf);
+            });
+            var fisicas = {};
+            propuestas.forEach(function (p) {
+                var k = normTajo(p.tajo) + "|" + normLinea(p.lineaId) + "|" + normalizarComparable(p.nivel);
+                if (!fisicas[k]) fisicas[k] = [];
+                fisicas[k].push(p.clavePosicion);
+            });
+            var posicionesFisicas = Object.keys(fisicas).length;
+            var relacionesEsta = propuestas.filter(function (p) { return /^ESTA\d{3}$/.test(p.estacionBombeo); }).length;
+            var bombasCompartidas = (opcionesMig.compartidas || []).map(function (b) {
+                var c = codigoBomba(b);
+                return { bomba: c, fisicaUnica: true,
+                    clavePosicion: porBomba[c] ? porBomba[c].clavePosicion : "",
+                    estado: porBomba[c] ? porBomba[c].estado : "",
+                    montajes: propuestas.filter(function (p) { return p.bombaInstalada === c; }).length };
             });
             return {
                 simulado: true,
-                filasEstaciones: posiciones.length,
-                posicionesFisicas: posicionesPropuestas.length,
-                bombasFisicasUnicas: Object.keys(porBomba).length,
-                bombasCompartidas: bombaCompartida,
-                relacionesEsta: posicionesPropuestas.filter(function (p) { return p.estacionBombeo; }).length,
-                bombasSinAsignacion: sinAsignacion,
-                duplicadas: duplicadas,
+                filasEstaciones: filas.length,
+                posicionesFisicas: posicionesFisicas,
+                posicionesPropuestas: propuestas,
+                bloqueadas: bloqueadas,
                 inconsistencias: inconsistencias,
-                posicionesPropuestas: posicionesPropuestas,
+                bombasFisicasUnicas: Object.keys(porBomba).length,
+                bombasCompartidas: bombasCompartidas,
+                relacionesEsta: relacionesEsta,
+                bombasSinAsignacion: analisisMaestro.validos
+                    .map(function (x) { return x.codigo; })
+                    .filter(function (c) { return !porBomba[c]; }),
+                maestrosExcluidos: analisisMaestro.excluidos,
                 asignacionesExistentes: asignaciones.length,
-                escritura: opcionesMig.dryRun !== false ? "NINGUNA (dry-run)" : "BLOQUEADA"
+                escritura: opcionesMig.dryRun !== false ? "NINGUNA (dry-run)" : "SOLO LAS VALIDAS INDICADAS"
             };
         }
 
+        function simularMigracion(entrada, opcionesMig) {
+            return analizarMigracion(entrada, opcionesMig);
+        }
+
         /* Clasifica las bombas de BomActivos para el selector contextual.
-           Cruza maestro (Ellipse), posiciones locales (BomEstaciones),
-           asignaciones gestionadas (BomAsignacionesBombas), líneas y tajos.
-           Nunca oculta bombas montadas en otras líneas: las marca para que
-           el usuario vea su ubicación real y decida un traslado explícito. */
+           No filtra por codigo numerico puro: usa la identidad completa
+           (Bomba, Referencia, Title) conservando sufijos (-1). Excluye e
+           informa los registros sin identidad utilizable. Cruza maestro,
+           posiciones BomEstaciones, asignaciones gestionadas y lineas.
+           Nunca presenta una bomba montada en otra linea como disponible. */
         function clasificarCandidatos(entrada) {
             entrada = entrada || {};
-            var maestros = entrada.maestros || [];
-            var posiciones = (entrada.posiciones || []).map(normalizarPosicion);
-            var asignaciones = entrada.asignaciones || [];
             var lineas = entrada.lineas || [];
             var lineaNombre = {};
             lineas.forEach(function (l) {
                 var t = txt(l.Title || l.title || l);
                 if (t) lineaNombre[t.toUpperCase()] = txt(l.Nombre || l.nombre || t);
             });
+            var analisis = analizarMaestros(entrada.maestros || []);
+            var posiciones = (entrada.posiciones || []).map(normalizarPosicion);
+            var todasPosiciones = (entrada.posicionesTodas || entrada.posiciones || []).map(normalizarPosicion);
+            var asignaciones = entrada.asignaciones || [];
             var posPorBomba = {}, posPorClave = {};
-            posiciones.forEach(function (p) {
-                posPorClave[txt(p.clavePosicion).toUpperCase()] = p;
+            todasPosiciones.forEach(function (p) {
+                if (p.clavePosicion) posPorClave[txt(p.clavePosicion).toUpperCase()] = p;
                 if (txt(p.bombaInstalada)) {
                     var b = codigoBomba(p.bombaInstalada).toUpperCase();
                     if (!posPorBomba[b]) posPorBomba[b] = [];
@@ -686,7 +1143,7 @@
             var asigPorBomba = {};
             asignaciones.forEach(function (a) {
                 var b = codigoBomba(a.Bomba || a.BombaCodigo || "").toUpperCase();
-                if (b) asigPorBomba[b] = a;
+                if (b && !/^RESERVA\|/i.test(txt(a.Version))) asigPorBomba[b] = a;
             });
             var tajoDest = txt(entrada.tajoDestino).toUpperCase();
             var lineaDest = txt(entrada.lineaDestino).toUpperCase();
@@ -695,23 +1152,24 @@
             var q = txt(entrada.consulta).toLowerCase();
 
             var salida = [];
-            maestros.forEach(function (m) {
-                var cod = txt(m.Bomba || m.bomba);
-                if (!cod) return;
+            analisis.validos.forEach(function (mItem) {
+                var m = mItem.row;
+                var cod = mItem.codigo;
                 var clave = cod.toUpperCase();
-                var est = txt(m.Estacion || m.EstacionTittle);
+                var est = txt(m.Estacion);
                 var tajoMaestro = txt(m.Ubicacion || m.Tajo);
                 var lineaMaestro = txt(m.Linea);
-                var textoBusqueda = [cod, m.ModeloBomba, m.Motor, m.TipoMotor, est,
-                    m.Ubicacion, m.Linea, m.Posicion].join(" ").toLowerCase();
+                var textoBusqueda = [cod, m.Bomba, m.ModeloBomba, m.Motor, m.TipoMotor, est,
+                    m.Ubicacion, m.Linea, m.Posicion, m.Referencia, m.Title].join(" ").toLowerCase();
                 if (q && textoBusqueda.indexOf(q) === -1) return;
 
                 var asign = asigPorBomba[clave] || null;
                 var posLocal = posPorBomba[clave] || [];
-                var poseria = posLocal[0] || null;
+                var posLocalGestionada = posLocal.filter(function (p) { return txt(p.clavePosicion); })[0] || null;
+                var poseria = posLocalGestionada || posLocal[0] || null;
                 var asignPos = asign ? txt(asign.PosicionClave) : "";
                 var situacion = "ubicacion_sin_verificar";
-                var etiqueta = "Ubicación sin verificar";
+                var etiqueta = "Ubicaci?n sin verificar";
                 var posKey = "";
                 var tajo = "";
                 var lineaId = "";
@@ -720,6 +1178,10 @@
                 var destinoTipo = txt(asign && asign.DestinoTipo);
                 var destinoDetalle = txt(asign && asign.DestinoDetalle);
                 var fuente = "maestro";
+                var ubicacionLocal = "";
+                var ubicacionMaestro = "";
+                var ubicacionTexto = "";
+                var discrepancia = "";
 
                 if (clave === actual) {
                     situacion = "bomba_actual";
@@ -729,7 +1191,7 @@
                         var p = posPorClave[asignPos.toUpperCase()] || poseria;
                         tajo = txt(p && p.tajo) || tajoMaestro;
                         lineaId = txt(p && p.lineaId) || lineaMaestro;
-                        nivel = txt(p && p.nivel);
+                        nivel = p ? p.nivel : "";
                         posKey = asignPos;
                     } else if (poseria) {
                         tajo = poseria.tajo;
@@ -741,62 +1203,80 @@
                     if (asignPos || poseria) {
                         var mismaLinea = lineaDest && txt(lineaId).toUpperCase() === lineaDest;
                         situacion = mismaLinea ? "montada_misma_linea" : "montada_otra_linea";
-                        etiqueta = mismaLinea ? "Montada en esta línea" : "Montada en otra línea";
+                        etiqueta = mismaLinea ? "Montada en esta l?nea" : "Montada en otra l?nea";
                         fuente = "local";
-                    } else if (/^taller/i.test(destinoTipo)) {
-                        situacion = "taller"; etiqueta = "En taller"; fuente = "local";
+                        ubicacionLocal = [tajo, lineaId, nivel].filter(Boolean).join(" ? ");
+                    } else if (/^taller/i.test(destinoTipo) || /^reconstruccion/i.test(destinoTipo)
+                        || /^mtto\s*bombas/i.test(destinoTipo) || /^bodega/i.test(destinoTipo)) {
+                        situacion = "taller"; etiqueta = "En taller o almac?n"; fuente = "local";
+                        ubicacionLocal = [destinoTipo, destinoDetalle].filter(Boolean).join(" ? ");
                     } else if (/^almac/i.test(destinoTipo)) {
-                        situacion = "almacen"; etiqueta = "En almacén"; fuente = "local";
+                        situacion = "almacen"; etiqueta = "En almac?n"; fuente = "local";
+                        ubicacionLocal = [destinoTipo, destinoDetalle].filter(Boolean).join(" ? ");
                     } else if (/sin asignacion/i.test(destinoTipo)) {
-                        situacion = "sin_asignacion"; etiqueta = "Sin asignación"; fuente = "local";
-                    } else {
-                        situacion = "ubicacion_sin_verificar";
-                        etiqueta = "Ubicación sin verificar";
+                        situacion = "sin_asignacion"; etiqueta = "Sin asignaci?n"; fuente = "local";
+                        ubicacionLocal = [destinoTipo, destinoDetalle].filter(Boolean).join(" ? ");
                     }
-                } else if (/^taller/i.test(tajoMaestro) || /taller/i.test(txt(m.Referencia))) {
+                } else if (/^taller/i.test(tajoMaestro) || /^reconstruccion/i.test(tajoMaestro)
+                    || /^mtto\s*bombas/i.test(tajoMaestro) || /^bodega/i.test(tajoMaestro)
+                    || /taller/i.test(txt(m.Referencia))) {
+                    /* Ubicaciones externas de Ellipse que NO son una linea del
+                       desarrollo: taller, reconstruccion, mantenimiento o
+                       bodega. La bomba no esta "montada en otra linea": esta
+                       FUERA, y por eso exige confirmacion de liberacion. */
                     situacion = "taller";
-                    etiqueta = "En taller (maestro)";
+                    etiqueta = "En taller o almac?n (maestro)";
                     destinoDetalle = tajoMaestro || m.Referencia || "";
-                } else if (/^almac/i.test(tajoMaestro)) {
-                    situacion = "almacen"; etiqueta = "En almacén (maestro)";
+                    ubicacionMaestro = [tajoMaestro, m.Referencia].filter(Boolean).join(" ? ");
+                    ubicacionLocal = "";
+                } else if (/^almac/i.test(tajoMaestro) || /^bodega/i.test(tajoMaestro)) {
+                    situacion = "almacen"; etiqueta = "En almac?n (maestro)";
                     destinoDetalle = tajoMaestro;
+                    ubicacionMaestro = tajoMaestro;
                 } else if (est || tajoMaestro || lineaMaestro) {
-                    /* El maestro lo ubica en una estación/línea: está instalada
-                       o asociada. No se muestra como disponible directo. */
                     tajo = tajoMaestro;
                     lineaId = lineaMaestro;
                     lineaNom = lineaNombre[lineaMaestro.toUpperCase()] || "";
                     situacion = (lineaDest && lineaMaestro.toUpperCase() === lineaDest)
                         ? "montada_misma_linea" : "montada_otra_linea";
-                    etiqueta = "Montada en otra línea";
+                    etiqueta = etiquetaUbicacionMaestro(tajoMaestro, est);
                     fuente = "maestro";
+                    ubicacionMaestro = [est, lineaMaestro, tajoMaestro, m.Referencia].filter(Boolean).join(" ? ");
                 }
 
-                var discrepancia = "";
+                if (!ubicacionLocal) ubicacionLocal = [tajo, lineaId, nivel].filter(Boolean).join(" ? ");
+                if (!ubicacionMaestro) ubicacionMaestro = [est, lineaMaestro, tajoMaestro, m.Referencia].filter(Boolean).join(" ? ");
+                ubicacionTexto = ubicacionLocal
+                    ? (ubicacionMaestro && ubicacionMaestro !== ubicacionLocal
+                        ? ubicacionLocal + " ? Maestro: " + ubicacionMaestro
+                        : ubicacionLocal)
+                    : (ubicacionMaestro
+                        ? "Maestro: " + ubicacionMaestro
+                        : "Ubicaci?n sin verificar");
+
                 if (poseria && tajoMaestro && txt(poseria.tajo) &&
-                    txt(poseria.tajo).toUpperCase() !== tajoMaestro.toUpperCase()) {
+                    normalizarComparable(poseria.tajo) !== normalizarComparable(tajoMaestro)) {
                     discrepancia = "Maestro Ellipse: " + tajoMaestro
-                        + " | Asignación local: " + poseria.tajo;
+                        + " | Asignaci?n local: " + poseria.tajo;
                 }
                 if (asignPos && posLocal.length &&
                     !posLocal.some(function (p) {
                         return txt(p.clavePosicion).toUpperCase() === asignPos.toUpperCase();
                     })) {
-                    discrepancia = (discrepancia ? discrepancia + " · " : "")
-                        + "Asignación local apunta a " + asignPos + " sin fila de posición coincidente";
+                    discrepancia = (discrepancia ? discrepancia + " ? " : "")
+                        + "Asignaci?n local apunta a " + asignPos + " sin fila de posici?n coincidente";
+                }
+                if (posLocal.length > 1) {
+                    discrepancia = (discrepancia ? discrepancia + " ? " : "")
+                        + "La bomba aparece en " + posLocal.length
+                        + " posiciones locales: no se asigna ubicaci?n hasta conciliarlas";
+                    situacion = "ubicacion_sin_verificar";
+                    etiqueta = "Ubicaci?n contradictoria";
                 }
 
-                var permitido = false;
-                if (situacion === "sin_asignacion" || situacion === "ubicacion_sin_verificar"
-                    || situacion === "taller" || situacion === "almacen") {
-                    permitido = situacion !== "ubicacion_sin_verificar";
-                } else if (situacion === "montada_otra_linea") {
-                    permitido = true; /* requiere traslado explícito */
-                } else if (situacion === "montada_misma_linea") {
-                    permitido = false;
-                }
                 salida.push({
                     bomba: cod,
+                    titulo: txt(m.Title),
                     modelo: txt(m.ModeloBomba),
                     motor: txt(m.Motor),
                     tipoMotor: txt(m.TipoMotor),
@@ -804,16 +1284,20 @@
                     tajo: tajo || tajoMaestro,
                     lineaId: lineaId || lineaMaestro,
                     lineaNombre: lineaNom,
-                    nivel: nivel || txt(m.Posicion),
+                    nivel: nivel || numeroOTexto(m.Posicion),
                     posicion: posKey,
                     condicion: txt(m.EstadoBomba),
                     situacion: situacion,
                     etiqueta: etiqueta,
                     destinoTipo: destinoTipo,
                     destinoDetalle: destinoDetalle,
+                    ubicacionLocal: ubicacionLocal,
+                    ubicacionMaestro: ubicacionMaestro,
+                    ubicacionTexto: ubicacionTexto,
                     fuente: fuente,
                     discrepancia: discrepancia,
-                    seleccionDirecta: permitido,
+                    seleccionDirecta: situacion === "taller" || situacion === "almacen"
+                        || situacion === "sin_asignacion" || situacion === "montada_otra_linea",
                     requiereTraslado: situacion === "montada_otra_linea",
                     accionSugerida: situacion === "montada_otra_linea" ? "traslado"
                         : (situacion === "taller" || situacion === "almacen" || situacion === "sin_asignacion"
@@ -827,11 +1311,15 @@
             salida.sort(function (a, b) {
                 var oa = orden[a.situacion] || 9, ob = orden[b.situacion] || 9;
                 if (oa !== ob) return oa - ob;
-                return a.bomba.localeCompare(b.bomba);
+                return a.bomba.localeCompare(b.bomba, "es", { numeric: true });
             });
             return salida;
         }
-
+        function etiquetaUbicacionMaestro(tajoMaestro, est) {
+            if (tajoMaestro && est) return "Montada en " + tajoMaestro + " (" + est + ")";
+            if (tajoMaestro) return "Montada en " + tajoMaestro;
+            return "Asociada a " + (est || "estaci?n");
+        }
         return {
             clasificarCandidatos: clasificarCandidatos,
             ejecutar: ejecutar,
@@ -842,6 +1330,11 @@
             permisoValido: permisoValido,
             recursosOperacion: recursosOperacion,
             simularMigracion: simularMigracion,
+            analizarMigracion: analizarMigracion,
+            analizarMaestros: analizarMaestros,
+            identidadMaestro: identidadMaestro,
+            normalizarDestino: normalizarDestino,
+            clavePosicionDeFila: clavePosicionDeFila,
             CONDICIONES: CONDICIONES,
             DESTINOS: DESTINOS,
             TIPOS: TIPOS
@@ -851,6 +1344,12 @@
     var api = {
         crearEngine: crearEngine,
         codigoBomba: codigoBomba,
+        analizarMaestros: analizarMaestros,
+        identidadMaestro: identidadMaestro,
+        motivoExclusionMaestro: motivoExclusionMaestro,
+        esCodigoBombaValido: esCodigoBombaValido,
+        normalizarDestino: normalizarDestino,
+        clavePosicionDeFila: clavePosicionDeFila,
         CONDICIONES: CONDICIONES,
         DESTINOS: DESTINOS,
         TIPOS: TIPOS

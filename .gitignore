@@ -36,3 +36,8 @@ desktop.ini
 
 # Node (no se usa en este proyecto, pero por si acaso)
 node_modules/
+
+# Respaldos locales de SharePoint (se regeneran con Python; no se versionan)
+data/backup-montaje-*.json
+# Plan de migracion generado por tools/migrar-montaje.py
+data/migracion-plan.json

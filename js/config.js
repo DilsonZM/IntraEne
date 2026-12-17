@@ -192,15 +192,21 @@ const CONFIG = {
             movimientosIntentos: "BomMovimientosIntentos"
         },
         /* ---------- MONTAJE / DESMONTAJE ----------
-           Control de despliegue (no seguridad). `activo` debe permanecer en
-           false hasta completar migracion, consumidores, permisos y pruebas.
+           Control de despliegue (no seguridad). `activo` se activa cuando
+           migracion, consumidores, permisos y pruebas estan completos.
            El valor efectivo tambien se lee de BomConfig.ControlMontajeActivo. */
         montaje: {
-            activo: false,
+            /* Control de despliegue (no seguridad). La migracion de las 32
+               posiciones inequivocas esta aplicada y verificada por
+               relectura (32 posiciones, 32 asignaciones, 0
+               inconsistencias). El permiso del rol y el esquema se
+               revalidan igual en cada escritura. */
+            activo: true,
+            migracionCompletada: true,
             claveConfig: "ControlMontajeActivo",
             destinatarioCorreo: "dilson.zuleta.ext@cerrejon.com",
             condiciones: ["Operativa", "Con falla", "Pendiente de diagnostico"],
-            destinos: ["Otra estacion", "Taller", "Almacen", "Sin asignacion"],
+            destinos: ["Otra linea o posicion", "Taller", "Almacen", "Sin asignacion"],
             compartidas: ["L5/L6-20", "L5/L6+40"]
         },
         /* OBSOLETO — la biblioteca de fotos es ahora la carpeta

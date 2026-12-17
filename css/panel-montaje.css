@@ -2,6 +2,115 @@
    MONTAJE Y DESMONTAJE - estilos de la pestana de Administracion
    Paleta corporativa: blanco, negro, gris claro, teal, azul medio.
    ============================================================================ */
+/* ---------- Selector de acciones (modal de modo estado) ----------
+   Antes estas reglas no existian y el modal heredaba botones nativos del
+   navegador: se veian como rectangulos grises enormes. */
+.rd-montaje-acciones-modal { width: min(520px, 94vw); max-width: 520px; }
+.rd-montaje-accion {
+    display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px;
+    padding: 12px 14px; border: 1px solid #d7dce2; border-radius: 11px;
+    background: #fff; color: #000; font: inherit; font-size: .92rem; font-weight: 600;
+    text-align: left; cursor: pointer; transition: border-color .15s, background .15s;
+}
+.rd-montaje-accion:hover { border-color: #00AFAA; background: #f4fdfc; }
+.rd-montaje-accion:focus-visible { outline: 2px solid #00649E; outline-offset: 2px; }
+.rd-montaje-accion i {
+    flex: 0 0 30px; width: 30px; height: 30px; display: inline-flex; align-items: center;
+    justify-content: center; border-radius: 8px; background: #e9fbfa;
+    color: #00649E; font-size: .9rem;
+}
+/* El cuerpo del modal NO es rejilla: si lo fuera, sus filas se reparten
+   el alto disponible y las tres acciones quedan en cajas enormes. El
+   contenido real va en `.rd-montaje-acciones`, que es la rejilla. */
+.rd-montaje-acciones-modal .rd-modal-cuerpo {
+    display: block; overflow-y: auto; padding: 12px 14px;
+    flex: 0 1 auto;
+}
+.rd-montaje-acciones-modal .rd-montaje-acciones {
+    display: grid; grid-template-columns: 1fr; gap: 8px; margin-bottom: 0;
+    align-content: start;
+}
+.rd-montaje-acciones-modal .rd-montaje-vacio { margin: 0; }
+@media (max-width: 480px) {
+    .rd-montaje-accion { min-height: 48px; padding: 10px 12px; font-size: .88rem; }
+}
+
+/* ---------- Panel contextual de reemplazo / desmontaje ---------- */
+.rd-montaje-modal { width: min(860px, 96vw); max-width: 860px; }
+.rd-montaje-cuerpo {
+    display: block; overflow-y: auto; padding: 14px 16px;
+    background: #fff;
+}
+.rd-montaje-contexto {
+    background: #EDEDED; border: 1px solid #d7dce2; border-radius: 10px;
+    padding: 9px 12px; font-size: .84rem; color: #1f2937; margin-bottom: 10px;
+}
+.rd-montaje-contexto b { color: #000; }
+.rd-montaje-buscador { margin-bottom: 10px; }
+.rd-montaje-buscador input {
+    width: 100%; height: 42px; padding: 0 12px; border: 1px solid #cbd2da;
+    border-radius: 10px; font: inherit; font-size: .9rem; background: #fff;
+}
+.rd-montaje-buscador input:focus { outline: 2px solid #00649E; outline-offset: 1px; border-color: #00649E; }
+.rd-montaje-lista {
+    display: grid; grid-template-columns: 1fr; gap: 8px;
+    max-height: 46vh; overflow-y: auto; padding: 2px; margin-bottom: 12px;
+}
+.rd-montaje-cand {
+    display: block; width: 100%; text-align: left; padding: 10px 12px;
+    border: 1px solid #d7dce2; border-radius: 10px; background: #fff;
+    color: #000; font: inherit; cursor: pointer;
+    transition: border-color .15s, background .15s;
+}
+.rd-montaje-cand:hover:not([disabled]) { border-color: #00AFAA; background: #f4fdfc; }
+.rd-montaje-cand:focus-visible { outline: 2px solid #00649E; outline-offset: 2px; }
+.rd-montaje-cand[disabled] { cursor: not-allowed; opacity: .62; background: #f6f7f8; }
+.rd-montaje-cand-top {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; flex-wrap: wrap;
+}
+.rd-montaje-cand-top b { font-size: .95rem; color: #000; }
+.rd-montaje-cand-sit {
+    display: inline-block; padding: 2px 8px; border-radius: 999px;
+    font-size: .69rem; font-weight: 700; letter-spacing: .2px;
+    background: #EDEDED; color: #374151; white-space: nowrap;
+}
+.rd-montaje-cand.is-montada_otra_linea .rd-montaje-cand-sit { background: #e7f0f8; color: #00649E; }
+.rd-montaje-cand.is-montada_misma_linea .rd-montaje-cand-sit { background: #efe9f4; color: #763F84; }
+.rd-montaje-cand.is-taller .rd-montaje-cand-sit { background: #fff3e6; color: #9a5b00; }
+.rd-montaje-cand.is-almacen .rd-montaje-cand-sit { background: #e8f5ea; color: #256b2e; }
+.rd-montaje-cand.is-sin_asignacion .rd-montaje-cand-sit { background: #fdebe4; color: #a52f11; }
+.rd-montaje-cand.is-bomba_actual .rd-montaje-cand-sit { background: #EDEDED; color: #374151; }
+.rd-montaje-cand-meta { font-size: .78rem; color: #4b5563; margin-top: 3px; }
+.rd-montaje-cand-ubi { font-size: .78rem; color: #1f2937; margin-top: 4px; line-height: 1.35; }
+.rd-montaje-cand-ubi i { color: #00649E; margin-right: 3px; }
+.rd-montaje-discrepancia {
+    margin-top: 5px; padding: 4px 8px; border-radius: 7px;
+    background: #fff8e6; border: 1px solid #ead7a6; color: #5b4700; font-size: .74rem;
+}
+.rd-montaje-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 10px; margin-top: 12px;
+}
+.rd-montaje-campo { display: block; min-width: 0; }
+.rd-montaje-campo > span {
+    display: block; font-size: .76rem; font-weight: 700; color: #374151; margin-bottom: 4px;
+}
+.rd-montaje-campo input, .rd-montaje-campo select, .rd-montaje-campo textarea {
+    width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid #cbd2da;
+    border-radius: 9px; font: inherit; font-size: .88rem; background: #fff; color: #000;
+}
+.rd-montaje-campo textarea { resize: vertical; }
+.rd-montaje-campo input:focus, .rd-montaje-campo select:focus, .rd-montaje-campo textarea:focus {
+    outline: 2px solid #00649E; outline-offset: 1px; border-color: #00649E;
+}
+.rd-montaje-ancho { grid-column: 1 / -1; }
+@media (max-width: 640px) {
+    .rd-montaje-modal { width: 100%; max-width: 100%; }
+    .rd-montaje-grid { grid-template-columns: 1fr; }
+    .rd-montaje-lista { max-height: 40vh; }
+}
+
 .rd-montaje-cabecera {
     display: flex; align-items: flex-start; justify-content: space-between;
     gap: 12px; flex-wrap: wrap; margin-bottom: 14px;
@@ -130,3 +239,33 @@
     .rd-montaje-buscar-fila { flex-direction: column; }
     .rd-montaje-buscar-fila .rd-btn { width: 100%; }
 }
+
+
+/* ---------- Menu de acciones: vertical y horizontal ---------- */
+.rd-montaje-acciones-modal { width: min(460px, 94vw); max-width: 460px; }
+.rd-montaje-acciones-modal .rd-modal-cuerpo { padding: 12px 14px; }
+.rd-montaje-acciones-modal .rd-montaje-acciones {
+    display: grid; grid-template-columns: 1fr; gap: 8px;
+}
+.rd-montaje-acciones-modal .rd-montaje-accion { min-height: 48px; padding: 10px 12px; }
+.rd-montaje-acciones-modal .rd-modal-pie { padding: 9px 14px; }
+@media (orientation: landscape) and (min-width: 700px) {
+    .rd-montaje-acciones-modal { width: min(520px, 90vw); max-width: 520px; }
+}
+/* El modal contextual se ajusta al contenido y nunca excede la pantalla. */
+.rd-montaje-modal { max-height: calc(100dvh - 20px); }
+.rd-montaje-modal .rd-modal-cuerpo { max-height: calc(100dvh - 150px); overflow-y: auto; }
+.rd-montaje-modal .rd-modal-pie { flex-wrap: wrap; gap: 8px; }
+.rd-montaje-check { display: flex; align-items: flex-start; gap: 8px; font-size: .82rem; line-height: 1.35; }
+.rd-montaje-check input { width: 18px; height: 18px; flex: 0 0 auto; margin-top: 1px; }
+.rd-montaje-campo > .rd-montaje-check { font-weight: 400; margin-top: 4px; }
+/* Tarjeta de posicion vacante en el diagrama (SVG). */
+.rd-tarjeta-vacante-txt { font-size: 10.5px; font-weight: 800; fill: #8A6D00; letter-spacing: .2px; }
+.rd-bomba-vacante { cursor: pointer; }
+.rd-matriz-vacante { font-size: .72rem; font-weight: 700; cursor: pointer; }
+
+/* Altura del modal de acciones: se ajusta al contenido (tres filas
+   compactas), sin estirar. En vertical y en horizontal se comporta igual. */
+.rd-montaje-acciones-modal { height: auto; max-height: calc(100dvh - 24px); }
+.rd-montaje-acciones-modal .rd-modal-cuerpo { flex: 0 1 auto; }
+.rd-montaje-acciones-modal .rd-modal-pie { flex: 0 0 auto; }

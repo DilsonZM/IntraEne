@@ -447,6 +447,12 @@
         permisos.tajoRestringido = !permisos.soloVista && !tajoPermitido(estado.tajo);
         if (permisos.tajoRestringido) permisos.puedeEscribir = false;
 
+        /* Un perfil que aún no puede escribir no debe recibir el menú de
+           montaje/desmontaje aunque el rol tenga la bandera. */
+        permisos.montajeHabilitado = permisos.cargado === true && !permisos.soloVista
+            && permisos.puedeGestionarMontajeYDesmontaje === true
+            && permisos.escrituraGlobal !== false && permisos.tajoRestringido !== true
+            && moduloMontajeActivoAhora();
         pintarPermisos();
         if (typeof reflejarMontajeAcciones === "function") {
             try { reflejarMontajeAcciones(); } catch (e) { /* noop */ }
@@ -985,6 +991,96 @@
         return out;
     }
 
+    /* ---------- Resolucion de POSICION REAL (v16.35) ----------
+       El diagrama identifica una bomba por codigo; la posicion fisica es la
+       fila de BomEstaciones. La clave estable es ClavePosicion (migrada) o,
+       si aun no se ha migrado, POS-<Id> SOLO para lectura. Para movimientos
+       se exige ClavePosicion real (migracion completada). */
+    function clavePosicionDeFilaEstacion(f) {
+        if (!f) return "";
+        var c = String(f.ClavePosicion || "").trim();
+        if (c) return c;
+        return f.Id != null ? ("POS-" + f.Id) : "";
+    }
+    function filaEstacionMigrada(f) {
+        return !!(f && String(f.ClavePosicion || "").trim());
+    }
+    function bombaDeFilaEstacion(f) {
+        if (!f) return "";
+        if (filaEstacionMigrada(f)) return String(f.BombaInstalada == null ? "" : f.BombaInstalada).trim();
+        return String(f.Title || f.Equipo || "").trim();
+    }
+    function estacionesBombeoFilas() { return estacionesBombeoCache || []; }
+    function filasEstacionPorBomba(codigo) {
+        var cod = codigoNumerico(codigo);
+        if (!cod) return [];
+        return estacionesBombeoFilas().filter(function (f) {
+            var b = codigoNumerico(bombaDeFilaEstacion(f));
+            return b === cod;
+        });
+    }
+    /* Resuelve la posicion real de una bomba del diagrama.
+       Prioridad:
+         1) ClavePosicion estable que traiga el equipo del modelo (`b.posicionClave`).
+         2) Fila migrada cuya BombaInstalada coincide con el codigo.
+         3) Fila legacy cuyo Title/Equipo coincide (solo lectura; no habilitada
+            para movimientos porque no tiene ClavePosicion).
+       Si hay mas de una fila candidata (p.ej. 5000228 en CRS y RETENCION)
+       devuelve `{ambigua:true, candidatas}` sin elegir a ciegas: la
+       seleccion exige tajo/linea/nivel del diagrama. */
+    function resolverPosicionEstacion(b) {
+        if (!b) return { ok: false, motivo: "Bomba no indicada." };
+        var cod = codigoNumerico(b.codigo);
+        var filas = estacionesBombeoFilas();
+        var clave = String(b.posicionClave || "").trim();
+        if (clave) {
+            var porClave = filas.filter(function (f) { return clavePosicionDeFilaEstacion(f) === clave; })[0];
+            if (porClave) return { ok: true, fila: porClave, migrada: filaEstacionMigrada(porClave) };
+        }
+        var cands = filasEstacionPorBomba(cod);
+        if (!cands.length) {
+            return { ok: false, motivo: "No hay fila en BomEstaciones para la bomba " + cod + "." };
+        }
+        if (cands.length > 1) {
+            var tajo = normalizarClaveTajo(estado.tajo || "");
+            var linea = String(b.lineaTramo || "").trim().toUpperCase();
+            var nivel = String(b.nivel || "").trim().toUpperCase();
+            var porContexto = cands.filter(function (f) {
+                var ft = normalizarClaveTajo(f.Tajo || "");
+                var fl = String(f.LineaId || "").trim().toUpperCase();
+                var fn = String(f.Nivel == null ? "" : f.Nivel).trim().toUpperCase();
+                if (tajo && ft && ft !== tajo) return false;
+                if (linea && fl && fl !== linea) return false;
+                if (nivel && fn && fn !== nivel) return false;
+                return true;
+            });
+            if (porContexto.length === 1) return { ok: true, fila: porContexto[0], migrada: filaEstacionMigrada(porContexto[0]) };
+            return { ok: false, ambigua: true, candidatas: cands,
+                motivo: "La bomba " + cod + " aparece en " + cands.length + " filas de BomEstaciones y el contexto del diagrama no permite elegir una sola." };
+        }
+        return { ok: true, fila: cands[0], migrada: filaEstacionMigrada(cands[0]) };
+    }
+    function posicionActualDeFila(f) {
+        var clave = clavePosicionDeFilaEstacion(f);
+        return { clavePosicion: clave, claveGuardada: String(f.ClavePosicion || "").trim(),
+            migrada: filaEstacionMigrada(f),
+            tajo: String(f.Tajo || "").trim(), lineaId: String(f.LineaId || "").trim(),
+            nivel: f.Nivel == null ? "" : String(f.Nivel), estado: String(f.Estado || "").trim(),
+            estacionBombeo: String(f.EstacionBombeo || "").trim(),
+            bombaInstalada: bombaDeFilaEstacion(f) };
+    }
+    function clavePosicionDeBomba(b) {
+        var r = resolverPosicionEstacion(b);
+        return r && r.ok ? clavePosicionDeFilaEstacion(r.fila) : "";
+    }
+    /* Posicion que el diagrama declara para una bomba del modelo: la clave
+       de la fila real si existe; si no, la posicion abstracta (linea/nivel)
+       que usa CONFIG. */
+    function posicionAbstractaDeBomba(b) {
+        return [String(b.lineaTramo || "").trim(), String(b.nivel || "").trim()]
+            .filter(Boolean).join("|");
+    }
+
     /* Nivel de un recorrido. El de las bombas es el que manda. */
     function nivelDeRecorrido(r) {
         return (r.bombas && r.bombas[0] && r.bombas[0].nivel) || "";
@@ -1078,6 +1174,11 @@
     var estadoEstacionPorBomba = Object.create(null);
     var estadoEstacionCargado = false;
     var estadoEstacionCargando = null;
+    /* Filas completas de BomEstaciones de la ultima lectura. Las usan la
+       resolucion de posicion, los consumidores y la vista previa de montaje.
+       Una fila migrada (ClavePosicion presente) manda con BombaInstalada:
+       vacia = posicion vacante. Sin ClavePosicion es fila legacy. */
+    var estacionesBombeoCache = [];
 
     function indiceEstadoEstacion() {
         return estadoEstacionPorBomba;
@@ -1094,6 +1195,7 @@
         }
         estadoEstacionCargando = api.getEstacionesBombeo().then(function (lista) {
             var arr = Array.isArray(lista) ? lista : (lista && lista.value) || [];
+            estacionesBombeoCache = arr.slice();
             var idx = Object.create(null);
             arr.forEach(function (f) {
                 if (!f) return;
@@ -1126,6 +1228,7 @@
         estadoEstacionCargado = false;
         estadoEstacionCargando = null;
         estadoEstacionPorBomba = Object.create(null);
+        estacionesBombeoCache = [];
     }
 
     /* Fija en el índice el estado ya CONFIRMADO por relectura en SharePoint
@@ -1377,17 +1480,72 @@
         var turnoModelo = (estado.modo === "horas")
             ? normalizarTurno(estado.turno) : "";
 
+        /* Posicion real de cada bomba configurada en la geometria. Una fila
+           migrada manda: si BombaInstalada esta vacia, la posicion es
+           VACANTE y no se pinta la bomba anterior. Una fila no migrada
+           conserva la lectura legacy. Las filas se leen una sola vez para
+           todo el modelo. */
+        var filasEst = estacionesBombeoFilas();
+        function filaDePunto(b) {
+            var codGeo = codigoNumerico(b.codigo);
+            var linea = String(b.linea || "").trim().toUpperCase();
+            var nivel = String(b.nivel || "").trim().toUpperCase();
+            var tajoClave = normalizarClaveTajo(tajo);
+            function coincidePosicion(f) {
+                var ft = normalizarClaveTajo(f.Tajo || "");
+                var fl = String(f.LineaId || "").trim().toUpperCase();
+                var fn = String(f.Nivel == null ? "" : f.Nivel).trim().toUpperCase();
+                if (tajoClave && ft && ft !== tajoClave) return false;
+                if (linea && fl && fl !== linea) return false;
+                if (nivel && fn && fn !== nivel) return false;
+                return true;
+            }
+            /* 1) Fila migrada: manda la posicion fisica (tajo/linea/nivel),
+               NO el codigo de la geometria. Si la posicion fue reemplazada,
+               la fila trae la bomba actual; si esta vacia, es vacante. */
+            var migradas = filasEst.filter(function (f) {
+                return filaEstacionMigrada(f) && coincidePosicion(f);
+            });
+            if (migradas.length) {
+                /* Si hay varias coincidencias (p.ej. EWP L5/L6 comparten
+                   posicion fisica), se prefiere la que tenga la bomba
+                   codificada en la geometria; si no, la primera. */
+                var porCodigo = migradas.filter(function (f) {
+                    return codigoNumerico(bombaDeFilaEstacion(f)) === codGeo;
+                })[0];
+                return porCodigo || migradas[0];
+            }
+            /* 2) Fila legacy: se conserva la identidad por Title/Equipo. */
+            return filasEst.filter(function (f) {
+                if (filaEstacionMigrada(f)) return false;
+                var fb = codigoNumerico(bombaDeFilaEstacion(f));
+                return fb && fb === codGeo && coincidePosicion(f);
+            })[0] || filasEst.filter(function (f) {
+                if (filaEstacionMigrada(f)) return false;
+                return codigoNumerico(bombaDeFilaEstacion(f)) === codGeo;
+            })[0] || null;
+        }
         var lineas = recs.map(function (r) {
             var equipos = (r.bombas || []).map(function (b) {
-                var cod = codigoNumerico(b.codigo);
+                var filaPos = filaDePunto(b);
+                var posClave = filaPos ? clavePosicionDeFilaEstacion(filaPos) : "";
+                var vacante = !!(filaPos && filaEstacionMigrada(filaPos)
+                    && !String(filaPos.BombaInstalada || "").trim());
+                var codigoActual = filaPos && filaEstacionMigrada(filaPos)
+                    ? String(filaPos.BombaInstalada || "").trim()
+                    : String(b.codigo || "");
+                var cod = vacante ? codigoNumerico(b.codigo) : codigoNumerico(codigoActual);
                 if (fechaHistorica) {
                     var res = resolverEstadoBombaEnFecha(cod, fechaHistorica, turnoModelo);
                     var api = window.SPApi;
                     var codMotivoH = res.motivo || "";
                     return {
                         codigo: cod,
-                        codigoCompleto: String(b.codigo || ""),
+                        codigoCompleto: codigoActual,
                         posicion: String(b.codigo || "").split("-")[0] || "",
+                        posicionClave: posClave,
+                        filaEstacionId: filaPos ? filaPos.Id : null,
+                        vacante: vacante,
                         nivel: b.nivel || "",
                         /* Nivel DECLARADO por el recorrido en `CONFIG`, sin el
                            enriquecido de `BomEstaciones`. Lo usa el filtro de
@@ -1396,8 +1554,8 @@
                            nivel para esa bomba». */
                         nivelDeclarado: String(b.nivel || "").trim(),
                         lineaTramo: b.linea || "",
-                        estado: res.etiqueta || ETQ_NO_REPORTADO,
-                        estadoNorm: res.norm,
+                        estado: vacante ? "" : (res.etiqueta || ETQ_NO_REPORTADO),
+                        estadoNorm: vacante ? "" : res.norm,
                         /* La condición de comisionamiento es ADMINISTRATIVA y
                            vigente, no histórica: una bomba en proceso sigue
                            sin poder capturar horas aunque se consulte una
@@ -1422,8 +1580,11 @@
                 var api2 = window.SPApi;
                 return {
                     codigo: cod,
-                    codigoCompleto: String(b.codigo || ""),
+                    codigoCompleto: codigoActual,
                     posicion: String(b.codigo || "").split("-")[0] || "",
+                    posicionClave: posClave,
+                    filaEstacionId: filaPos ? filaPos.Id : null,
+                    vacante: vacante,
                     nivel: nivelConfiguradoBomba(cod, b.nivel),
                     /* Nivel DECLARADO por el recorrido en `CONFIG` (sin el
                        enriquecido de `BomEstaciones`). El filtro de recorridos
@@ -1432,8 +1593,8 @@
                        EWP pasa de 6 a 8 columnas. */
                     nivelDeclarado: String(b.nivel || "").trim(),
                     lineaTramo: b.linea || "",
-                    estado: e.estado || "sin estado",
-                    estadoNorm: normalizarEstado(e.estado),
+                    estado: vacante ? "" : (e.estado || "sin estado"),
+                    estadoNorm: vacante ? "" : normalizarEstado(e.estado),
                     /* Condición administrativa de BomEstaciones: `en proceso`
                        significa pendiente de comisionamiento. Se acepta tanto
                        la clave normalizada (`EstadoEstacion`) como el `Estado`
@@ -1514,9 +1675,16 @@
         var bombas = [];
         lineas.forEach(function (l) {
             l.equipos.forEach(function (e) {
+                /* Una posicion VACANTE no es una bomba: se dibuja en el
+                   diagrama/matriz, pero no entra en `bombas` (horas,
+                   reportes, indicadores y conteos no deben incluirla). */
+                if (e.vacante) return;
                 if (!porCodigo[e.codigo]) {
                     porCodigo[e.codigo] = {
                         codigo: e.codigo,
+                        posicionClave: e.posicionClave || "",
+                        filaEstacionId: e.filaEstacionId != null ? e.filaEstacionId : null,
+                        vacante: !!e.vacante,
                         nivel: e.nivel,
                         estado: e.estado,
                         estadoNorm: e.estadoNorm,
@@ -2033,7 +2201,9 @@
         }
         var api = window.SPApi;
         if (api && typeof api.estadoLineaDesdeBombas === "function") {
-            var r = api.estadoLineaDesdeBombas((m.equipos || []).map(function (e) {
+            var r = api.estadoLineaDesdeBombas((m.equipos || []).filter(function (e) {
+                return !e.vacante;
+            }).map(function (e) {
                 return { estado: e.estado };
             }), m.estadoBase);
             return {
@@ -2047,6 +2217,7 @@
         /* Respaldo local si la capa compartida no está disponible. */
         var cuenta = { down: 0, standby: 0, operativo: 0, otro: 0 };
         (m.equipos || []).forEach(function (e) {
+            if (e.vacante) return;
             var n = normalizarEstado(e.estado);
             if (n === "down") cuenta.down++;
             else if (n === "standby") cuenta.standby++;
@@ -2129,13 +2300,23 @@
 
         /* ---- Nodos: una entrada por bomba ÚNICA ---- */
         var nodos = Object.create(null);
+        /* Clave de nodo: codigo de bomba, salvo POSICION VACANTE, que usa la
+           clave estable de posicion para no colisionar con la bomba anterior
+           ni con otra posicion vacante. */
+        function claveNodoEquipo(e) {
+            return e.vacante ? ("VAC:" + (e.posicionClave || (e.lineaTramo || "") + "|" + (e.nivel || ""))) : e.codigo;
+        }
         modelos.forEach(function (m, i) {
             m.equipos.forEach(function (e) {
                 var nivel = nivelTexto(e.nivel, e.posicion);
-                var n = nodos[e.codigo];
+                var claveN = claveNodoEquipo(e);
+                var n = nodos[claveN];
                 if (!n) {
-                    n = nodos[e.codigo] = {
+                    n = nodos[claveN] = {
                         codigo: e.codigo,
+                        claveNodo: claveN,
+                        vacante: !!e.vacante,
+                        posicionClave: e.posicionClave || "",
                         nivel: nivel,
                         x: colX[nivel] != null ? colX[nivel] : COL_X0,
                         y: carrilY[i],
@@ -2179,8 +2360,9 @@
         var secuencias = modelos.map(function (m) {
             var seq = [];
             m.equipos.forEach(function (e) {
-                if (seq.length && seq[seq.length - 1] === e.codigo) return;
-                seq.push(e.codigo);
+                var k = claveNodoEquipo(e);
+                if (seq.length && seq[seq.length - 1] === k) return;
+                seq.push(k);
             });
             return seq;
         });
@@ -2832,12 +3014,16 @@
         if (!svg.__clics) {
             svg.__clics = true;
             svg.addEventListener("click", function (ev) {
+                var gv = ev.target.closest ? ev.target.closest("[data-bomba-vacante]") : null;
+                if (gv) { abrirMontajeVacantePorClave(gv.getAttribute("data-bomba-vacante")); return; }
                 var g = ev.target.closest ? ev.target.closest("[data-bomba]") : null;
                 if (!g) return;
                 abrirModal(g.getAttribute("data-bomba"));
             });
             svg.addEventListener("keydown", function (ev) {
                 if (ev.key !== "Enter" && ev.key !== " ") return;
+                var gv = ev.target.closest ? ev.target.closest("[data-bomba-vacante]") : null;
+                if (gv) { ev.preventDefault(); abrirMontajeVacantePorClave(gv.getAttribute("data-bomba-vacante")); return; }
                 var g = ev.target.closest ? ev.target.closest("[data-bomba]") : null;
                 if (!g) return;
                 ev.preventDefault();
@@ -3301,10 +3487,15 @@
             var u = new URL(window.location.href);
             var bomba = String(u.searchParams.get("bomba") || "").trim();
             var evento = Number(u.searchParams.get("evento") || 0);
-            if (!bomba && !evento) return null;
+            /* Enlace de un MOVIMIENTO (correo de montaje/desmontaje):
+               `?movimiento=<ID>&bomba=<codigo>`. El movimiento vive en
+               BomMovimientosBombas y se muestra en una ficha propia. */
+            var movimiento = String(u.searchParams.get("movimiento") || "").trim();
+            if (!bomba && !evento && !movimiento) return null;
             return {
                 bomba: bomba,
                 eventoId: evento > 0 ? evento : 0,
+                movimientoId: movimiento,
                 /* Ficha abierta y tajo aplicado: se hace una sola vez. */
                 aplicado: false,
                 cargando: !!evento,
@@ -3407,6 +3598,82 @@
          · Abre la ficha de la bomba y destaca el evento en el historial.
        Si el evento no existe o no se puede leer, se muestra un mensaje claro
        y NO se abre el registro de otra bomba. */
+    /* ---------- FICHA DE MOVIMIENTO (enlace directo del correo) ----------
+       El correo de movimientos lleva a `Registro-Diario.aspx?movimiento=<ID>`.
+       Aqui se lee el movimiento de BomMovimientosBombas y se muestra su
+       ficha real: posicion, bomba que sale, bomba que entra, condicion,
+       destino, motivo, observaciones, OT, fechas, usuario y resultado. */
+    function pintarFichaMovimiento(mov) {
+        var modal = $("[data-rd-modal]");
+        if (!modal) return;
+        if (!mov) {
+            modal.innerHTML = '<div class="rd-modal-caja rd-modal-caja-estado" role="document">'
+                + '  <div class="rd-modal-head"><div class="rd-modal-head-txt">'
+                + '    <h2 class="rd-modal-titulo">Movimiento no disponible</h2>'
+                + '    <p class="rd-modal-meta">El movimiento no existe o no se pudo leer.</p>'
+                + '  </div><button type="button" class="rd-modal-cerrar" data-rd-cerrar aria-label="Cerrar">'
+                + '<i class="fas fa-times" aria-hidden="true"></i></button></div>'
+                + '  <div class="rd-modal-pie"><button type="button" class="rd-btn rd-btn-secundario" data-rd-cerrar>Cerrar</button></div>'
+                + "</div>";
+            modal.hidden = false;
+            document.body.classList.add("rd-modal-abierto");
+            return;
+        }
+        var d = [
+            ["Identificador", mov.Title],
+            ["Operacion", mov.TipoOperacion],
+            ["Posicion", mov.PosicionClave],
+            ["Tajo / Linea / Nivel", [mov.Tajo, mov.LineaId, mov.Nivel].filter(Boolean).join(" / ")],
+            ["Estacion de bombeo", mov.EstacionBombeo],
+            ["Bomba que sale", mov.BombaRetirada],
+            ["Bomba que entra", mov.BombaInstalada],
+            ["Origen de la entrante", mov.OrigenBombaInstalada],
+            ["Condicion al retirar", mov.CondicionRetiro],
+            ["Destino", [mov.DestinoTipo, mov.DestinoDetalle || mov.DestinoEstacion].filter(Boolean).join(" ? ")],
+            ["Motivo", mov.MotivoDescripcion],
+            ["Observaciones", mov.Observaciones],
+            ["Referencia OT", mov.ReferenciaOT],
+            ["Fecha efectiva", mov.FechaEfectiva],
+            ["Fecha de registro", mov.FechaRegistro],
+            ["Usuario responsable", mov.UsuarioResponsable],
+            ["Resultado", mov.Resultado],
+            ["Detalle", mov.DetalleResultado],
+            ["Correo", mov.CorreoEstado]
+        ].filter(function (x) { return x[1]; });
+        modal.innerHTML = '<div class="rd-modal-caja rd-modal-caja-estado" role="document">'
+            + '  <div class="rd-modal-head"><div class="rd-modal-head-txt">'
+            + '    <h2 class="rd-modal-titulo">Movimiento ' + escapar(mov.Title) + '</h2>'
+            + '    <p class="rd-modal-meta">' + escapar(mov.TipoOperacion || "") + " ? "
+            + escapar(mov.Resultado || "") + '</p>'
+            + '  </div><button type="button" class="rd-modal-cerrar" data-rd-cerrar aria-label="Cerrar">'
+            + '<i class="fas fa-times" aria-hidden="true"></i></button></div>'
+            + '  <div class="rd-modal-cuerpo"><div class="rd-montaje-ficha">'
+            + d.map(function (x) {
+                return "<div><span>" + escapar(x[0]) + "</span><b>" + escapar(x[1]) + "</b></div>";
+            }).join("")
+            + "</div></div>"
+            + '  <div class="rd-modal-pie"><button type="button" class="rd-btn rd-btn-secundario" data-rd-cerrar>Cerrar</button></div>'
+            + "</div>";
+        modal.hidden = false;
+        modal.removeAttribute("aria-hidden");
+        document.body.classList.add("rd-modal-abierto");
+    }
+
+    function resolverEnlaceMovimiento() {
+        if (!enlaceDirecto || !enlaceDirecto.movimientoId) return Promise.resolve();
+        var api = window.SPApi;
+        if (!api || typeof api.getMovimientoBombeo !== "function") return Promise.resolve();
+        return api.getMovimientoBombeo(enlaceDirecto.movimientoId).then(function (mov) {
+            if (!mov) {
+                pintarAvisoEnlace("El movimiento " + enlaceDirecto.movimientoId
+                    + " no esta disponible. No se abrio ningun registro.", false);
+                return;
+            }
+            enlaceDirecto.movimiento = mov;
+            pintarFichaMovimiento(mov);
+        });
+    }
+
     function resolverEnlaceDirecto() {
         if (!enlaceDirecto || enlaceDirecto.aplicado) return Promise.resolve();
         enlaceDirecto.aplicado = true;
@@ -3426,6 +3693,12 @@
                 return null;
             });
         };
+
+        /* Enlace de MOVIMIENTO: se resuelve la ficha del movimiento y NO se
+           toca el historial de estados. */
+        if (enlaceDirecto.movimientoId) {
+            return resolverEnlaceMovimiento();
+        }
 
         return buscarEvento().then(function (ev) {
             if (enlaceDirecto.error) {
@@ -4436,9 +4709,16 @@
             var contados = Object.create(null);
             var lineas = modelo.lineas.map(function (l) {
                 var equipos = l.equipos.filter(function (e) {
+                    if (e.vacante) return false;
                     if (!matrizFilBomba) return true;
                     return String(e.codigo) === String(matrizFilBomba);
                 }).map(function (e) {
+                    if (e.vacante) {
+                        return { codigo: e.codigo, corto: cortoCodigo(e.codigo),
+                            vacante: true, posicionClave: e.posicionClave || "",
+                            nivel: e.nivel, estado: { etiqueta: "", norm: "" }, clase: "vacante",
+                            noReportado: false, enCola: false };
+                    }
                     var est = estadoDeBombaMatriz(e.codigo, e.estado);
                     var noRep = !!est.noReportado;
                     var yaContado = !!contados[String(e.codigo)];
@@ -4479,7 +4759,7 @@
                    las bombas que SÍ tuvieron registro ese día: si todas están
                    «No reportado», el encabezado de la línea queda neutro en
                    lugar de mostrar un color de estado que ese día no existió. */
-                var conDato = equipos.filter(function (y) { return !y.noReportado; });
+                var conDato = equipos.filter(function (y) { return !y.noReportado && !y.vacante; });
                 var derivado;
                 if (!conDato.length) {
                     derivado = { clave: "sin", label: "No reportado" };
@@ -5386,6 +5666,19 @@
                             + "</div>";
                     }
                     var e = c.equipo;
+                    /* Posicion vacante migrada: ?Sin bomba instalada?, nunca
+                       Down ni el codigo anterior; no cuenta en indicadores. */
+                    if (e.vacante) {
+                        return '<button type="button" class="rd-matriz-celda rd-matriz-vacante"'
+                            + ' data-rd-matriz-vacante="' + escapar(e.posicionClave || "") + '"'
+                            + ' data-rd-matriz-tajo="' + escapar(t.tajo) + '"'
+                            + ' data-rd-matriz-linea="' + escapar(l0EsquemaPara(c, t)) + '"'
+                            + (c.span > 1 ? ' data-rd-matriz-span="' + c.span + '"' : "")
+                            + ' style="grid-column:' + (c.col + 2)
+                            + ' / span ' + c.span + ';background:#F8FAFB;color:#8A6D00;border:1px dashed #BEA791"'
+                            + ' title="' + escapar("Posicion vacante ? sin bomba instalada ? " + (e.posicionClave || "")) + '">'
+                            + "Sin bomba instalada</button>";
+                    }
                     /* «No reportado» tiene su propio color: gris muy claro
                        tirando a blanco, para no confundirse con un estado real
                        ni con el gris de «sin estado» del modo en vivo. */
@@ -5522,6 +5815,14 @@
         if (grid && !grid.__rdMatriz) {
             grid.__rdMatriz = true;
             grid.addEventListener("click", function (ev) {
+                var vac = ev.target.closest
+                    ? ev.target.closest("[data-rd-matriz-vacante]") : null;
+                if (vac) {
+                    if (estado.modo === "estado") {
+                        abrirMontajeVacantePorClave(vac.getAttribute("data-rd-matriz-vacante"));
+                    }
+                    return;
+                }
                 var celda = ev.target.closest
                     ? ev.target.closest("[data-rd-matriz-celda]") : null;
                 if (!celda) return;
@@ -7374,15 +7675,14 @@
     function moduloMontajeActivoAhora() {
         var cfg = (window.CONFIG || {});
         var m = cfg.montaje || (cfg.sharePoint && cfg.sharePoint.montaje) || {};
-        return m.activo === true;
+        return m.activo === true && m.migracionCompletada === true;
     }
 
     function puedeGestionarMontajeAhora() {
-        /* La bandera de despliegue apaga toda la experiencia nueva hasta
-           completar listas, migracion e integracion. Tener el permiso
-           guardado no habilita el modulo por si solo. */
-        return moduloMontajeActivoAhora()
-            && permisos.cargado === true && !permisos.soloVista
+        /* El permiso persistido habilita el menu y las vistas previas. La
+           escritura real sigue apagada por `moduloMontajeActivoAhora()` en
+           PanelMontaje.ejecutar() mientras falte migracion/activacion. */
+        return permisos.cargado === true && !permisos.soloVista
             && permisos.puedeGestionarMontajeYDesmontaje === true
             && permisos.escrituraGlobal !== false && tajoPermitido(estado.tajo);
     }
@@ -7398,18 +7698,28 @@
             + '      <p class="rd-modal-meta">' + escapar(nombreTajo(estado.tajo))
             + (b.lineas && b.lineas.length ? " · " + escapar(b.lineas.join(" / ")) : "")
             + (nivelTexto(b.nivel, "") ? " · " + escapar(nivelTexto(b.nivel, "")) : "")
+            + (function () {
+                var rp = resolverPosicionEstacion(b);
+                if (rp && rp.ok) {
+                    var cl = clavePosicionDeFilaEstacion(rp.fila);
+                    return " · " + escapar(cl + (rp.migrada ? "" : " (sin migrar)"));
+                }
+                return " · " + escapar((rp && rp.motivo) || "Posicion sin verificar");
+            })()
             + "</p>"
             + "    </div>"
             + '    <button type="button" class="rd-modal-cerrar" data-rd-cerrar aria-label="Cerrar">'
             + '<i class="fas fa-times" aria-hidden="true"></i></button>'
             + "  </div>"
-            + '  <div class="rd-modal-cuerpo rd-montaje-acciones">'
+            + '  <div class="rd-modal-cuerpo">'
+            + '   <div class="rd-montaje-acciones">'
             + '    <button type="button" class="rd-montaje-accion" data-rd-accion="estado">'
             + '      <i class="fas fa-exchange-alt" aria-hidden="true"></i><span>Cambiar estado</span></button>'
             + '    <button type="button" class="rd-montaje-accion" data-rd-accion="reemplazo">'
             + '      <i class="fas fa-sync-alt" aria-hidden="true"></i><span>Reemplazar bomba</span></button>'
             + '    <button type="button" class="rd-montaje-accion" data-rd-accion="desmontaje">'
             + '      <i class="fas fa-minus-circle" aria-hidden="true"></i><span>Desmontar bomba</span></button>'
+            + "   </div>"
             + "  </div>"
             + '  <div class="rd-modal-pie">'
             + '    <button type="button" class="rd-btn rd-btn-secundario" data-rd-cerrar>Cancelar</button>'
@@ -7441,14 +7751,56 @@
                     mostrarToast("El modulo de montaje no esta cargado.", "error"); return;
                 }
                 if (ev.stopPropagation) ev.stopPropagation();
-                window.PanelMontaje.abrir({ modo: tipo, bomba: b2 });
+                var posReal = resolverPosicionEstacion(b2);
+                window.PanelMontaje.abrir({
+                    modo: tipo, bomba: b2,
+                    posicion: posReal && posReal.ok ? Object.assign(posicionActualDeFila(posReal.fila), {
+                        id: posReal.fila.Id, titulo: posReal.fila.Title,
+                        _fila: posReal.fila
+                    }) : null,
+                    contextoPosicion: posReal && !posReal.ok ? posReal : null,
+                    tajoActual: estado.tajo
+                });
             });
         }
         modal.__bombaAcciones = b.codigo;
     }
 
+    function abrirMontajeVacantePorClave(clavePosicion) {
+        if (!clavePosicion) return;
+        var fila = estacionesBombeoFilas().filter(function (f) {
+            return clavePosicionDeFilaEstacion(f) === clavePosicion;
+        })[0];
+        if (!fila) {
+            mostrarToast("No se encontro la posicion " + clavePosicion + " en BomEstaciones.", "error");
+            return;
+        }
+        if (!filaEstacionMigrada(fila)) {
+            mostrarToast("Posicion no migrada: no se habilitan movimientos sobre ella.", "error");
+            return;
+        }
+        if (String(fila.BombaInstalada || "").trim()) {
+            mostrarToast("La posicion ya tiene una bomba instalada. Actualiza la vista.", "error");
+            return;
+        }
+        if (!puedeGestionarMontajeAhora()) {
+            mostrarToast("Tu rol no tiene permiso para gestionar montaje y desmontaje.", "error");
+            return;
+        }
+        if (!window.PanelMontaje || typeof window.PanelMontaje.abrir !== "function") {
+            mostrarToast("El modulo de montaje no esta cargado.", "error"); return;
+        }
+        var pos = Object.assign(posicionActualDeFila(fila), {
+            id: fila.Id, titulo: fila.Title,
+            nombre: fila.Nombre || "", lineaId: fila.LineaId || "",
+            nivel: fila.Nivel == null ? "" : String(fila.Nivel),
+            _fila: fila
+        });
+        window.PanelMontaje.abrir({ modo: "montaje", posicion: pos });
+    }
+
     function abrirMontajeEnVacante() {
-        if (!puedeGestionarMontajeAhora()) return;
+        if (!puedeGestionarMontajeAhora() || !moduloMontajeActivoAhora()) return;
         var api = window.SPApi;
         var repo = api && api.montajeRepo;
         if (!repo || !window.PanelMontaje) {
@@ -7465,7 +7817,8 @@
                 + '    <p class="rd-modal-meta">Selecciona la posicion destino</p></div>'
                 + '    <button type="button" class="rd-modal-cerrar" data-rd-cerrar aria-label="Cerrar">'
                 + '<i class="fas fa-times" aria-hidden="true"></i></button></div>'
-                + '  <div class="rd-modal-cuerpo rd-montaje-acciones">'
+                + '  <div class="rd-modal-cuerpo">'
+                + '   <div class="rd-montaje-acciones">'
                 + (vacantes.length ? vacantes.map(function (p) {
                     return '<button type="button" class="rd-montaje-accion" data-rd-vacante="'
                         + escapar(p.clavePosicion || ("POS-" + p.titulo)) + '">'
@@ -7474,6 +7827,7 @@
                         + (p.tajo ? " · " + escapar(p.tajo) : "")
                         + (p.lineaId ? " · " + escapar(p.lineaId) : "") + "</span></button>";
                 }).join("") : '<div class="rd-montaje-vacio">No hay posiciones vacantes registradas.</div>')
+                + "   </div>"
                 + "  </div>"
                 + '  <div class="rd-modal-pie"><button type="button" class="rd-btn rd-btn-secundario" data-rd-cerrar>Cancelar</button></div>'
                 + "</div>";
@@ -7508,7 +7862,8 @@
     function reflejarMontajeAcciones() {
         var accionesVac = $("[data-rd-montaje-acciones]");
         if (!accionesVac) return;
-        accionesVac.hidden = !(estado.modo === "estado" && puedeGestionarMontajeAhora());
+        accionesVac.hidden = !(estado.modo === "estado" && puedeGestionarMontajeAhora()
+            && moduloMontajeActivoAhora());
     }
 
     function cerrarModalEstado() {
@@ -10670,9 +11025,11 @@
 
         return api.getEstacionesBombeo().then(function (lista) {
             var fila = (lista || []).filter(function (it) {
-                var extraido = typeof api.codigoBombaDeTitulo === "function"
-                    ? api.codigoBombaDeTitulo(it.Title)
-                    : String(it.Title || "").replace(/\D/g, "").slice(-7);
+                var extraido = typeof api.codigoBombaDeEstacion === "function"
+                    ? api.codigoBombaDeEstacion(it)
+                    : (typeof api.codigoBombaDeTitulo === "function"
+                        ? api.codigoBombaDeTitulo(it.Title)
+                        : String(it.Title || "").replace(/\D/g, "").slice(-7));
                 return String(extraido) === cod;
             })[0];
             if (!fila || fila.Id == null) return false;
@@ -13488,6 +13845,14 @@
         /* Fuerza una relectura del rol (útil en pruebas y tras cambiar la
            fila de BomUsers). */
         recargarPermisos: cargarPermisos,
+        /* Igual para el permiso de montaje/desmontaje: permite COMPROBAR el
+           recorrido sin permiso (formulario habitual) sin cambiar el rol
+           real de SharePoint ni el rol guardado en el dispositivo. */
+        simularPermisoMontaje: function (valor) {
+            permisos.puedeGestionarMontajeYDesmontaje = valor === true;
+            try { reflejarMontajeAcciones(); } catch (e) { /* noop */ }
+            return permisos.puedeGestionarMontajeYDesmontaje;
+        },
         /* GESTIÓN del drawer: `panel-admin.js` la llama tras decidir si el
            botón de Administración se ve, para ocultar la sección entera
            cuando no queda ningún botón activo. */
@@ -13507,8 +13872,23 @@
             invalidarEstadoEstacion();
             var api = window.SPApi;
             if (api && typeof api.invalidarTodo === "function") api.invalidarTodo();
-            return cargarContexto(true);
+            invalidarCachesVista();
+            /* Relee BomEstaciones (posiciones y vacantes) antes de reconstruir
+               el modelo: sin esto, tras un movimiento el diagrama seguia
+               usando la bomba anterior. */
+            return cargarEstadoEstacion().catch(function () { return {}; })
+                .then(function () { return cargarContexto(true); });
         },
+        /* Costura de verificacion de posiciones y montaje (solo lectura). */
+        posicionDeBomba: function (codigo) {
+            var b = null;
+            (estado.bombas || []).forEach(function (x) {
+                if (String(x.codigo) === String(codigo)) b = x;
+            });
+            return b ? resolverPosicionEstacion(b) : { ok: false, motivo: "Bomba no encontrada en el diagrama." };
+        },
+        estacionesFilas: function () { return estacionesBombeoFilas().slice(); },
+        abrirMontajeVacante: abrirMontajeVacantePorClave,
         cerrarModalEstado: cerrarModalEstado,
         prepararModalMontaje: function () {
             var m = $("[data-rd-modal]");

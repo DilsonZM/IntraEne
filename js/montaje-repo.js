@@ -21,10 +21,49 @@
         var CONFIG = deps.CONFIG || (root.CONFIG || {});
         function lista(nombre) {
             var l = (CONFIG.sharePoint && CONFIG.sharePoint.lists) || {};
+            /* La clave de configuracion puede ser un GUID o un titulo. Se
+               devuelve TAL CUAL: es el nombre real de la lista en
+               SharePoint y el que usan las URLs y los tipos de item. */
             return l[nombre] || "";
         }
         function txt(v) { return String(v == null ? "" : v).trim(); }
         function esc(v) { return String(v == null ? "" : v).replace(/'/g, "''"); }
+        function codigoBomba(v) {
+            var s = txt(v);
+            var m = s.match(/(\d{7}(?:-\d)?)/);
+            return m ? m[1] : s;
+        }
+        function claveDeFila(f) {
+            f = f || {};
+            var c = txt(f.ClavePosicion || f.clavePosicion);
+            if (c) return c;
+            var id = f.Id || f.id || f.ID;
+            return id ? "POS-" + id : "";
+        }
+        function esActiva(f) {
+            return !!txt(f && f.ClavePosicion);
+        }
+
+        var camposCache = Object.create(null);
+        function leerCamposLista(nombreLista) {
+            var l = lista(nombreLista);
+            if (!l && nombreLista === "config") l = "BomConfig";
+            if (!l) return Promise.resolve(null);
+            if (Object.prototype.hasOwnProperty.call(camposCache, l)) {
+                return Promise.resolve(camposCache[l]);
+            }
+            return fetchJson("web/" + refLista(l) + "/fields?$select=InternalName", { cache: "no-store" })
+                .then(function (j) {
+                    var arr = (j && j.d && j.d.results) || [];
+                    var set = Object.create(null);
+                    arr.forEach(function (f) {
+                        if (f && f.InternalName) set[String(f.InternalName)] = true;
+                    });
+                    if (!Object.keys(set).length) return null;
+                    camposCache[l] = set;
+                    return set;
+                }).catch(function () { return null; });
+        }
 
         function postItem(nombreLista, cuerpo, etagOpcional) {
             var headers = {
@@ -40,29 +79,50 @@
             return fetchJson(url, { method: "POST", headers: headers, body: JSON.stringify(cuerpo) });
         }
 
-        function actualizarItem(nombreLista, id, datos) {
+        /* `nombreLista` es el nombre REAL de la lista en SharePoint (lo que
+           devuelve `lista()`), no la clave de configuracion: aqu? ya no se
+           vuelve a traducir. */
+        function actualizarItem(nombreLista, id, datos, etagOpcional) {
+            if (!id) return Promise.reject(new Error("No se puede actualizar un item sin Id."));
             var cuerpo = Object.assign({
-                "__metadata": { "type": "SP.Data." + lista(nombreLista).replace(/\s/g, "_") + "ListItem" }
+                "__metadata": { "type": "SP.Data." + String(nombreLista).replace(/\s/g, "_") + "ListItem" }
             }, datos);
             var headers = {
                 "X-RequestDigest": getDigest(),
                 "Content-Type": "application/json;odata=verbose",
                 "X-HTTP-Method": "MERGE",
-                "IF-MATCH": "*"
+                "IF-MATCH": etagOpcional || "*"
             };
-            var url = "web/" + refLista(lista(nombreLista)) + "/items(" + id + ")";
+            var url = "web/" + refLista(nombreLista) + "/items(" + id + ")";
             return fetchJson(url, { method: "POST", headers: headers, body: JSON.stringify(cuerpo) });
+        }
+
+        function eliminarItem(nombreLista, id) {
+            if (!id) return Promise.resolve({ ok: true });
+            return fetchJson("web/" + refLista(lista(nombreLista)) + "/items(" + id + ")", {
+                method: "POST",
+                headers: {
+                    "X-RequestDigest": getDigest(),
+                    "X-HTTP-Method": "DELETE",
+                    "IF-MATCH": "*"
+                }
+            });
+        }
+
+        function esConflictoEtag(error) {
+            var m = String((error && error.message) || error || "");
+            return !!(error && Number(error.status) === 412) || /HTTP\s*412|412\b/.test(m);
         }
 
         function crearItem(nombreLista, datos) {
             var cuerpo = Object.assign({
-                "__metadata": { "type": "SP.Data." + lista(nombreLista).replace(/\s/g, "_") + "ListItem" }
+                "__metadata": { "type": "SP.Data." + String(nombreLista).replace(/\s/g, "_") + "ListItem" }
             }, datos);
             var headers = {
                 "X-RequestDigest": getDigest(),
                 "Content-Type": "application/json;odata=verbose"
             };
-            var url = "web/" + refLista(lista(nombreLista)) + "/items";
+            var url = "web/" + refLista(nombreLista) + "/items";
             return fetchJson(url, { method: "POST", headers: headers, body: JSON.stringify(cuerpo) })
                 .then(function (r) {
                     var d = (r && r.d) || {};
@@ -73,9 +133,9 @@
         function getMaster(codigo) {
             var activos = lista("activos") || "BomActivos";
             return getListItemsResiliente(activos,
-                ["Title", "EstacionTittle", "Linea", "Posicion", "Referencia", "Bomba",
+                ["Title", "Linea", "Posicion", "Referencia", "Bomba",
                     "EstadoBomba", "ModeloBomba", "Motor", "Estacion", "Ubicacion",
-                    "TipoMotor", "UltimaAccion", "FechaMovimiento", "ReferenciaMovimiento"])
+                    "TipoMotor", "Activo", "TieneEstacion"])
                 .then(function (filas) {
                     var c = String(codigo || "").trim();
                     var f = (filas || []).filter(function (x) {
@@ -88,10 +148,11 @@
                         modelo: txt(f.ModeloBomba),
                         motor: txt(f.Motor),
                         tipoMotor: txt(f.TipoMotor),
-                        estacion: txt(f.Estacion || f.EstacionTittle),
+                        estacion: txt(f.Estacion),
                         linea: txt(f.Linea),
                         posicion: txt(f.Posicion),
                         ubicacion: txt(f.Ubicacion),
+                        referencia: txt(f.Referencia),
                         estadoBomba: txt(f.EstadoBomba)
                     };
                 });
@@ -101,29 +162,16 @@
             var est = lista("estaciones") || "BomEstaciones";
             return getListItemsResiliente(est,
                 ["Title", "Nombre", "ClavePosicion", "EstacionBombeo", "BombaInstalada",
-                    "Tajo", "LineaId", "Nivel", "Estado", "ReservaOperacionId"])
+                    "Tajo", "LineaId", "Nivel", "Estado", "ReservaOperacionId", "Equipo"])
                 .then(function (filas) {
                     var c = txt(clave);
+                    if (!c) return null;
                     var f = (filas || []).filter(function (x) {
-                        return txt(x.ClavePosicion) === c || txt(x.Title) === c
-                            || ("POS-" + txt(x.Title)) === c;
+                        if (txt(x.ClavePosicion) === c) return true;
+                        return String(x.Id) === String(c).replace(/^POS-/i, "");
                     })[0];
                     if (!f) return null;
-                    var tieneCampo = Object.prototype.hasOwnProperty.call(f, "BombaInstalada") && !!txt(f.ClavePosicion);
-                    var cod = "";
-                    if (tieneCampo) cod = txt(f.BombaInstalada);
-                    else {
-                        var m = txt(f.Title).match(/(\d{7}(?:-\d)?)/);
-                        cod = m ? m[1] : txt(f.Title);
-                    }
-                    return {
-                        id: f.Id, titulo: f.Title,
-                        clavePosicion: txt(f.ClavePosicion) || ("POS-" + txt(f.Title)),
-                        estacionBombeo: txt(f.EstacionBombeo), bombaInstalada: cod,
-                        tajo: txt(f.Tajo), lineaId: txt(f.LineaId), nivel: txt(f.Nivel),
-                        estado: txt(f.Estado), reservaOperacion: txt(f.ReservaOperacionId),
-                        __etag: (f.__metadata && f.__metadata.etag) || ""
-                    };
+                    return normalizarFilaPosicion(f);
                 });
         }
 
@@ -137,14 +185,15 @@
                     var b = txt(bomba);
                     var f = (filas || []).filter(function (x) {
                         return txt(x.Bomba) === b || txt(x.Title) === b;
-                    })[0];
+                    }).sort(function (x, y) { return Number(x.Id || 0) - Number(y.Id || 0); })[0];
                     if (!f) return null;
                     return {
                         id: f.Id, Bomba: txt(f.Bomba) || txt(f.Title),
                         PosicionClave: txt(f.PosicionClave), EstacionBombeo: txt(f.EstacionBombeo),
                         CondicionActual: txt(f.CondicionActual), DestinoTipo: txt(f.DestinoTipo),
                         DestinoDetalle: txt(f.DestinoDetalle), MovimientoVigenteId: txt(f.MovimientoVigenteId),
-                        FechaEfectiva: txt(f.FechaEfectiva), Version: txt(f.Version)
+                        FechaEfectiva: txt(f.FechaEfectiva), Version: txt(f.Version),
+                        __etag: (f.__metadata && f.__metadata.etag) || ""
                     };
                 });
         }
@@ -183,47 +232,72 @@
             return getListItemsResiliente(l, [
                 "Title", "ClaveIdempotencia", "TipoOperacion", "PosicionClave",
                 "PosicionOrigenClave", "PosicionDestinoClave", "BombaRetirada", "BombaInstalada",
-                "CondicionRetiro", "DestinoTipo", "DestinoDetalle", "DestinoEstacion",
-                "MotivoCodigo", "MotivoDescripcion", "Observaciones", "ReferenciaOT",
-                "FechaEfectiva", "Resultado"
+                "OrigenBombaInstalada", "CondicionRetiro", "DestinoTipo", "DestinoDetalle",
+                "DestinoEstacion", "MotivoCodigo", "MotivoDescripcion", "Observaciones",
+                "ReferenciaOT", "FechaEfectiva", "FechaRegistro", "UsuarioResponsable",
+                "AsignacionAntes", "AsignacionDespues", "SnapshotRetirada", "SnapshotInstalada",
+                "Resultado", "DetalleResultado", "CorreoEstado"
             ]).then(function (filas) {
                 return (filas || []).filter(function (x) { return txt(x.Title) === txt(id); })[0] || null;
             });
         }
 
+        function normalizarFilaPosicion(f) {
+            var migrada = esActiva(f);
+            return {
+                id: f.Id, titulo: txt(f.Title),
+                clavePosicion: claveDeFila(f),
+                claveGuardada: txt(f.ClavePosicion),
+                migrada: migrada,
+                validada: migrada,
+                estacionBombeo: txt(f.EstacionBombeo),
+                bombaInstalada: migrada ? txt(f.BombaInstalada)
+                    : codigoBomba(txt(f.Title) || txt(f.Equipo)),
+                tieneCampoBomba: true,
+                origen: txt(f.Tajo),
+                tajo: txt(f.Tajo), lineaId: txt(f.LineaId), nivel: txt(f.Nivel),
+                estado: txt(f.Estado), reservaOperacion: txt(f.ReservaOperacionId),
+                nombre: txt(f.Nombre),
+                __etag: (f.__metadata && f.__metadata.etag) || "",
+                crudo: f,
+                _raw: f
+            };
+        }
+
+        /* Posiciones movibles: solo filas migradas (con ClavePosicion). Una
+           fila sin ClavePosicion conserva su identidad legacy y sus
+           movimientos quedan bloqueados. */
         function listarPosiciones() {
             var est = lista("estaciones") || "BomEstaciones";
             return getListItemsResiliente(est,
                 ["Title", "Nombre", "ClavePosicion", "EstacionBombeo", "BombaInstalada",
-                    "Tajo", "LineaId", "Nivel", "Estado", "ReservaOperacionId"])
+                    "Tajo", "LineaId", "Nivel", "Estado", "ReservaOperacionId", "Equipo"])
                 .then(function (filas) {
-                    return (filas || []).map(function (f) {
-                        var tieneCampo = Object.prototype.hasOwnProperty.call(f, "BombaInstalada") && !!txt(f.ClavePosicion);
-                        var cod = "";
-                        if (tieneCampo) cod = txt(f.BombaInstalada);
-                        else {
-                            var m = txt(f.Title).match(/(\d{7}(?:-\d)?)/);
-                            cod = m ? m[1] : txt(f.Title);
-                        }
-                        return {
-                            id: f.Id, titulo: txt(f.Title),
-                            clavePosicion: txt(f.ClavePosicion) || ("POS-" + txt(f.Title)),
-                            estacionBombeo: txt(f.EstacionBombeo),
-                            bombaInstalada: cod,
-                            tieneCampoBomba: tieneCampo,
-                            tajo: txt(f.Tajo), lineaId: txt(f.LineaId), nivel: txt(f.Nivel),
-                            estado: txt(f.Estado), reservaOperacion: txt(f.ReservaOperacionId),
-                            __etag: (f.__metadata && f.__metadata.etag) || ""
-                        };
-                    });
+                    return (filas || []).filter(function (f) {
+                        return !!txt(f.ClavePosicion);
+                    }).map(normalizarFilaPosicion);
+                });
+        }
+
+        /* Todas las filas (migradas y no migradas) para diagnostico y para
+           resolver la posicion de una bomba legacy sin habilitar escrituras
+           sobre posiciones sin validar. */
+        function listarPosicionesTodas() {
+            var est = lista("estaciones") || "BomEstaciones";
+            return getListItemsResiliente(est,
+                ["Title", "Nombre", "ClavePosicion", "EstacionBombeo", "BombaInstalada",
+                    "Tajo", "LineaId", "Nivel", "Estado", "ReservaOperacionId", "Equipo"])
+                .then(function (filas) {
+                    return (filas || []).map(normalizarFilaPosicion);
                 });
         }
 
         function listarMaestros() {
             var activos = lista("activos") || "BomActivos";
             return getListItemsResiliente(activos,
-                ["Title", "EstacionTittle", "Linea", "Posicion", "Referencia", "Bomba",
-                    "EstadoBomba", "ModeloBomba", "Motor", "Estacion", "Ubicacion", "TipoMotor"])
+                ["Title", "Linea", "Posicion", "Referencia", "Bomba",
+                    "EstadoBomba", "ModeloBomba", "Motor", "Estacion", "Ubicacion", "TipoMotor",
+                    "Activo", "TieneEstacion"])
                 .then(function (filas) { return filas || []; });
         }
 
@@ -258,13 +332,16 @@
             var l = lista("asignacionesBombas") || "BomAsignacionesBombas";
             return getListItemsResiliente(l, [
                 "Title", "Bomba", "PosicionClave", "EstacionBombeo", "CondicionActual",
-                "DestinoTipo", "DestinoDetalle", "MovimientoVigenteId", "FechaEfectiva"
+                "DestinoTipo", "DestinoDetalle", "MovimientoVigenteId", "FechaEfectiva", "Version"
             ]);
         }
 
-        /* Reservas: se usa el campo ReservaOperacionId de la posicion y una
-           fila de asignacion con MovimientoVigenteId. El nucleo llama en orden
-           determinista y aqui se comprueba contra la relectura. */
+        /* Reservas por recurso:
+           - POS: ReservaOperacionId de la posicion en BomEstaciones.
+           - BOM: Version de la fila unica en BomAsignacionesBombas con el
+             formato RESERVA|<operacionId>. El ETag de la fila impide que dos
+             operaciones tomen la misma bomba a la vez. La reserva se libera
+             solo si sigue perteneciendo a la misma operacion. */
         function reservar(recurso, operacionId, usuario) {
             var partes = String(recurso).split(":");
             var tipo = partes[0], valor = partes.slice(1).join(":");
@@ -276,19 +353,51 @@
                     }
                     return actualizarItem(lista("estaciones"), p.id, {
                         ReservaOperacionId: operacionId
-                    }).then(function () { return { ok: true }; });
+                    }, p.__etag || "*").then(function () { return { ok: true }; })
+                        .catch(function (err) {
+                            if (esConflictoEtag(err)) return { ok: false, operacion: "" };
+                            throw err;
+                        });
                 });
             }
             var l = lista("asignacionesBombas") || "BomAsignacionesBombas";
-            return getAsignacion(valor).then(function (a) {
-                if (a && a.MovimientoVigenteId && a.MovimientoVigenteId !== operacionId) {
-                    return { ok: false, operacion: a.MovimientoVigenteId };
+            var marca = "RESERVA|" + operacionId;
+            function tomarFila(a) {
+                var v = txt(a.Version);
+                if (/^RESERVA\|/i.test(v) && v !== marca) {
+                    return { ok: false, operacion: v.split("|")[1] || "" };
                 }
+                return actualizarItem(l, a.id, { Version: marca }, a.__etag || "*")
+                    .then(function () { return { ok: true }; })
+                    .catch(function (err) {
+                        if (esConflictoEtag(err)) return { ok: false, operacion: "" };
+                        throw err;
+                    });
+            }
+            return getAsignacion(valor).then(function (a) {
+                if (a) return tomarFila(a);
                 return crearItem(l, {
                     Title: valor, Bomba: valor,
-                    PosicionClave: "", MovimientoVigenteId: operacionId,
-                    Version: operacionId
-                }).then(function () { return { ok: true }; });
+                    PosicionClave: "", MovimientoVigenteId: "", Version: marca
+                }).then(function (nuevo) {
+                    if (!nuevo.Id) return { ok: false, operacion: "" };
+                    return getListItemsResiliente(l, ["Id", "Title", "Bomba", "Version"])
+                        .then(function (filas) {
+                            var mismas = (filas || []).filter(function (x) {
+                                return txt(x.Bomba) === valor || txt(x.Title) === valor;
+                            }).sort(function (x, y) { return Number(x.Id || 0) - Number(y.Id || 0); });
+                            if (mismas.length && Number(mismas[0].Id) !== Number(nuevo.Id)) {
+                                return eliminarItem(l, nuevo.Id).then(function () {
+                                    var v = txt(mismas[0].Version);
+                                    return {
+                                        ok: false,
+                                        operacion: /^RESERVA\|/i.test(v) ? (v.split("|")[1] || "") : ""
+                                    };
+                                });
+                            }
+                            return { ok: true };
+                        });
+                });
             });
         }
 
@@ -297,11 +406,20 @@
             var tipo = partes[0], valor = partes.slice(1).join(":");
             if (tipo === "POS") {
                 return getPosicion(valor).then(function (p) {
-                    if (!p) return { ok: true };
-                    return actualizarItem(lista("estaciones"), p.id, { ReservaOperacionId: "" });
-                }).then(function () { return { ok: true }; });
+                    if (!p || p.reservaOperacion !== operacionId) return { ok: true };
+                    return actualizarItem(lista("estaciones"), p.id, { ReservaOperacionId: "" },
+                        p.__etag || "*").then(function () { return { ok: true }; })
+                        .catch(function () { return { ok: true }; });
+                });
             }
-            return Promise.resolve({ ok: true });
+            var l = lista("asignacionesBombas") || "BomAsignacionesBombas";
+            var marca = "RESERVA|" + operacionId;
+            return getAsignacion(valor).then(function (a) {
+                if (!a || txt(a.Version) !== marca) return { ok: true };
+                return actualizarItem(l, a.id, { Version: "" }, a.__etag || "*")
+                    .then(function () { return { ok: true }; })
+                    .catch(function () { return { ok: true }; });
+            });
         }
 
         function registrarIntento(intento) {
@@ -309,7 +427,7 @@
             return crearItem(l, {
                 Title: intento.operacionId + "-" + (intento.secuencia || 0) + "-" + (intento.accion || "OK"),
                 OperacionId: intento.operacionId,
-                Secuencia: intento.secuencia || 0,
+                Secuencia: String(intento.secuencia || 0),
                 Accion: intento.accion || "",
                 Resultado: intento.resultado || "",
                 Detalle: intento.detalle || "",
@@ -323,129 +441,324 @@
             return aplicarCambios(op, plan);
         }
 
+        function estadoVacante() {
+            /* `vacante` no es un valor del Choice BomEstaciones.Estado.
+               Escribirlo produciria HTTP 400. La posicion vacante se
+               representa con BombaInstalada vacia y Estado vacio (choice
+               admite vacio), nunca Down. */
+            return "";
+        }
+
         function aplicarCambios(op, plan) {
-            var est = lista("estaciones"), asi = lista("asignacionesBombas");
+            /* `actualizarItem` espera la CLAVE de configuracion de la lista
+               (no su nombre): "estaciones" -> CONFIG.sharePoint.lists.estaciones.
+               Pasar el nombre de la lista producia una URL vacia y el
+               movimiento no se guardaba. */
+            /* `est` es el NOMBRE real de la lista (lo que devuelve `lista()`),
+               no la clave de configuracion: `actualizarItem` ya no traduce y
+               lo usa para armar la URL y el tipo del item. */
+            var est = lista("estaciones") || "BomEstaciones";
+            var asi = lista("asignacionesBombas") || "BomAsignacionesBombas";
+            var posOrigen = plan.posOrigen || {};
+            var posDestino = plan.posDestino || {};
+            var retiradaClave = op.posicionRetiradaDestino || plan.posRetiradaDestinoClave || "";
+            var vacante = estadoVacante();
             var tareas = [];
-            var posOrigen = plan.posOrigen;
-            var posDestino = plan.posDestino;
-            if (op.tipoOperacion === "Desmontaje") {
-                tareas.push(actualizarItem(est, posOrigen.id, {
-                    BombaInstalada: "", Estado: "vacante"
+
+            function liberarOrigen(extraCondicion) {
+                if (!posOrigen.id) return;
+                tareas.push(actualizarItem(est, posOrigen.id, Object.assign({
+                    BombaInstalada: "", Estado: vacante
+                }, extraCondicion || {})));
+            }
+            function ocuparDestino(pos, bombaInstalada) {
+                if (!pos || !pos.id) return;
+                tareas.push(actualizarItem(est, pos.id, {
+                    BombaInstalada: bombaInstalada, Estado: "en proceso"
                 }));
+            }
+
+            if (op.tipoOperacion === "Desmontaje") {
+                liberarOrigen();
                 tareas.push(guardarAsignacion(op.bombaRetirada || posOrigen.bombaInstalada, {
                     PosicionClave: "", EstacionBombeo: posOrigen.estacionBombeo || "",
-                    CondicionActual: op.condicionRetiro || "", DestinoTipo: op.destinoTipo || "",
-                    DestinoDetalle: op.destinoDetalle || "", MovimientoVigenteId: op.id
-                }));
-            } else if (op.tipoOperacion === "Recuperacion") {
-                tareas.push(Promise.resolve({ ok: true }));
+                    CondicionActual: op.condicionRetiro || "",
+                    DestinoTipo: op.destinoTipo || "",
+                    DestinoDetalle: op.destinoDetalle || op.destinoEstacion || "",
+                    MovimientoVigenteId: op.id
+                }, op.id));
+                if (retiradaClave && posDestino && posDestino.id) {
+                    tareas.push(actualizarItem(est, posDestino.id, {
+                        BombaInstalada: op.bombaRetirada, Estado: "en proceso"
+                    }));
+                    tareas.push(guardarAsignacion(op.bombaRetirada, {
+                        PosicionClave: retiradaClave,
+                        EstacionBombeo: posDestino.estacionBombeo || "",
+                        CondicionActual: op.condicionEntrante || op.condicionRetiro || "",
+                        DestinoTipo: "", DestinoDetalle: "",
+                        MovimientoVigenteId: op.id
+                    }, op.id));
+                }
             } else if (op.tipoOperacion === "Traslado") {
-                tareas.push(actualizarItem(est, posOrigen.id, { BombaInstalada: "", Estado: "vacante" }));
-                tareas.push(actualizarItem(est, posDestino.id, {
-                    BombaInstalada: op.bombaInstalada, Estado: "en proceso"
-                }));
+                if (!op.origenExterno && posOrigen.id) liberarOrigen();
+                ocuparDestino(posDestino, op.bombaInstalada);
                 tareas.push(guardarAsignacion(op.bombaInstalada, {
                     PosicionClave: posDestino.clavePosicion || posDestino.titulo,
                     EstacionBombeo: posDestino.estacionBombeo || "",
-                    CondicionActual: "Operativa", DestinoTipo: "", DestinoDetalle: "",
+                    CondicionActual: op.condicionEntrante || "Operativa",
+                    DestinoTipo: "", DestinoDetalle: "",
                     MovimientoVigenteId: op.id
-                }));
+                }, op.id));
                 if (txt(op.bombaRetiradaDestino)) {
                     tareas.push(guardarAsignacion(op.bombaRetiradaDestino, {
                         PosicionClave: "",
                         EstacionBombeo: posDestino.estacionBombeo || "",
                         CondicionActual: op.condicionRetiro || "",
                         DestinoTipo: op.destinoTipo || "",
-                        DestinoDetalle: op.destinoDetalle || "",
+                        DestinoDetalle: op.destinoDetalle || op.destinoEstacion || "",
                         MovimientoVigenteId: op.id
-                    }));
+                    }, op.id));
                 }
             } else {
-                tareas.push(actualizarItem(est, posOrigen.id, {
-                    BombaInstalada: op.bombaInstalada, Estado: "en proceso"
-                }));
+                /* Montaje / Incorporacion / Reemplazo: entra en la posicion
+                   seleccionada. Si la retirada se envia a otra posicion
+                   confirmada, esa posicion se ocupa con la retirada. */
+                if (plan.posOrigenEntrante && plan.posOrigenEntrante.id
+                    && !plan.origenEntranteExterno) {
+                    tareas.push(actualizarItem(est, plan.posOrigenEntrante.id, {
+                        BombaInstalada: "", Estado: vacante
+                    }));
+                }
+                ocuparDestino(posOrigen, op.bombaInstalada);
                 if (op.bombaRetirada) {
                     tareas.push(guardarAsignacion(op.bombaRetirada, {
-                        PosicionClave: "", EstacionBombeo: posOrigen.estacionBombeo || "",
-                        CondicionActual: op.condicionRetiro || "", DestinoTipo: op.destinoTipo || "",
-                        DestinoDetalle: op.destinoDetalle || "", MovimientoVigenteId: op.id
-                    }));
+                        PosicionClave: retiradaClave || "",
+                        EstacionBombeo: retiradaClave && posDestino
+                            ? (posDestino.estacionBombeo || "")
+                            : (posOrigen.estacionBombeo || ""),
+                        CondicionActual: op.condicionRetiro || "",
+                        DestinoTipo: retiradaClave ? "" : (op.destinoTipo || ""),
+                        DestinoDetalle: retiradaClave ? "" : (op.destinoDetalle || op.destinoEstacion || ""),
+                        MovimientoVigenteId: op.id
+                    }, op.id));
                 }
                 tareas.push(guardarAsignacion(op.bombaInstalada, {
                     PosicionClave: posOrigen.clavePosicion || posOrigen.titulo,
                     EstacionBombeo: posOrigen.estacionBombeo || "",
-                    CondicionActual: "Operativa", DestinoTipo: "", DestinoDetalle: "",
+                    CondicionActual: op.condicionEntrante || "Operativa",
+                    DestinoTipo: "", DestinoDetalle: "",
                     MovimientoVigenteId: op.id
-                }));
+                }, op.id));
+                if (retiradaClave && posDestino && posDestino.id) {
+                    tareas.push(actualizarItem(est, posDestino.id, {
+                        BombaInstalada: op.bombaRetirada, Estado: "en proceso"
+                    }));
+                }
             }
-            return Promise.all(tareas).then(function () { return { ok: true }; });
+            return secuencial(tareas).then(function () { return { ok: true }; });
+        }
+
+        function secuencial(tareas) {
+            return tareas.reduce(function (p, t) {
+                return p.then(function () { return t; });
+            }, Promise.resolve());
         }
 
         function verificarOperacion(args) {
-            var op = args.operacion, plan = args.plan;
+            var op = args.operacion, plan = args.plan || {};
             var est = lista("estaciones");
             return getListItemsResiliente(est, ["Title", "ClavePosicion", "BombaInstalada", "Estado"])
                 .then(function (filas) {
                     function porClave(c) {
+                        c = txt(c);
                         return (filas || []).filter(function (x) {
-                            return txt(x.ClavePosicion) === txt(c) || txt(x.Title) === txt(c);
+                            return txt(x.ClavePosicion) === c;
                         })[0];
                     }
+                    function validarRetirada() {
+                        if (!txt(op.bombaRetirada)) return Promise.resolve(true);
+                        return getAsignacion(op.bombaRetirada).then(function (a) {
+                            if (!a) return true;
+                            return !txt(a.PosicionClave);
+                        });
+                    }
+                    function validarInstalada() {
+                        if (!txt(op.bombaInstalada)) return Promise.resolve(true);
+                        return getAsignacion(op.bombaInstalada).then(function (a) {
+                            return !!a && !!txt(a.PosicionClave);
+                        });
+                    }
+                    var retiradaClave = op.posicionRetiradaDestino || plan.posRetiradaDestinoClave || "";
+                    var verificado = false, detalle = null;
                     if (op.tipoOperacion === "Desmontaje") {
                         var p = porClave(op.posicionClave);
-                        return { ok: !!p && txt(p.BombaInstalada) === "", detalle: p || null };
-                    }
-                    if (op.tipoOperacion === "Traslado") {
+                        verificado = !!p && txt(p.BombaInstalada) === "";
+                        detalle = p || null;
+                        if (retiradaClave) {
+                            var pr = porClave(retiradaClave);
+                            verificado = verificado && !!pr && txt(pr.BombaInstalada) === op.bombaRetirada;
+                            detalle = { origen: p || null, destino: pr || null };
+                        }
+                    } else if (op.tipoOperacion === "Traslado") {
                         var po = porClave(op.posicionOrigenClave);
                         var pd = porClave(op.posicionDestinoClave);
-                        return { ok: !!po && !!pd && txt(po.BombaInstalada) === ""
-                            && txt(pd.BombaInstalada) === op.bombaInstalada, detalle: { po: po, pd: pd } };
+                        verificado = !!pd && txt(pd.BombaInstalada) === op.bombaInstalada
+                            && (op.origenExterno || (!!po && txt(po.BombaInstalada) === ""));
+                        detalle = { po: po || null, pd: pd || null };
+                    } else {
+                        var px = porClave(op.posicionClave);
+                        verificado = !!px && txt(px.BombaInstalada) === op.bombaInstalada;
+                        detalle = px || null;
+                        if (retiradaClave) {
+                            var p2 = porClave(retiradaClave);
+                            verificado = verificado && !!p2 && txt(p2.BombaInstalada) === op.bombaRetirada;
+                            detalle = { origen: px || null, destino: p2 || null };
+                        }
                     }
-                    var px = porClave(op.posicionClave);
-                    return { ok: !!px && txt(px.BombaInstalada) === op.bombaInstalada, detalle: px };
+                    if (plan.posOrigenEntrante && !plan.origenEntranteExterno
+                        && txt(plan.origenEntranteClave)) {
+                        var poe = porClave(plan.origenEntranteClave);
+                        verificado = verificado && !!poe && txt(poe.BombaInstalada) === "";
+                        detalle = { origen: detalle, origenEntrante: poe || null };
+                    }
+                    if (!verificado) return { ok: false, detalle: detalle };
+                    return validarRetirada().then(function (okRet) {
+                        return validarInstalada().then(function (okIns) {
+                            return { ok: okRet && okIns, detalle: detalle };
+                        });
+                    });
                 });
         }
 
-        function guardarAsignacion(bomba, datos) {
+        /* Reserva persistente de notificacion: se registra en BomAlertasEnviadas
+           con clave MOV-{operacionId} ANTES de que un flujo externo envie; el
+           flujo de estados usa IDs numericos de BomBitacoraEstados, que no
+           colisionan con el prefijo MOV-. No envia correo por si mismo. */
+        function reservarNotificacionMovimiento(args) {
+            var l = "BomAlertasEnviadas";
+            var opId = txt(args && args.operacionId);
+            if (!opId || !CONFIG) return Promise.resolve({ ok: false });
+            var clave = "MOV-" + opId;
+            return getListItemsResiliente(l, ["Title", "Resultado", "EnviadoEl", "Destinatario", "Asunto"])
+                .then(function (filas) {
+                    if ((filas || []).some(function (f) { return txt(f.Title) === clave; })) {
+                        return { ok: true, yaReservada: true, clave: clave };
+                    }
+                    var mov = (args && args.movimiento) || {};
+                    var dest = (CONFIG.montaje && CONFIG.montaje.destinatarioCorreo)
+                        || (CONFIG.sharePoint && CONFIG.sharePoint.montaje
+                            && CONFIG.sharePoint.montaje.destinatarioCorreo) || "";
+                    var asunto = "Movimiento de bomba | " + (mov.Title || opId) + " | "
+                        + (mov.tipoOperacion || "") + " | " + (mov.bombaRetirada ? "sale " + mov.bombaRetirada + " " : "")
+                        + (mov.bombaInstalada ? "entra " + mov.bombaInstalada : "");
+                    /* Enlace al detalle REAL en la app: el correo lleva a la
+                       ficha del movimiento, no a una pagina generica. */
+                    var base = (CONFIG && CONFIG.sharePoint && CONFIG.sharePoint.siteUrl) || "";
+                    var enlace = base
+                        ? base.replace(/\/+$/, "") + "/SiteAssets/SitePages/energia-intranet/pages/Registro-Diario.aspx?modo=estado&movimiento="
+                            + encodeURIComponent(opId) + (mov.bombaInstalada || mov.bombaRetirada ? "&bomba=" + encodeURIComponent(mov.bombaInstalada || mov.bombaRetirada) : "")
+                        : "";
+                    if (enlace) asunto = asunto + " | " + enlace;
+                    return crearItem(l, {
+                        Title: clave,
+                        EnviadoEl: new Date().toISOString(),
+                        Resultado: "Pendiente",
+                        Destinatario: dest,
+                        Asunto: asunto
+                    }).then(function (r) { return { ok: true, clave: clave, Id: r.Id }; });
+                }).catch(function (err) {
+                    return { ok: false, error: (err && err.message) || String(err) };
+                });
+        }
+
+        /* Alta o actualizacion de la fila de asignacion vigente de una
+           bomba. Si la fila esta reservada por OTRA operacion, se aborta:
+           el conflicto se detecta ANTES de escribir nada. */
+        function guardarAsignacion(bomba, datos, operacionId) {
+            /* Clave de configuracion (no nombre): la usan crearItem y
+               actualizarItem para armar la URL y el tipo del item. */
             var l = lista("asignacionesBombas") || "BomAsignacionesBombas";
             return getAsignacion(bomba).then(function (a) {
-                if (a && a.id) {
-                    return actualizarItem(l, a.id, Object.assign({
-                        Title: bomba, Bomba: bomba
-                    }, datos));
+                var marca = "RESERVA|" + txt(operacionId);
+                if (a && /RESERVA\|/i.test(txt(a.Version)) && txt(a.Version) !== marca) {
+                    var e = new Error("La bomba " + bomba + " esta reservada por la operacion "
+                        + (txt(a.Version).split("|")[1] || "") + ". No se aplico el movimiento.");
+                    e.codigo = "CONFLICTO";
+                    throw e;
                 }
-                return crearItem(l, Object.assign({ Title: bomba, Bomba: bomba }, datos));
+                var cuerpo = Object.assign({
+                    Title: bomba, Bomba: bomba, Version: "",
+                    FechaEfectiva: new Date().toISOString()
+                }, datos);
+                if (a && a.id) {
+                    var cambios = Object.assign({}, cuerpo);
+                    delete cambios.Title;
+                    return actualizarItem(l, a.id, cambios);
+                }
+                return crearItem(l, cuerpo);
             });
         }
 
-        /* Bandera de despliegue (BomConfig.ControlMontajeActivo). No es
-           seguridad: solo impide activar el modulo antes de completar la
-           migracion y validaciones. */
+        /* Bandera de despliegue. Si BomConfig tiene ControlMontajeActivo, ese
+           valor decide; si la columna no existe (esquema autorizado sin ella),
+           manda CONFIG.montaje.activo. El modulo solo se considera activo si
+           ademas las listas y columnas de movimientos existen realmente. */
         function leerBanderaActiva() {
-            var l = lista("config") || "BomConfig";
-            var clave = (CONFIG.sharePoint && CONFIG.sharePoint.lists
-                && CONFIG.sharePoint.montaje && CONFIG.sharePoint.montaje.claveConfig)
-                || (CONFIG.montaje && CONFIG.montaje.claveConfig) || "ControlMontajeActivo";
-            return getListItemsResiliente(l, ["Title", "LecturaGlobal", "EscrituraGlobal", "Notas"])
-                .then(function (filas) {
+            var l = "BomConfig";
+            var clave = (CONFIG.montaje && CONFIG.montaje.claveConfig) || "ControlMontajeActivo";
+            var cfg = configMontaje();
+            return leerCamposLista("config").then(function (set) {
+                if (!set || !set[clave]) return cfg.activo === true;
+                return getListItemsResiliente(l, ["Title", clave]).then(function (filas) {
                     var f = (filas || [])[0] || {};
                     return String(f[clave] || "").toLowerCase() === "si";
-                }).catch(function () { return false; });
+                });
+            }).catch(function () { return cfg.activo === true; });
         }
 
         function configMontaje() {
             return CONFIG.montaje || (CONFIG.sharePoint && CONFIG.sharePoint.montaje) || {};
         }
 
+        var esquemaMontaje = null;
+        function verificarEsquemaMontaje() {
+            if (esquemaMontaje === true) return Promise.resolve(true);
+            return Promise.all([
+                leerCamposLista("estaciones"),
+                leerCamposLista("asignacionesBombas"),
+                leerCamposLista("movimientosBombas"),
+                leerCamposLista("movimientosIntentos")
+            ]).then(function (sets) {
+                if (sets.some(function (s) { return !s; })) return false;
+                var est = sets[0], asi = sets[1], mov = sets[2], intent = sets[3];
+                var ok = ["ClavePosicion", "EstacionBombeo", "BombaInstalada", "ReservaOperacionId"]
+                    .every(function (c) { return !!est[c]; })
+                    && ["Title", "Bomba", "PosicionClave", "Version", "MovimientoVigenteId",
+                        "CondicionActual", "DestinoTipo", "DestinoDetalle"]
+                        .every(function (c) { return !!asi[c] || c === "Title"; })
+                    && ["Title", "ClaveIdempotencia", "Resultado", "TipoOperacion",
+                        "PosicionClave", "BombaRetirada", "BombaInstalada", "AsignacionAntes",
+                        "AsignacionDespues", "Observaciones"]
+                        .every(function (c) { return !!mov[c]; })
+                    && ["OperacionId", "Secuencia", "Accion", "Resultado"]
+                        .every(function (c) { return !!intent[c]; });
+                if (ok) esquemaMontaje = true;
+                return ok;
+            }).catch(function () { return false; });
+        }
+
         function moduloActivo() {
             if (configMontaje().activo !== true) return Promise.resolve(false);
-            return leerBanderaActiva();
+            return leerBanderaActiva().then(function (activa) {
+                if (!activa) return false;
+                return verificarEsquemaMontaje();
+            });
         }
 
         function revalidarAntesDeEscribir(ctx) {
             return Promise.resolve().then(function () {
                 if (configMontaje().activo !== true) return false;
-                return leerBanderaActiva().then(function (activa) {
+                return moduloActivo().then(function (activa) {
                     if (!activa) return false;
                     if (deps.permisosFrescos) {
                         return Promise.resolve(deps.permisosFrescos()).then(function (p) {
@@ -461,6 +774,7 @@
         return {
             moduloActivo: moduloActivo,
             listarPosiciones: listarPosiciones,
+            listarPosicionesTodas: listarPosicionesTodas,
             listarMaestros: listarMaestros,
             listarLineas: listarLineas,
             listarMovimientos: listarMovimientos,
@@ -480,7 +794,8 @@
             registrarIntento: registrarIntento,
             commitirOperacion: commitirOperacion,
             reanudarCommit: function (args) { return commitirOperacion(args); },
-            verificarOperacion: verificarOperacion
+            verificarOperacion: verificarOperacion,
+            reservarNotificacionMovimiento: reservarNotificacionMovimiento
         };
     }
 
