@@ -10,8 +10,8 @@
     <link rel="stylesheet" href="../lib/animate/animate.min.css">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
     <link href="../lib/sweetalert2/sweetalert2.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=16.67" rel="stylesheet">
-    <link href="../css/doc-explorer.css?v=16.67" rel="stylesheet">
+    <link href="../css/energia.css?v=16.76" rel="stylesheet">
+    <link href="../css/doc-explorer.css?v=16.76" rel="stylesheet">
 
     <!-- Favicon: E de Energía -->
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
@@ -73,7 +73,7 @@
                 <div class="row">
                     <div class="col-lg-8">
                         <h4 style="color: var(--color-primary-light); letter-spacing: 2px; text-transform: uppercase;">Superintendencia de Energía · Activos Eléctricos</h4>
-                        <h1 class="text-white mb-3" style="font-size: 2.4rem;">Servipit — Servicios al PIT</h1>
+                        <h1 class="text-white mb-3" style="font-size: 2.4rem;">Servicios al PIT</h1>
                         <p class="text-white mb-0 fs-5">Gestión de estándares, procedimientos, documentación técnica y recursos de formación asociados a las actividades de soporte operativo e infraestructura de los tajos mineros.</p>
                     </div>
                 </div>
@@ -134,14 +134,14 @@
     <script src="../lib/jquery/jquery.min.js"></script>
     <script src="../lib/bootstrap/bootstrap.bundle.min.js"></script>
     <script src="../lib/wow/wow.min.js"></script>
-    <script src="../js/config.js?v=16.67"></script>
-    <script src="../js/env.js?v=16.67"></script>
-    <script src="../js/sharepoint-api.js?v=16.67"></script>
+    <script src="../js/config.js?v=16.76"></script>
+    <script src="../js/env.js?v=16.76"></script>
+    <script src="../js/sharepoint-api.js?v=16.76"></script>
     <script src="../lib/sweetalert2/sweetalert2.all.min.js"></script>
-    <script src="../js/sync.js?v=16.67"></script>
-    <script src="../js/reporte.js?v=16.67"></script>
-    <script src="../js/app.js?v=16.67"></script>
-    <script src="../js/doc-explorer.js?v=16.67"></script>
+    <script src="../js/sync.js?v=16.76"></script>
+    <script src="../js/reporte.js?v=16.76"></script>
+    <script src="../js/app.js?v=16.76"></script>
+    <script src="../js/doc-explorer.js?v=16.76"></script>
     <script>
         document.addEventListener("DOMContentLoaded", function () {
             if (window.DocExplorer) DocExplorer.init({ sistema: "servipit" });

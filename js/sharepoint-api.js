@@ -352,11 +352,18 @@ const SPApi = (function () {
             xhr.send();
             if (xhr.status >= 200 && xhr.status < 300) {
                 const j = JSON.parse(xhr.responseText);
-                const info = (j.d && j.d.GetContextWebInformation) || j.GetContextWebInformation;
-                if (info && info.FormDigestValue) {
-                    const vida = Number(info.FormDigestTimeoutSeconds) || 1800;
+                /* El digest viene en la RAÍZ de la respuesta
+                   ("FormDigestValue": "…"), no dentro de
+                   `GetContextWebInformation`. Antes solo se leía esa propiedad
+                   anidada, así que `getDigest()` devolvía "" y todo POST con
+                   digest fallaba con 403 «La validación de seguridad de esta
+                   página no es válida». Se aceptan las dos formas. */
+                const info = (j.d && j.d.GetContextWebInformation) || j.GetContextWebInformation || j || {};
+                const valor = info.FormDigestValue || (j.d && j.d.FormDigestValue);
+                if (valor) {
+                    const vida = Number(info.FormDigestTimeoutSeconds || (j.d && j.d.FormDigestTimeoutSeconds)) || 1800;
                     digestCache = {
-                        valor: info.FormDigestValue,
+                        valor: valor,
                         expira: Date.now() + Math.max(60, vida - 120) * 1000
                     };
                     return digestCache.valor;
@@ -5164,36 +5171,74 @@ const SPApi = (function () {
        OJO con la ruta del ARCHIVO: `raiz` es la raíz del SISTEMA
        ("Redes y Subestaciones/DocRedesSubestaciones") y NO incluye el
        `subruta` de la carpeta actual. Si se concatena solo con el nombre del
-       archivo, la ruta sale incompleta y el filtro no encuentra nada. */
+       archivo, la ruta sale incompleta y el filtro no encuentra nada.
+
+       OJO CON `FileDirRef` EN LAS CARPETAS: es la ruta de la carpeta PADRE,
+       no la de la carpeta propia. Para la carpeta `Estandares`, que cuelga de
+       `Servipit`, el valor real es
+         FileLeafRef = "Estandares"
+         FileDirRef  = "/sites/…/DocActivosElectricos/Servipit"
+       Si se filtra por la ruta de la propia carpeta ("…/Servipit/Estandares")
+       no aparece NADA y el diálogo de compartir se abre sin elemento.
+
+       Por eso la CARPETA CONTENEDORA se calcula distinto en cada caso:
+         - ARCHIVO: la carpeta actual (donde está el archivo).
+         - CARPETA: la carpeta PADRE de la carpeta (se quita el último
+           segmento de la ruta de la carpeta).
+
+       Y si el filtro con la carpeta padre no devuelve nada, se reintenta
+       filtrando SOLO por el nombre: dentro de una biblioteca los nombres de
+       carpeta y de archivo son únicos en la práctica, así que el elemento
+       se localiza igual y no depende de acertar la ruta exacta. */
     function obtenerItemId(sistemaId, subruta, nombre, esCarpeta) {
         const raiz = raizActivos(sistemaId, "documentos");
         if (!raiz) return Promise.reject(new Error("No hay raíz documental declarada para este sistema."));
 
         const sub = String(subruta || "").replace(/^\/+|\/+$/g, "");
 
-        /* Carpeta que CONTIENE el elemento (para un archivo, la carpeta padre;
-           para una carpeta, ella misma). Es lo que se compara con FileDirRef.
-           `rutaServidorActivos` ya antepone el sitio y la biblioteca, así que
-           se le pasa la ruta RELATIVA a la biblioteca. */
-        const relativaCarpeta = raiz + (sub ? "/" + sub : "");
-        const carpetaAbsoluta = rutaServidorActivos(relativaCarpeta);
+        /* Ruta RELATIVA a la biblioteca de la carpeta que CONTIENE el
+           elemento. `rutaServidorActivos` ya antepone el sitio y la
+           biblioteca. */
+        let relativaCarpeta = raiz + (sub ? "/" + sub : "");
 
-        const filtro = esCarpeta
-            ? "FSObjType eq 1 and FileDirRef eq '" + String(carpetaAbsoluta).replace(/'/g, "''") + "'"
-            : "FSObjType eq 0 and FileLeafRef eq '" + String(nombre || "").replace(/'/g, "''") + "'"
-                + " and FileDirRef eq '" + String(carpetaAbsoluta).replace(/'/g, "''") + "'";
-        const endpoint = "web/lists/getbytitle('" + String(bibliotecaActivos()).replace(/'/g, "''") + "')/items"
-            + "?$select=Id,FileLeafRef,FileDirRef&$filter=" + encodeURIComponent(filtro) + "&$top=1";
-        return fetchJson(endpoint).then(j => {
-            const lista = (j && j.value) || (j && j.d && j.d.results) || [];
-            const item = lista[0];
-            if (!item || !item.Id) {
-                const err = new Error("No se encontró el elemento en la biblioteca.");
-                err.codigo = "SIN_ITEM";
-                throw err;
-            }
-            return item.Id;
-        });
+        if (esCarpeta) {
+            /* La carpeta que contiene la carpeta es su PROPIA carpeta padre:
+               se quita el último segmento. Si la carpeta está en la raíz del
+               sistema, su padre es la raíz del sistema. */
+            const partes = relativaCarpeta.split("/").filter(Boolean);
+            partes.pop();
+            relativaCarpeta = partes.join("/");
+        }
+
+        const carpetaAbsoluta = rutaServidorActivos(relativaCarpeta);
+        const nombreSeguro = String(nombre || "").replace(/'/g, "''");
+        const tipo = esCarpeta ? "1" : "0";
+
+        const consultar = filtro => {
+            const endpoint = "web/lists/getbytitle('" + String(bibliotecaActivos()).replace(/'/g, "''") + "')/items"
+                + "?$select=Id,FileLeafRef,FileDirRef&$filter=" + encodeURIComponent(filtro) + "&$top=1";
+            return fetchJson(endpoint).then(j => {
+                const lista = (j && j.value) || (j && j.d && j.d.results) || [];
+                return lista[0] || null;
+            });
+        };
+
+        const filtroConCarpeta = "FSObjType eq " + tipo
+            + " and FileLeafRef eq '" + nombreSeguro + "'"
+            + " and FileDirRef eq '" + String(carpetaAbsoluta).replace(/'/g, "''") + "'";
+        const filtroSoloNombre = "FSObjType eq " + tipo
+            + " and FileLeafRef eq '" + nombreSeguro + "'";
+
+        return consultar(filtroConCarpeta)
+            .then(item => (item ? item : consultar(filtroSoloNombre)))
+            .then(item => {
+                if (!item || !item.Id) {
+                    const err = new Error("No se encontró el elemento en la biblioteca.");
+                    err.codigo = "SIN_ITEM";
+                    throw err;
+                }
+                return item.Id;
+            });
     }
 
     /* URL del diálogo nativo de compartir para un elemento. */
@@ -5206,13 +5251,9 @@ const SPApi = (function () {
             obtenerItemId(sistemaId, subruta, nombre, esCarpeta)
         ]).then(([listId, itemId]) => {
             /* `itemName` es solo informativo para SharePoint (lo usa en el
-               título del diálogo), pero debe ser el NOMBRE del elemento: con
-               vacío, el diálogo muestra un título sin identificar. */
-            const raiz = raizActivos(sistemaId, "documentos") || "";
-            const sub = String(subruta || "").replace(/^\/+|\/+$/g, "");
-            const elemento = esCarpeta
-                ? (sub ? sub.split("/").pop() : raiz.split("/").pop())
-                : String(nombre || "");
+               título del diálogo), pero debe ser el NOMBRE REAL del elemento:
+               con vacío, el diálogo muestra un título sin identificar. */
+            const elemento = String(nombre || "");
             return origen + "/_layouts/15/sharedialog.aspx"
                 + "?listId=" + encodeURIComponent(listId)
                 + "&clientId=sharePoint"
@@ -5300,6 +5341,211 @@ const SPApi = (function () {
         });
     }
 
+    /* ============================================================
+       VINCULO DE USO COMPARTIDO (el que usa el dialogo nativo)
+       ============================================================
+       El boton "Compartir" de la biblioteca de SharePoint NO usa Graph
+       ("v2.0/drives/.../createLink", que este tenant rechaza con 403
+       "OAuth only flow is enabled..."): usa un endpoint PROPIO de la
+       biblioteca:
+
+         POST /_api/web/Lists(@a1)/GetItemById(@a2)/ShareLink
+         POST /_api/web/Lists(@a1)/GetItemById(@a2)/GetSharingInformation
+
+       Es el mismo mecanismo que usa el dialogo nativo, con la MISMA sesion
+       del usuario, y por eso funciona sin registrar ninguna aplicacion en
+       Entra ID.
+
+       Codigos de "settings" (tomados del propio dialogo nativo):
+         linkKind 6 -> vinculo de organizacion
+         scope    2 -> alcance ORGANIZACION (la organizacion de Glencore)
+         role     1 -> "Puede ver" (SOLO LECTURA)
+         restrictShareMembership true -> solo los destinatarios indicados
+
+       "peoplePickerInput" es el grupo de la organizacion, serializado como
+       el PeoplePicker lo devuelve. Es lo que restringe el acceso a la
+       organizacion; sin el SharePoint no deja crear el vinculo.
+
+       La respuesta trae el vinculo ya generado en "linkDetails.Url"
+       (formato "/:w:/s/<sitio>/<token>"): NO es la URL directa del
+       documento, es un identificador de uso compartido real. */
+    const COMPARTIR_LINK_KIND_ORG = 6;
+    const COMPARTIR_SCOPE_ORG = 2;
+    const COMPARTIR_ROL_LEER = 1;
+    const COMPARTIR_GRUPO_ORG = "CO Cerrejon - M365 Superintendencia de Energía Members";
+
+    /* Envuelve una llamada POST que necesita el digest. */
+    function postConDigest(url, cuerpo) {
+        return Promise.resolve(getDigest()).then(digest => {
+            const cabeceras = {
+                "Accept": "application/json;odata=nometadata",
+                "Content-Type": "application/json;odata=nometadata"
+            };
+            if (digest) cabeceras["X-RequestDigest"] = digest;
+            return fetch(url, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: cabeceras,
+                body: JSON.stringify(cuerpo)
+            });
+        });
+    }
+
+    /* Lee el estado de uso compartido de un elemento. Devuelve:
+         { vinculo: "https://.../:w:/s/...", alcance, rol, reutilizado }
+       o "null" si el elemento no tiene todavia ningun vinculo. */
+    function obtenerVinculoCompartido(listId, itemId) {
+        if (!listId || !itemId) return Promise.resolve(null);
+        const base = getSiteUrl();
+        if (!base) return Promise.resolve(null);
+
+        const url = base + "/_api/web/Lists(@a1)/GetItemById(@a2)/GetSharingInformation"
+            + "?@a1='" + String(listId) + "'&@a2='" + String(itemId) + "'"
+            + "&$Expand=pickerSettings,permissionsInformation,sharingLinkTemplates";
+
+        return postConDigest(url, { request: { maxPrincipalsToReturn: 100, maxLinkMembersToReturn: 100 } })
+            .then(resp => {
+                if (!resp.ok) return null;
+                return resp.json().then(j => {
+                    /* La respuesta llega envuelta en "d": odata=nometadata
+                       devuelve el resultado dentro de "GetSharingInformationResult"
+                       o directamente en "d". Se aceptan las dos formas. */
+                    const d = (j && j.d && j.d.GetSharingInformationResult)
+                        || (j && j.d) || j || {};
+                    const links = (d.permissionsInformation && d.permissionsInformation.links) || [];
+                    /* Se busca un vinculo de ORGANIZACION que sea de solo
+                       lectura y este activo. Los de alcance -1 son los
+                       marcadores vacios que devuelve el servicio. */
+                    const bueno = links.find(l => {
+                        const ld = l.linkDetails || {};
+                        return ld.Url && ld.Scope === COMPARTIR_SCOPE_ORG
+                            && ld.Role !== 7 && ld.AllowsAnonymousAccess !== true
+                            && ld.IsActive !== false;
+                    });
+                    if (!bueno) return null;
+                    const ld = bueno.linkDetails || {};
+                    return {
+                        vinculo: ld.Url,
+                        alcance: ld.Scope,
+                        rol: ld.Role,
+                        reutilizado: true
+                    };
+                });
+            })
+            .catch(() => null);
+    }
+
+    /* Crea (o reutiliza) el vinculo organizacional de solo lectura. */
+    function crearVinculoCompartido(listId, itemId, grupo) {
+        if (!listId || !itemId) return Promise.reject(new Error("No se pudo resolver el elemento a compartir."));
+        const base = getSiteUrl();
+        if (!base) return Promise.reject(new Error("No hay URL del sitio configurada."));
+
+        const grupoUsado = grupo || COMPARTIR_GRUPO_ORG;
+        const url = base + "/_api/web/Lists(@a1)/GetItemById(@a2)/ShareLink"
+            + "?@a1='" + String(listId) + "'&@a2='" + String(itemId) + "'";
+
+        const cuerpo = {
+            request: {
+                createLink: true,
+                settings: {
+                    linkKind: COMPARTIR_LINK_KIND_ORG,
+                    expiration: null,
+                    role: COMPARTIR_ROL_LEER,
+                    restrictShareMembership: true,
+                    updatePassword: false,
+                    password: "",
+                    scope: COMPARTIR_SCOPE_ORG,
+                    nav: ""
+                },
+                peoplePickerInput: JSON.stringify([{
+                    Key: grupoUsado,
+                    DisplayText: grupoUsado,
+                    IsResolved: true,
+                    Description: grupoUsado,
+                    EntityType: "SPGroup",
+                    EntityData: { ObjectId: null, SPGroup: { ObjectId: null } }
+                }])
+            }
+        };
+
+        return postConDigest(url, cuerpo).then(resp => {
+            if (!resp.ok) {
+                return resp.text().then(cuerpoTexto => {
+                    let mensaje = "SharePoint rechazo la creacion del vinculo (HTTP " + resp.status + ").";
+                    try {
+                        const j = JSON.parse(cuerpoTexto);
+                        const e = (j && j.error) || (j && j["odata.error"]) || {};
+                        const msg = e.message;
+                        mensaje = typeof msg === "string" ? msg
+                            : (msg && msg.value) ? msg.value : mensaje;
+                    } catch (pe) { /* se conserva el mensaje generico */ }
+                    const err = new Error(mensaje);
+                    err.codigo = "HTTP " + resp.status;
+                    err.status = resp.status;
+                    throw err;
+                });
+            }
+            /* La respuesta del endpoint "ShareLink" trae el vinculo RECIEN
+               creado en "sharingLinkInfo" (NO en "permissionsInformation.links",
+               que es lo que devuelve "GetSharingInformation"). Se leen las dos
+               formas por si el servicio cambia la envoltura. */
+            return resp.text().then(cuerpoTexto => {
+                let vinculo = "";
+                let alcance = COMPARTIR_SCOPE_ORG;
+                let rol = COMPARTIR_ROL_LEER;
+                let anonimo = false;
+
+                try {
+                    const j = JSON.parse(cuerpoTexto);
+                    const d = (j && j.d) || j || {};
+                    const info = d.sharingLinkInfo || (d.d && d.d.sharingLinkInfo) || null;
+                    if (info && info.Url) {
+                        vinculo = info.Url;
+                        if (info.Scope != null) alcance = info.Scope;
+                        anonimo = info.AllowsAnonymousAccess === true;
+                    } else {
+                        const links = (d.permissionsInformation && d.permissionsInformation.links) || [];
+                        const bueno = links.find(l => (l.linkDetails || {}).Url);
+                        if (bueno) {
+                            const ld = bueno.linkDetails || {};
+                            vinculo = ld.Url || vinculo;
+                            if (ld.Scope != null) alcance = ld.Scope;
+                            anonimo = ld.AllowsAnonymousAccess === true;
+                        }
+                    }
+                } catch (pe) { /* se usa el regex como respaldo */ }
+
+                if (!vinculo) {
+                    const m = cuerpoTexto.match(/https:\/\/[^"\\\s]*\/:\w:\/s\/[^"\\\s]+/);
+                    if (m) vinculo = m[0];
+                }
+                if (!vinculo) {
+                    const err = new Error("SharePoint no devolvio el vinculo de uso compartido.");
+                    err.codigo = "SIN_VINCULO";
+                    throw err;
+                }
+                return { vinculo: vinculo, alcance: alcance, rol: rol, anonimo: anonimo, reutilizado: false };
+            });
+        });
+    }
+
+    /* Flujo completo de "Compartir vinculo":
+         1. Si ya existe un vinculo organizacional de solo lectura, se
+            REUTILIZA (no se generan duplicados).
+         2. Si no existe, se crea uno con alcance organizacion y rol lectura.
+       Devuelve "{ vinculo, alcance, rol, reutilizado }". */
+    function vinculoCompartido(sistemaId, subruta, nombre, esCarpeta) {
+        return Promise.all([
+            obtenerListId(),
+            obtenerItemId(sistemaId, subruta, nombre, esCarpeta)
+        ]).then(([listId, itemId]) => {
+            return obtenerVinculoCompartido(listId, itemId).then(existente => {
+                if (existente) return existente;
+                return crearVinculoCompartido(listId, itemId);
+            });
+        });
+    }
     /* Comprueba si el usuario puede compartir. Se usa el permiso
        `ManagePermissions` del elemento: quien puede reasignar permisos puede
        generar un vínculo de uso compartido.
@@ -6299,6 +6545,12 @@ const SPApi = (function () {
         puedeCompartir,
         urlCompartirNativo,
         urlDialogoCompartir,
+        /* Vínculo organizacional real: reutiliza el existente o lo crea. */
+        vinculoCompartido,
+        obtenerVinculoCompartido,
+        crearVinculoCompartido,
+        /* Expuesta para diagnóstico desde la consola. */
+        obtenerItemId,
         existeColumnaIcono,
         crearColumnaIcono,
         raizActivos,

@@ -1176,18 +1176,26 @@
     color: #4b5563;
 }
 
-/* ---------- Diálogo nativo de SharePoint ----------
-   El iframe de `_layouts/15/sharedialog.aspx` ocupa toda la pantalla: es una
-   página de SharePoint, no un componente propio, y a media pantalla queda
-   inservible. */
-.de-overlay-nativo { padding: 0; background: rgba(17, 24, 39, .75); }
+/* Confirmación: el vínculo se copió de verdad. */
+.de-compartir-ok {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 0;
+    background: rgba(48, 144, 58, .1);
+    color: #256b2a;
+}
 
-.de-nativo-frame {
-    width: 100%;
-    height: 100%;
-    border: 0;
-    background: #fff;
-    display: block;
+.de-compartir-ok > i {
+    flex: 0 0 auto;
+    color: var(--color-success, #30903A);
+}
+
+/* Aviso junto al botón: el vínculo ya existía y se reutilizó. */
+.de-compartir-reutilizado {
+    align-self: center;
+    font-size: .76rem;
+    color: #6b7280;
 }
 
 /* ============================================================

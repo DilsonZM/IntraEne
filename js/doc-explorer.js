@@ -694,28 +694,34 @@
         const rotulos = rotulosDe(estado.sistemaId);
         return `<div class="row g-3 mb-4">
             ${carpetas.map(c => {
-                const rel = c.subruta || (base ? base + "/" + c.nombre : c.nombre);
-                /* Rótulo visible: el nombre real del servidor puede no llevar
-                   tilde («Estandares») y lo que se muestra sí («Estándares»).
-                   El `data-dx-carpeta` y el menú siguen usando el nombre REAL:
-                   es el que la API necesita para resolver la ruta. */
-                const visible = rotulos[c.nombre] || c.nombre;
+                /* NOMBRE REAL del servidor: es el que usa la API para resolver
+                   la ruta. En la RAÍZ del sistema las entradas de
+                   `estado.estructura` traen `carpeta` = nombre real y `nombre`
+                   = etiqueta visible; en las SUBCARPETAS del cuerpo el
+                   `nombre` ya es el real. Confundir los dos hacía que la
+                   tarjeta navegara a una carpeta inexistente («Estándares» en
+                   vez de «Estandares») y llegara vacía. */
+                const real = c.carpeta || c.nombre;
+                /* Etiqueta VISIBLE: la del sistema si la hay, y si no el
+                   rótulo declarado para ese nombre real. */
+                const visible = c.nombre !== real ? c.nombre : (rotulos[real] || real);
+                const rel = c.subruta || (base ? base + "/" + real : real);
                 /* El menú ⋮ de la CARPETA se pinta aquí para que se pueda
                    cambiar el icono, renombrar, mover o eliminar sin tener que
-                   entrar en ella. */
+                   entrar en ella. Opera SIEMPRE sobre el nombre real. */
                 const arrastrable = estado.permisos.puedeEditar
-                    ? ` draggable="true" data-dx-arrastra="1" data-dx-arrastra-nombre="${esc(c.nombre)}" data-dx-arrastra-carpeta="1"`
+                    ? ` draggable="true" data-dx-arrastra="1" data-dx-arrastra-nombre="${esc(real)}" data-dx-arrastra-carpeta="1"`
                     : "";
                 return `
                 <div class="col-md-6 col-lg-4">
                     <div class="dx-tarjeta-wrap"${arrastrable}>
                         <span class="dx-asidero" aria-hidden="true"><i class="fas fa-grip-vertical"></i></span>
                         <a href="#" class="dx-tarjeta d-block text-decoration-none dx-drop-carpeta"
-                           data-dx-carpeta="${esc(c.nombre)}" data-dx-ruta="${esc(rel)}">
-                            <i class="fas ${iconoDeCarpeta(c.nombre, rel)}"></i>
+                           data-dx-carpeta="${esc(real)}" data-dx-ruta="${esc(rel)}">
+                            <i class="fas ${iconoDeCarpeta(real, rel)}"></i>
                             <h6>${esc(visible)}</h6>
                         </a>
-                        ${menuHtml(c.nombre, true)}
+                        ${menuHtml(real, true)}
                     </div>
                 </div>`;
             }).join("")}
@@ -884,6 +890,10 @@
         cont.querySelectorAll("[data-dx-carpeta]").forEach(el => {
             el.addEventListener("click", ev => {
                 ev.preventDefault();
+                /* `data-dx-carpeta` lleva el NOMBRE REAL del servidor (el que
+                   usa la API). Si se usara la etiqueta visible («Estándares»
+                   en vez de «Estandares») la navegación apuntaría a una
+                   carpeta inexistente y llegaría vacía. */
                 const nombre = el.getAttribute("data-dx-carpeta");
                 const base = actual ? actual.subruta : "";
                 irARuta(base ? base + "/" + nombre : nombre);
@@ -2297,87 +2307,114 @@
     /* ============================================================
        COMPARTIR VÍNCULO
        ============================================================
-       Se abre el DIÁLOGO NATIVO de compartir de SharePoint, que es el
-       mecanismo que el propio SharePoint da por válido.
+       Genera el VÍNCULO ORGANIZACIONAL REAL desde la propia intranet, con el
+       endpoint que usa el propio botón «Compartir» de la biblioteca
+       (`Lists/GetItemById/ShareLink`), y lo copia al portapapeles.
 
        Qué se investigó en la biblioteca real (con la sesión del usuario, sin
        tocar políticas del tenant):
-         · El botón nativo «Compartir» de la biblioteca abre
-           `_layouts/15/sharedialog.aspx` con `listId`, `listItemId` e
-           `itemName`.
-         · Ese diálogo muestra el ELEMENTO CORRECTO y trae el rol «Puede ver»
-           ya seleccionado.
-         · El tenant SÍ admite vínculos organizacionales de lectura:
-           `organizationLinkAbilities.canGetReadLink.enabled === true`, y sus
-           valores por defecto ya son organización (`defaultShareLinkScope: 2`)
-           y solo lectura (`defaultShareLinkPermission: 1`).
+         · El botón nativo «Compartir» NO usa Graph: usa
+           `_api/web/Lists(@a1)/GetItemById(@a2)/ShareLink` con
+           `settings: { linkKind: 6, scope: 2, role: 1 }`
+           (organización, solo lectura) y el grupo de la organización en
+           `peoplePickerInput`.
+         · Ese endpoint responde 200 con la sesión del usuario: funciona sin
+           registrar ninguna aplicación en Entra ID.
          · El 403 de `v2.0/drives/…/createLink` («OAuth only flow…») es de la
-           VÍA API (exige una app de Entra ID), no de la política del tenant.
+           VÍA GRAPH (exige una app de Entra ID), no de la política del tenant:
+           el tenant sí admite vínculos organizacionales de lectura.
+         · La respuesta trae el vínculo en `linkDetails.Url`, con formato
+           `/:w:/s/<sitio>/<token>`: es un identificador de uso compartido real,
+           NO la URL directa del documento.
 
-       ¿POR QUÉ EN UNA PESTAÑA NUEVA Y NO EN UN IFRAME?
-       Montado en un iframe, el diálogo abre pero «Copiar vínculo» no completa:
+       Antes se abría el diálogo nativo de SharePoint en un iframe, pero
        SharePoint registra manejadores `unload` en su marco y el navegador los
        bloquea («Permissions policy violation: unload is not allowed in this
-       document»). El botón queda pulsado pero no genera ni copia el vínculo.
-       En una pestaña nueva el diálogo es el documento de primer nivel: sin
-       iframe no hay política de permisos que lo bloquee.
+       document»): «Copiar vínculo» no completaba. Ahora no hace falta el
+       iframe: el vínculo se genera por REST y se copia con un clic real del
+       usuario (obligatorio: el portapapeles exige activación del usuario).
 
-       La intranet no inventa un vínculo ni presenta una URL directa como si
-       fuera uno. */
+       Si ya existe un vínculo organizacional de solo lectura, se REUTILIZA:
+       no se generan duplicados. */
     function pedirCompartir(nombre, esCarpeta) {
         /* La subruta que se envía NO es siempre la carpeta actual:
            - un ARCHIVO vive DENTRO de la carpeta actual → subruta = actual;
            - una CARPETA está DENTRO de la carpeta actual → subruta = actual + nombre.
-           En `obtenerItemId` la carpeta se busca por `FileDirRef` (su propia ruta)
-           y el archivo por `FileLeafRef` + `FileDirRef` de su carpeta padre. */
+           En `obtenerItemId` la carpeta se busca por `FileDirRef` (la ruta de
+           la carpeta PADRE) y el archivo por `FileLeafRef` + `FileDirRef` de su
+           carpeta padre. */
         const subruta = esCarpeta
             ? (rutaActual() ? rutaActual() + "/" + nombre : nombre)
             : rutaActual();
 
-        /* La pestaña se abre AHORA MISMO, dentro del gesto del usuario: si se
-           espera a la respuesta REST, el navegador puede bloquearla como
-           ventana emergente no solicitada. Se navega en cuanto llega la URL. */
-        const ventana = abrirVentana();
-
-        if (!window.SPApi || typeof SPApi.urlDialogoCompartir !== "function") {
-            if (ventana) cerrarVentana(ventana);
+        if (!window.SPApi || typeof SPApi.vinculoCompartido !== "function") {
             modalCompartir(nombre, esCarpeta, "");
             return;
         }
 
-        SPApi.urlDialogoCompartir(estado.sistemaId, subruta, nombre, esCarpeta)
-            .then(url => {
-                if (ventana) {
-                    ventana.location.href = url;
-                    try { ventana.focus(); } catch (e) { /* sin foco: no es crítico */ }
-                } else {
-                    modalCompartir(nombre, esCarpeta, url);
+        /* Se genera (o se reutiliza) el VÍNCULO ORGANIZACIONAL REAL con el
+           endpoint que usa el propio diálogo nativo de SharePoint
+           (`Lists/GetItemById/ShareLink`). La respuesta trae la URL del
+           vínculo en formato `/:w:/s/…`: no es la URL directa del documento,
+           es un identificador de uso compartido de verdad, con alcance de
+           organización y permiso de solo lectura. */
+        SPApi.vinculoCompartido(estado.sistemaId, subruta, nombre, esCarpeta)
+            .then(info => {
+                if (!info || !info.vinculo) {
+                    modalCompartir(nombre, esCarpeta, "", "SharePoint no devolvió un vínculo de uso compartido.");
+                    return;
                 }
+                /* El modal se abre con el vínculo YA generado. La copia no se
+                   hace aquí sino con un clic del usuario en «Copiar vínculo»:
+                   `navigator.clipboard.writeText` exige que el documento esté
+                   bajo activación del usuario, y esa activación se pierde
+                   cuando la promesa REST se resuelve (las llamadas tardan más
+                   que la ventana de activación del navegador). */
+                modalCompartir(nombre, esCarpeta, info.vinculo, "", false, info);
             })
             .catch(err => {
-                if (ventana) cerrarVentana(ventana);
-                modalCompartir(nombre, esCarpeta, "", err && err.message);
+                modalCompartir(nombre, esCarpeta, "", (err && err.message) || "No se pudo generar el vínculo.");
             });
     }
 
-    /* Abre una pestaña vacía. Devuelve null si el navegador la bloqueó. */
-    function abrirVentana() {
-        try {
-            return window.open("", "_blank");
-        } catch (e) {
-            return null;
+    /* Copia un texto al portapapeles. Devuelve una promesa booleana.
+       Se usa la API asíncrona cuando está disponible y, si el navegador la
+       bloquea (permiso del usuario), se recurre al portapapeles heredado. */
+    function copiarTexto(texto) {
+        const valor = String(texto || "");
+        if (!valor) return Promise.resolve(false);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            return navigator.clipboard.writeText(valor)
+                .then(() => true)
+                .catch(() => copiarTextoLegado(valor));
         }
+        return Promise.resolve(copiarTextoLegado(valor));
     }
 
-    function cerrarVentana(ventana) {
-        try { ventana.close(); } catch (e) { /* ya cerrada */ }
+    function copiarTextoLegado(valor) {
+        try {
+            const campo = document.createElement("textarea");
+            campo.value = valor;
+            campo.setAttribute("readonly", "readonly");
+            campo.style.position = "fixed";
+            campo.style.opacity = "0";
+            campo.style.pointerEvents = "none";
+            document.body.appendChild(campo);
+            campo.select();
+            const ok = document.execCommand("copy");
+            document.body.removeChild(campo);
+            return !!ok;
+        } catch (e) {
+            return false;
+        }
     }
 
     /* Modal breve de respaldo: se usa solo cuando no se puede abrir la
        pestaña nativa. Muestra el elemento, las personas, el permiso y el
        enlace para abrir el diálogo nativo a mano. */
-    function modalCompartir(nombre, esCarpeta, urlResuelta, error) {
-        const icono = esCarpeta ? "fa-folder" : (nombre ? iconoDeArchivo(nombre) : "fa-share-nodes");
+    function modalCompartir(nombre, esCarpeta, urlResuelta, error, copiado, info) {
+        const icono = esCarpeta ? "fa-folder" : (nombre ? iconoDeArchivo(nombre) : "fa-share-alt");
+        const reutilizado = info && info.reutilizado;
 
         return crearModal({
             id: "de-modal-compartir",
@@ -2403,22 +2440,53 @@
                     <i class="fas fa-eye" aria-hidden="true"></i>
                     <span>Puede ver · Solo lectura</span>
                 </div>
-                ${error ? "" : `
+                ${copiado ? `
+                <p class="de-compartir-nota de-compartir-ok">
+                    <i class="fas fa-check-circle" aria-hidden="true"></i>
+                    Vínculo copiado al portapapeles
+                </p>` : ""}
+                ${!copiado && !error && urlResuelta ? `
                 <p class="de-compartir-nota">
-                    Completa la creación del vínculo en SharePoint
-                </p>`}
+                    Copia el vínculo con el botón para usarlo en otros documentos.
+                </p>` : ""}
                 ${urlResuelta ? `
                     <a class="de-compartir-enlace" href="${esc(urlResuelta)}" target="_blank" rel="noopener">
                         <i class="fas fa-external-link-alt" aria-hidden="true"></i>
                         Abrir en SharePoint
                     </a>` : ""}`,
             pie: `
-                <button type="button" class="de-btn de-btn-sec" data-de-cerrar>Cancelar</button>
                 ${urlResuelta ? `
-                <a class="de-btn de-btn-primario" href="${esc(urlResuelta)}" target="_blank" rel="noopener">
-                    <i class="fas fa-share-nodes"></i> Compartir en SharePoint
-                </a>` : `
-                <button type="button" class="de-btn de-btn-primario" data-de-cerrar>Entendido</button>`}`
+                <button type="button" class="de-btn de-btn-sec" data-de-cerrar>Cancelar</button>
+                <button type="button" class="de-btn de-btn-primario" data-de-copiar="${esc(urlResuelta)}">
+                    <i class="fas fa-copy"></i> Copiar vínculo
+                </button>` : `
+                <button type="button" class="de-btn de-btn-primario" data-de-cerrar>Entendido</button>`}
+                ${reutilizado && urlResuelta ? `<span class="de-compartir-reutilizado">Vínculo ya existente</span>` : ""}`,
+            /* El botón «Copiar vínculo» se enlaza con `alAbrir` para que la
+               copia ocurra DENTRO del clic del usuario: es lo que permite
+               que el navegador conceda el permiso al portapapeles. */
+            alAbrir: ({ overlay, cuerpo }) => {
+                /* El botón vive en el PIE del modal, no en el cuerpo. */
+                const btn = overlay.querySelector("[data-de-copiar]");
+                if (!btn) return;
+                btn.addEventListener("click", ev => {
+                    ev.preventDefault();
+                    const valor = btn.getAttribute("data-de-copiar") || "";
+                    copiarTexto(valor).then(ok => {
+                        if (!ok) {
+                            avisar("El navegador no permitió copiar. Copia el enlace manualmente.", "error");
+                            return;
+                        }
+                        btn.innerHTML = '<i class="fas fa-check"></i> Vínculo copiado';
+                        btn.disabled = true;
+                        const nota = cuerpo.querySelector(".de-compartir-nota");
+                        if (nota) {
+                            nota.classList.add("de-compartir-ok");
+                            nota.innerHTML = '<i class="fas fa-check-circle" aria-hidden="true"></i> Vínculo copiado al portapapeles';
+                        }
+                    });
+                });
+            }
         });
     }
 

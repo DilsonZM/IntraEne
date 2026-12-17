@@ -1828,9 +1828,10 @@ const CONFIG = {
         {
             id: "servipit",
             nombre: "Servipit",
-            /* Nombre largo para el encabezado del explorador y el título del
-               panel: «Servipit» a secas no dice qué es. */
-            nombreLargo: "Servipit — Servicios al PIT",
+            /* En el ENCABEZADO de la vista documental el rótulo es el nombre
+               del servicio: «Servipit» a secas no dice qué es. El nombre corto
+               («Servipit») se mantiene en el menú y en las tarjetas. */
+            nombreLargo: "Servicios al PIT",
             desc: "Gestión de estándares, procedimientos, documentación técnica y recursos de formación asociados a las actividades de soporte operativo e infraestructura de los tajos mineros.",
             icono: "fa-clipboard-check",
             page: "pages/Servipit.aspx",
