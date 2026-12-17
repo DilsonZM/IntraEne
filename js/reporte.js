@@ -1774,33 +1774,85 @@
                     <div class="reporte-head-txt">
                         <h2 id="reporte-titulo">Reporte operativo de líneas de bombeo</h2>
                         <p class="reporte-meta">
-                            <span>Superintendencia de Energía · Mina Cerrejón</span>
+                            <span class="reporte-meta-sub">Superintendencia de Energía · Mina Cerrejón</span>
                             <span class="reporte-head-corte" data-reporte-corte></span>
                         </p>
                     </div>
-                    <button type="button" class="reporte-cerrar" data-reporte-cerrar aria-label="Cerrar reporte">
-                        <i class="fas fa-times" aria-hidden="true"></i>
-                    </button>
+                    <div class="reporte-head-acciones">
+                        <button type="button" class="reporte-btn reporte-btn-secundario reporte-btn-ico" data-reporte-png
+                                title="Descargar PNG" aria-label="Descargar PNG">
+                            <i class="fas fa-image" aria-hidden="true"></i><span class="reporte-btn-txt">Descargar PNG</span>
+                        </button>
+                        <button type="button" class="reporte-btn reporte-btn-primario reporte-btn-ico" data-reporte-pdf
+                                title="Descargar PDF" aria-label="Descargar PDF">
+                            <i class="fas fa-file-pdf" aria-hidden="true"></i><span class="reporte-btn-txt">Descargar PDF</span>
+                        </button>
+                        <button type="button" class="reporte-cerrar" data-reporte-cerrar title="Cerrar" aria-label="Cerrar reporte">
+                            <i class="fas fa-times" aria-hidden="true"></i>
+                        </button>
+                    </div>
                 </header>
                 <div class="reporte-barra" role="group" aria-label="Filtros del reporte">
-                    <div class="reporte-campo">
-                        <span class="reporte-campo-etq">Área</span>
-                        <div class="reporte-chips" data-reporte-areas role="group" aria-label="Filtro de área"></div>
-                    </div>
-                    <div class="reporte-campo">
-                        <span class="reporte-campo-etq">Tajos</span>
-                        <div class="reporte-multi" data-reporte-tajos></div>
-                    </div>
-                    <div class="reporte-campo">
-                        <span class="reporte-campo-etq">Líneas</span>
-                        <div class="reporte-multi" data-reporte-lineas></div>
-                    </div>
-                    <div class="reporte-campo reporte-campo-check">
-                        <label class="reporte-check" title="Muestra únicamente las líneas que tienen datos de horas reportados. Es un apoyo temporal mientras se completa el registro diario.">
-                            <input type="checkbox" data-reporte-solo-datos>
-                            <span class="reporte-check-marca" aria-hidden="true"></span>
-                            <span>Solo con datos</span>
-                        </label>
+                    <button type="button" class="reporte-filtros-toggle" data-reporte-toggle-filtros
+                            aria-expanded="false">
+                        <i class="fas fa-sliders-h" aria-hidden="true"></i>
+                        <span data-reporte-filtros-n>Filtros</span>
+                    </button>
+                    <div class="reporte-barra-campos" data-reporte-barra-campos>
+                        <div class="reporte-campo">
+                            <span class="reporte-campo-etq">Área</span>
+                            <div class="reporte-chips" data-reporte-areas role="group" aria-label="Filtro de área"></div>
+                        </div>
+                        <div class="reporte-campo">
+                            <span class="reporte-campo-etq">Tajos</span>
+                            <div class="reporte-multi" data-reporte-tajos></div>
+                        </div>
+                        <div class="reporte-campo">
+                            <span class="reporte-campo-etq">Líneas</span>
+                            <div class="reporte-multi" data-reporte-lineas></div>
+                        </div>
+                        <div class="reporte-campo">
+                            <span class="reporte-campo-etq">Desde</span>
+                            <input type="date" class="reporte-fecha" data-rep-desde
+                                   aria-label="Período desde">
+                        </div>
+                        <div class="reporte-campo">
+                            <span class="reporte-campo-etq">Hasta</span>
+                            <input type="date" class="reporte-fecha" data-rep-hasta
+                                   aria-label="Período hasta">
+                        </div>
+                        <div class="reporte-campo">
+                            <span class="reporte-campo-etq">Periodo</span>
+                            <div class="reporte-grans" role="tablist" aria-label="Granularidad del período"
+                                 data-rep-gran-caja></div>
+                        </div>
+                        <div class="reporte-campo reporte-campo-nav">
+                            <span class="reporte-campo-etq">Ventana</span>
+                            <div class="reporte-nav" role="group" aria-label="Navegar el período">
+                                <button type="button" class="reporte-nav-btn" data-rep-nav="prev"
+                                        aria-label="Período anterior" title="Período anterior">
+                                    <i class="fas fa-chevron-left" aria-hidden="true"></i>
+                                </button>
+                                <span class="reporte-nav-etq" data-rep-nav-etq aria-live="polite"></span>
+                                <button type="button" class="reporte-nav-btn" data-rep-nav="next"
+                                        aria-label="Período siguiente" title="Período siguiente">
+                                    <i class="fas fa-chevron-right" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="reporte-campo reporte-campo-check">
+                            <label class="reporte-check" title="Muestra únicamente las líneas que tienen datos de horas reportados. Es un apoyo temporal mientras se completa el registro diario.">
+                                <input type="checkbox" data-reporte-solo-datos>
+                                <span class="reporte-check-marca" aria-hidden="true"></span>
+                                <span>Solo con datos</span>
+                            </label>
+                        </div>
+                        <div class="reporte-campo reporte-campo-reset">
+                            <button type="button" class="reporte-btn reporte-btn-ghost reporte-btn-reset" data-rep-reset
+                                    title="Volver a los valores por defecto">
+                                <i class="fas fa-undo" aria-hidden="true"></i><span>Restablecer</span>
+                            </button>
+                        </div>
                     </div>
                 </div>
                 <div class="reporte-cuerpo" data-reporte-cuerpo>
@@ -1809,19 +1861,7 @@
                         <span>Cargando datos del reporte…</span>
                     </div>
                 </div>
-                <footer class="reporte-pie">
-                    <button type="button" class="reporte-btn reporte-btn-ghost" data-reporte-cerrar>Cerrar</button>
-                    <div class="reporte-pie-der">
-                        <button type="button" class="reporte-btn reporte-btn-secundario" data-reporte-png>
-                            <i class="fas fa-image" aria-hidden="true"></i><span>Descargar PNG</span>
-                        </button>
-                        <button type="button" class="reporte-btn reporte-btn-primario" data-reporte-pdf>
-                            <i class="fas fa-file-pdf" aria-hidden="true"></i><span>Descargar PDF</span>
-                        </button>
-                    </div>
-                </footer>
-            </div>`;
-        document.body.appendChild(el);
+            </div>`;        document.body.appendChild(el);
 
         el.querySelectorAll("[data-reporte-cerrar]").forEach(b =>
             b.addEventListener("click", cerrar));
@@ -1857,6 +1897,7 @@
             graficaVisible.destroy();
             graficaVisible = null;
         }
+        if (typeof destruirSecado === "function") destruirSecado();
         modal.hidden = true;
         document.body.classList.remove("reporte-abierto");
         /* Se devuelve el modal a <body> para no dejarlo dentro del shell del
@@ -1898,6 +1939,33 @@
             .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     }
 
+    /* Cuenta los filtros que modifican el alcance respecto al estado por
+       defecto. Se usa para el boton «Filtros (n)» del movil. */
+    function contarFiltrosActivos() {
+        let n = 0;
+        if (filtros.area && filtros.area !== "TODOS") n += 1;
+        if ((filtros.tajos || []).length) n += 1;
+        if ((filtros.lineas || []).length) n += 1;
+        if (filtros.soloConDatos === true) n += 1;
+        return n;
+    }
+
+    /* Texto corto con el alcance vigente, para el boton «Filtros» cuando el
+       panel esta colapsado. No altera los filtros: solo los describe. */
+    function resumenFiltrosActivos() {
+        const partes = [];
+        if (filtros.area && filtros.area !== "TODOS") partes.push(textoArea(filtros.area));
+        const tajos = filtros.tajos || [];
+        if (tajos.length === 1) partes.push(nombreDeTajo(tajos[0]));
+        else if (tajos.length > 1) partes.push(tajos.length + " tajos");
+        const lineas = (filtros.lineas || []).filter(Boolean);
+        if (lineas.length === 1) partes.push(lineas[0]);
+        else if (lineas.length > 1) partes.push(lineas.length + " líneas");
+        if (filtros.soloConDatos === true) partes.push("solo con datos");
+        if (!partes.length) return "Todos los datos";
+        return partes.join(" · ");
+    }
+
     function pintarFiltros() {
         const cfg = CFG();
 
@@ -1906,10 +1974,21 @@
         const opciones = [{ id: "TODOS", nombre: "Todos" }].concat(
             (cfg.areas || []).map(a => ({ id: a.id, nombre: a.nombre }))
         );
+        /* El rotulo visible se abrevia a N / S para que los tres chips quepan
+           en una fila tambien en movil. El nombre completo sigue en aria-label
+           y title, y en la tabla/subtotales se conserva «Zona Norte»/«Zona Sur». */
+        const siglaArea = o => {
+            if (o.id === "TODOS") return o.nombre;
+            const n = String(o.nombre || "").trim();
+            if (/^norte$/i.test(n)) return "N";
+            if (/^sur$/i.test(n)) return "S";
+            return n;
+        };
         cont.innerHTML = opciones.map(o => `
             <button type="button" class="reporte-chip${filtros.area === o.id ? " is-active" : ""}"
                     data-reporte-area="${escapar(o.id)}"
-                    aria-pressed="${filtros.area === o.id ? "true" : "false"}">${escapar(o.nombre)}</button>`
+                    aria-label="${escapar(o.nombre)}" title="${escapar(o.nombre)}"
+                    aria-pressed="${filtros.area === o.id ? "true" : "false"}">${escapar(siglaArea(o))}</button>`
         ).join("");
         cont.querySelectorAll("[data-reporte-area]").forEach(btn => {
             btn.addEventListener("click", () => {
@@ -1924,6 +2003,96 @@
         /* --- Desplegables de tajo y de línea, amarrados entre sí --- */
         enlazarCierreDesplegables();
         pintarDesplegables();
+
+        /* --- [BARRA-SUPERIOR] Desde / Hasta: controles de la barra ---
+           Los valores viven en `periodo`. Se sincronizan aqui y se enlazan
+           UNA sola vez por nodo (guarda __enlazado), igual que el check. */
+        const inpDesde = modal.querySelector("[data-rep-desde]");
+        const inpHasta = modal.querySelector("[data-rep-hasta]");
+        if (inpDesde) {
+            inpDesde.value = periodo.desde || "";
+            if (!inpDesde.__enlazado) {
+                inpDesde.__enlazado = true;
+                inpDesde.addEventListener("change", () => {
+                    if (inpDesde.value && inpHasta && inpHasta.value) {
+                        aplicarRangoManual(inpDesde.value, inpHasta.value);
+                    }
+                });
+            }
+        }
+        if (inpHasta) {
+            inpHasta.value = periodo.hasta || "";
+            if (!inpHasta.__enlazado) {
+                inpHasta.__enlazado = true;
+                inpHasta.addEventListener("change", () => {
+                    if (inpDesde && inpDesde.value && inpHasta.value) {
+                        aplicarRangoManual(inpDesde.value, inpHasta.value);
+                    }
+                });
+            }
+        }
+
+        /* --- [BARRA-SUPERIOR] Granularidad (Dia/Semana/Mes/Anio) --- */
+        const cajaGran = modal.querySelector("[data-rep-gran-caja]");
+        if (cajaGran) {
+            cajaGran.innerHTML = GRANS_REPORTE.map(g => `
+                <button type="button" class="reporte-gran${g.id === periodo.gran ? " is-active" : ""}"
+                        data-rep-gran="${g.id}" role="tab"
+                        aria-selected="${g.id === periodo.gran ? "true" : "false"}"
+                        title="${escapar(g.titulo)}">${escapar(g.etiqueta)}</button>`).join("");
+            cajaGran.querySelectorAll("[data-rep-gran]").forEach(b => {
+                b.addEventListener("click", () => cambiarGranularidad(b.getAttribute("data-rep-gran")));
+            });
+        }
+
+        /* --- [BARRA-SUPERIOR] Navegador de período (‹ Octubre 2026 ›) ---
+           Reutiliza `desplazarPeriodo`, que ya existia sin botones. El rotulo
+           es el de la ventana activa; en «Año» muestra el año. */
+        const navEtq = modal.querySelector("[data-rep-nav-etq]");
+        if (navEtq) navEtq.textContent = etiquetaPeriodoActivo() || "";
+        modal.querySelectorAll("[data-rep-nav]").forEach(btn => {
+            if (btn.__enlazado) return;
+            btn.__enlazado = true;
+            btn.addEventListener("click", () => {
+                desplazarPeriodo(btn.getAttribute("data-rep-nav") === "prev" ? -1 : 1);
+            });
+        });
+
+        /* --- [BARRA-SUPERIOR] Restablecer --- */
+        const reset = modal.querySelector("[data-rep-reset]");
+        if (reset && !reset.__enlazado) {
+            reset.__enlazado = true;
+            reset.addEventListener("click", () => {
+                restablecerPeriodo();
+                renderPronto();
+            });
+        }
+
+        /* --- [BARRA-SUPERIOR] Toggle de filtros en movil --- */
+        const toggleF = modal.querySelector("[data-reporte-toggle-filtros]");
+        if (toggleF && !toggleF.__enlazado) {
+            toggleF.__enlazado = true;
+            toggleF.addEventListener("click", () => {
+                const on = toggleF.getAttribute("aria-expanded") !== "true";
+                toggleF.setAttribute("aria-expanded", on ? "true" : "false");
+                const caja = modal.querySelector("[data-reporte-barra-campos]");
+                if (caja) caja.classList.toggle("is-abierto", on);
+            });
+        }
+        if (toggleF) {
+            const n = contarFiltrosActivos();
+            const etq = toggleF.querySelector("[data-reporte-filtros-n]");
+            if (etq) etq.textContent = n ? ("Filtros (" + n + ")") : "Filtros";
+            /* Resumen de los filtros activos: al colapsar el panel el usuario
+               sigue viendo el alcance vigente sin desplegarlo. */
+            let res = toggleF.querySelector(".reporte-filtros-resumen");
+            if (!res) {
+                res = document.createElement("span");
+                res.className = "reporte-filtros-resumen";
+                toggleF.appendChild(res);
+            }
+            res.textContent = resumenFiltrosActivos();
+        }
 
         /* --- Check temporal «Solo con datos» ---
            El checkbox vive en el HTML estático del modal, NO se regenera en
@@ -2182,36 +2351,16 @@
            existir ya en el DOM. */
         enlazarBarraPeriodo();
         pintarGrafica(tendencia);
+        pintarSecado();
     }
 
     /* Conecta la barra de período recién insertada. Se vuelve a enlazar en cada
        render porque el marcado se regenera. */
     function enlazarBarraPeriodo() {
         if (!modal) return;
-        const barra = modal.querySelector("[data-rep-toolbar]");
-        if (!barra) return;
-
-        barra.querySelectorAll("[data-rep-gran]").forEach(btn => {
-            btn.addEventListener("click", () => cambiarGranularidad(btn.getAttribute("data-rep-gran")));
-        });
-        barra.querySelectorAll("[data-rep-nav]").forEach(btn => {
-            btn.addEventListener("click", () => {
-                desplazarPeriodo(btn.getAttribute("data-rep-nav") === "prev" ? -1 : 1);
-            });
-        });
-        const etiqueta = barra.querySelector("[data-rep-etiqueta]");
-        if (etiqueta) etiqueta.addEventListener("click", restablecerPeriodo);
-
-        const desde = barra.querySelector("[data-rep-desde]");
-        const hasta = barra.querySelector("[data-rep-hasta]");
-        const aplicar = () => {
-            if (desde.value && hasta.value) aplicarRangoManual(desde.value, hasta.value);
-        };
-        if (desde) desde.addEventListener("change", aplicar);
-        if (hasta) hasta.addEventListener("change", aplicar);
-
-        const reset = barra.querySelector("[data-rep-reset]");
-        if (reset) reset.addEventListener("click", restablecerPeriodo);
+        /* La barra de periodo (granularidad, Desde/Hasta, Restablecer) vive
+           ahora en la barra SUPERIOR y se enlaza en `pintarFiltros()`.
+           Aqui solo queda el selector de indicador de la grafica. */
 
         /* Selector de indicador: solo repinta la gráfica, no reconstruye el
            modal. Así no se pierde el foco ni se acumulan instancias. */
@@ -2277,24 +2426,17 @@
         return valor >= meta ? "is-cumple" : "is-bajo";
     }
 
-    /* Cinco tarjetas en una sola fila: totales, operativas, standby, uso y
-       disponibilidad. Debajo, la franja compacta solo con Down y En proceso
-       (Standby ya tiene tarjeta propia). */
+    /* ---------- INDICADORES EJECUTIVOS (3 bloques) ----------
+       Distribucion 1fr | 1fr | 1.8fr:
+         1) Disponibilidad   2) Uso   3) Estado de las lineas.
+       Los VALORES y la nota de cobertura son los mismos que calculaba
+       `tarjetasHtml` cinco-tarjetas: no cambia ninguna formula. */
     function tarjetasHtml(global) {
         const meta = Number(CFG().metaOperatividad) > 0 ? Number(CFG().metaOperatividad) : 90;
         const uso = global.operatividad;
         const disp = global.disponibilidad;
 
-        const estados = [
-            ["Down", global.down, COLORES.down],
-            ["En proceso", global.enProceso, COLORES["en proceso"]]
-        ];
-
         const detalleDisp = global.disponibilidadDetalle;
-        /* Nota de la tarjeta: CORTA. Muestra «Calculado sobre N de M líneas»
-           cuando la cobertura es parcial, para no presentar un promedio de
-           pocas líneas como si representara todo el alcance. La explicación
-           completa queda en el `title` (tooltip). */
         const notaDisp = !detalleDisp ? ""
             : (disp == null
                 ? "Sin líneas con horas"
@@ -2313,103 +2455,156 @@
                 : "")
             + (detalleDisp && detalleDisp.motivo ? " · " + detalleDisp.motivo : ""));
 
-        return `
-        <div class="reporte-kpis reporte-kpis-5">
-            <div class="reporte-kpi">
-                <span class="reporte-kpi-etq">Líneas totales</span>
-                <b class="reporte-kpi-valor">${global.total}</b>
-            </div>
-            <div class="reporte-kpi">
-                <span class="reporte-kpi-etq">Líneas operativas</span>
-                <b class="reporte-kpi-valor" style="color:${COLORES.operativo}">${global.operativas}</b>
-            </div>
-            <div class="reporte-kpi">
-                <span class="reporte-kpi-etq">Líneas en standby</span>
-                <b class="reporte-kpi-valor" style="color:${COLORES.standby}">${global.standby}</b>
-            </div>
-            <div class="reporte-kpi is-operatividad ${claseMeta(uso, meta)}">
-                <span class="reporte-kpi-etq">Uso</span>
-                <b class="reporte-kpi-valor">${pct(uso)}</b>
-                <span class="reporte-kpi-meta">Meta ${meta} %</span>
-            </div>
-            <div class="reporte-kpi is-disponibilidad ${claseMeta(disp, meta)}"
-                 title="${titleDisp}">
-                <span class="reporte-kpi-etq">Disponibilidad</span>
-                <b class="reporte-kpi-valor">${pct(disp)}</b>
-                <span class="reporte-kpi-meta">${notaDisp || "Sin reporte de horas"}</span>
-            </div>
-        </div>
+        const dif = v => {
+            if (v == null) return "\u2014";
+            const d = Math.round((Number(v) - meta) * 10) / 10;
+            return (d >= 0 ? "+" : "") + String(d).replace(".", ",") + " pts";
+        };
 
-        <div class="reporte-estados" role="list" aria-label="Líneas por estado">
-            ${estados.map(e => `<span class="reporte-estado" role="listitem">
-                <i class="reporte-estado-marca" style="background:${e[2]}" aria-hidden="true"></i>
-                <span class="reporte-estado-etq">${e[0]}</span>
-                <b class="reporte-estado-valor">${e[1]}</b>
-            </span>`).join("")}
+        const barra = (v, titulo) => {
+            const ancho = v == null ? 0 : Math.max(0, Math.min(100, Number(v)));
+            return `<div class="rep-kpi-barra" title="${escapar(titulo || "")}">
+                <div class="rep-kpi-barra-r" style="width:${ancho}%"></div>
+                <span class="rep-kpi-meta-marca" style="left:${meta}%"><i></i></span>
+            </div>`;
+        };
+
+        /* --- Barra apilada de estados ---
+           Los segmentos suman el total de lineas del universo seleccionado.
+           `sinEstado` (sin informacion) NO es un estado reconocido: va en
+           gris claro y cuenta aparte. */
+        const segs = [
+            { id: "operativo", etq: "Operativas", val: global.operativas, color: COLORES.operativo },
+            { id: "standby", etq: "Standby", val: global.standby, color: COLORES.standby },
+            { id: "down", etq: "Down", val: global.down, color: COLORES.down },
+            { id: "en proceso", etq: "En proceso", val: global.enProceso, color: COLORES["en proceso"] },
+            { id: "sin informe", etq: "Sin reporte", val: global.sinEstado, color: "#DCE4EA" }
+        ];
+        const total = Number(global.total) || 0;
+
+        return `
+        <div class="rep-kpis">
+            <section class="rep-kpi rep-kpi--disp ${claseMeta(disp, meta)}" title="${titleDisp}">
+                <header class="rep-kpi-head">
+                    <span class="rep-kpi-etq">Disponibilidad</span>
+                </header>
+                <div class="rep-kpi-valor">${pct(disp)}</div>
+                <div class="rep-kpi-meta">${escapar(dif(disp))} <span class="rep-kpi-meta-sep">vs meta ${meta} %</span></div>
+                ${barra(disp, "Disponibilidad sobre la meta")}
+                <small class="rep-kpi-nota">${escapar(notaDisp || "Sin reporte de horas")}</small>
+            </section>
+
+            <section class="rep-kpi rep-kpi--uso ${claseMeta(uso, meta)}"
+                     title="Uso: líneas operativas / total de líneas completas × 100">
+                <header class="rep-kpi-head">
+                    <span class="rep-kpi-etq">Uso</span>
+                </header>
+                <div class="rep-kpi-valor">${pct(uso)}</div>
+                <div class="rep-kpi-meta">${escapar(dif(uso))} <span class="rep-kpi-meta-sep">vs meta ${meta} %</span></div>
+                ${barra(uso, "Uso sobre la meta")}
+            </section>
+
+            <section class="rep-kpi rep-kpi--estados" aria-label="Distribución de estados de las líneas">
+                <header class="rep-kpi-head">
+                    <span class="rep-kpi-etq">Estado de las líneas</span>
+                    <span class="rep-kpi-total">${total} ${total === 1 ? "línea" : "líneas"}</span>
+                </header>
+                <div class="rep-estados-barra" role="list" aria-label="Distribución por estado">
+                    ${segs.filter(s => s.val > 0).map(s => `
+                        <span class="rep-estados-seg" role="listitem"
+                              style="flex:${s.val};background:${s.color}"
+                              title="${escapar(s.etq)}: ${s.val}"></span>`).join("")}
+                </div>
+                <ul class="rep-estados-leyenda" aria-label="Leyenda de estados">
+                    ${segs.map(s => `
+                        <li class="rep-estados-item${s.val ? "" : " is-cero"}">
+                            <i style="background:${s.color}" aria-hidden="true"></i>
+                            <span class="rep-estados-etq">${escapar(s.etq)}</span>
+                            <b class="rep-estados-valor">${s.val}</b>
+                        </li>`).join("")}
+                </ul>
+            </section>
         </div>`;
     }
 
-    /* Un bloque por zona, a TODO el ancho. La columna «Área» no existe: la
-       cabecera ya identifica la zona. La columna «Sin estado» se eliminó por
-       pedido del usuario; un estado desconocido no se convierte en otro.
+    /* ---------- TABLA CONSOLIDADA (zona / tajo) ----------
+       UNA sola tabla semantica con thead/tbody/tfoot y th scope. Cada fila de
+       zona lleva su SUBTOTAL; los tajos van con sangria; al final, la fila
+       Total general destacada.
 
-       La tabla lleva DOS porcentajes: Uso (%) —líneas operativas / total— y
-       Disponibilidad (%) —promedio aritmético de las disponibilidades de las
-       líneas completas del tajo, calculadas por separado con su topología—. */
-    function bloqueZonaHtml(seccion) {
-        const nTajos = seccion.filas.length;
+       Las columnas de estado son las mismas que producia `bloqueZonaHtml`
+       (operativas, standby, down, enProceso). Uso y Disponibilidad se pintan
+       como porcentaje + minibarra en la MISMA linea, y sin dato -> "—". */
+    function tablaConsolidadaHtml(secciones, global) {
         const meta = Number(CFG().metaOperatividad) > 0 ? Number(CFG().metaOperatividad) : 90;
-        const t = seccion.total;
-        const fila = f => `<tr>
-            <td class="is-tajo">${escapar(f.etiqueta)}</td>
+        const pctBarra = (valor, titulo) => {
+            if (valor == null) return `<span class="rep-pct is-neutro" title="${escapar(titulo || "")}">—</span>`;
+            const ancho = Math.max(0, Math.min(100, Number(valor)));
+            return `<span class="rep-pct ${claseMeta(valor, meta)}" title="${escapar((titulo || "") + " " + pct(valor))}">
+                <span class="rep-pct-n">${escapar(String(valor).replace(".", ","))}<span class="rep-pct-u">%</span></span>
+                <span class="rep-pct-barra" aria-hidden="true"><i style="width:${ancho}%"></i></span>
+            </span>`;
+        };
+        const celda = (f, esZona) => `<tr${esZona ? ' class="rep-fila-zona"' : ""}>
+            <th scope="row" class="rep-col-tajo${esZona ? " is-zona" : " is-tajo"}">${escapar(f.etiqueta)}</th>
             <td class="is-num">${f.total}</td>
             <td class="is-num">${f.operativas}</td>
             <td class="is-num">${f.standby}</td>
             <td class="is-num">${f.down}</td>
             <td class="is-num">${f.enProceso}</td>
-            <td class="is-num is-pct ${claseMeta(f.operatividad, meta)}">${pct(f.operatividad)}</td>
-            <td class="is-num is-pct ${claseMeta(f.disponibilidad, meta)}">${pct(f.disponibilidad)}</td>
+            <td class="is-num is-pct">${pctBarra(f.operatividad, "Uso")}</td>
+            <td class="is-num is-pct">${pctBarra(f.disponibilidad, "Disponibilidad")}</td>
         </tr>`;
 
-        return `<section class="reporte-zona" data-zona="${escapar(seccion.id)}">
-            <header class="reporte-zona-head">
-                <h4 class="reporte-zona-nombre">ZONA ${escapar(seccion.nombre.toUpperCase())}<span
-                        class="reporte-zona-tajos">&middot; ${nTajos} ${nTajos === 1 ? "tajo" : "tajos"}</span></h4>
-                <p class="reporte-zona-resumen">
-                    <span>${t.total} ${t.total === 1 ? "línea" : "líneas"}</span>
-                    <span class="reporte-zona-sep" aria-hidden="true">·</span>
-                    <span>${t.operativas} ${t.operativas === 1 ? "operativa" : "operativas"}</span>
-                    <span class="reporte-zona-sep" aria-hidden="true">·</span>
-                    <span>Uso <b>${pct(t.operatividad)}</b></span>
-                    <span class="reporte-zona-sep" aria-hidden="true">·</span>
-                    <span>Disp. <b>${pct(t.disponibilidad)}</b></span>
-                </p>
+        const cuerpo = (secciones || []).map(sec => {
+            const nTajos = sec.filas.length;
+            const filaZona = `<tr class="rep-fila-zona">
+                <th scope="rowgroup" class="rep-col-tajo is-zona">
+                    ZONA ${escapar(String(sec.nombre || "").toUpperCase())}
+                    <span class="rep-fila-zona-sub">&middot; ${nTajos} ${nTajos === 1 ? "tajo" : "tajos"}</span>
+                </th>
+                <td class="is-num">${sec.total.total}</td>
+                <td class="is-num">${sec.total.operativas}</td>
+                <td class="is-num">${sec.total.standby}</td>
+                <td class="is-num">${sec.total.down}</td>
+                <td class="is-num">${sec.total.enProceso}</td>
+                <td class="is-num is-pct">${pctBarra(sec.total.operatividad, "Uso")}</td>
+                <td class="is-num is-pct">${pctBarra(sec.total.disponibilidad, "Disponibilidad")}</td>
+            </tr>`;
+            return filaZona + (sec.filas || []).map(f => celda(f, false)).join("");
+        }).join("");
+
+        return `<section class="rep-bloque rep-bloque--tabla" aria-label="Detalle por zona y tajo">
+            <header class="rep-bloque-head">
+                <h3 class="rep-bloque-titulo">Detalle por zona y tajo</h3>
+                <span class="rep-bloque-nota" data-rep-corte-tabla>Último dato disponible: ${escapar(diaCortoReporte(
+                    (datosActuales && datosActuales.fechaCorte) || ""))}</span>
             </header>
-            <div class="reporte-tabla-caja">
-                <table class="reporte-tabla">
+            <div class="rep-tabla-caja">
+                <table class="rep-tabla">
                     <thead>
                         <tr>
-                            <th scope="col" class="is-tajo">Tajo</th>
+                            <th scope="col" class="rep-col-tajo">Tajo</th>
                             <th scope="col" class="is-num">Líneas</th>
                             <th scope="col" class="is-num">Operativas</th>
                             <th scope="col" class="is-num">Standby</th>
                             <th scope="col" class="is-num">Down</th>
                             <th scope="col" class="is-num">En proceso</th>
-                            <th scope="col" class="is-num">Uso&nbsp;%</th>
-                            <th scope="col" class="is-num">Disponibilidad&nbsp;%</th>
+                            <th scope="col" class="is-num">Uso</th>
+                            <th scope="col" class="is-num">Disponibilidad</th>
                         </tr>
                     </thead>
-                    <tbody>${seccion.filas.map(fila).join("")}</tbody>
+                    <tbody>${cuerpo || `<tr><td colspan="8" class="rep-tabla-vacia">Sin líneas para los filtros elegidos.</td></tr>`}</tbody>
                     <tfoot>
-                        <tr class="reporte-subtotal">
-                            <td class="is-tajo">Subtotal ${escapar(seccion.nombre)}</td>
-                            <td class="is-num">${t.total}</td>
-                            <td class="is-num">${t.operativas}</td>
-                            <td class="is-num">${t.standby}</td>
-                            <td class="is-num">${t.down}</td>
-                            <td class="is-num">${t.enProceso}</td>
-                            <td class="is-num is-pct ${claseMeta(t.operatividad, meta)}">${pct(t.operatividad)}</td>
-                            <td class="is-num is-pct ${claseMeta(t.disponibilidad, meta)}">${pct(t.disponibilidad)}</td>
+                        <tr class="rep-fila-total">
+                            <th scope="row" class="rep-col-tajo">Total general</th>
+                            <td class="is-num">${global.total}</td>
+                            <td class="is-num">${global.operativas}</td>
+                            <td class="is-num">${global.standby}</td>
+                            <td class="is-num">${global.down}</td>
+                            <td class="is-num">${global.enProceso}</td>
+                            <td class="is-num is-pct">${pctBarra(global.operatividad, "Uso")}</td>
+                            <td class="is-num is-pct">${pctBarra(global.disponibilidad, "Disponibilidad")}</td>
                         </tr>
                     </tfoot>
                 </table>
@@ -2417,28 +2612,11 @@
         </section>`;
     }
 
-    /* Total general único, después de ambos bloques. */
-    function totalGeneralHtml(global) {
-        if (!global.total) return "";
-        const meta = Number(CFG().metaOperatividad) > 0 ? Number(CFG().metaOperatividad) : 90;
-        return `<div class="reporte-total-general">
-            <span class="reporte-total-etq">Total general</span>
-            <div class="reporte-total-cifras">
-                <span><b>${global.total}</b> líneas</span>
-                <span class="reporte-sep" aria-hidden="true">·</span>
-                <span><b style="color:${COLORES.operativo}">${global.operativas}</b> operativas</span>
-                <span class="reporte-sep" aria-hidden="true">·</span>
-                <span><b>${global.standby}</b> standby</span>
-                <span class="reporte-sep" aria-hidden="true">·</span>
-                <span><b>${global.down}</b> down</span>
-                <span class="reporte-sep" aria-hidden="true">·</span>
-                <span><b>${global.enProceso}</b> en proceso</span>
-                <span class="reporte-total-pct ${claseMeta(global.operatividad, meta)}"
-                      title="Uso: líneas operativas / total de líneas completas">Uso ${pct(global.operatividad)}</span>
-                <span class="reporte-total-pct ${claseMeta(global.disponibilidad, meta)}"
-                      title="Disponibilidad: promedio de las disponibilidades de las líneas completas incluidas">Disp. ${pct(global.disponibilidad)}</span>
-            </div>
-        </div>`;
+    /* Día/mes corto para la nota «Último dato disponible». */
+    function diaCortoReporte(iso) {
+        const p = String(iso || "").split("-");
+        if (p.length !== 3) return "—";
+        return p[2] + "/" + p[1];
     }
 
     /* ------------------------------------------------------------
@@ -2545,7 +2723,6 @@
         if (!conDato) {
             return `<div class="reporte-grafica">
                 ${cabeceraGrafica()}
-                ${barraPeriodoHtml()}
                 ${aviso || `<p class="reporte-grafica-vacia">Ningún intervalo del período seleccionado tiene registro de ${escapar(nombreIndicador())}.</p>`}
             </div>`;
         }
@@ -2556,13 +2733,11 @@
         if (puntos.length < 1) {
             return `<div class="reporte-grafica">
                 ${cabeceraGrafica()}
-                ${barraPeriodoHtml()}
                 ${aviso || `<p class="reporte-grafica-vacia">Ningún intervalo del período seleccionado tiene registro de ${escapar(nombreIndicador())}.</p>`}
             </div>`;
         }
         return `<div class="reporte-grafica">
             ${cabeceraGrafica()}
-            ${barraPeriodoHtml()}
             ${aviso}
             <div class="reporte-grafica-lienzo">
                 <canvas data-reporte-chart role="img"
@@ -3095,20 +3270,330 @@
         const aviso = datosActuales.avisoTendencia
             ? `<p class="reporte-aviso"><i class="fas fa-info-circle" aria-hidden="true"></i> ${escapar(datosActuales.avisoTendencia)}</p>`
             : "";
-        const bloques = secciones.length
-            ? secciones.map(bloqueZonaHtml).join("")
-            : `<p class="reporte-vacio">Sin líneas para los filtros elegidos.</p>`;
 
         return `
             <div class="reporte-doc" data-reporte-doc>
                 ${tarjetasHtml(global)}
-                <div class="reporte-zonas">${bloques}</div>
-                ${totalGeneralHtml(global)}
+                ${tablaConsolidadaHtml(secciones, global)}
                 ${aviso}
                 ${tendenciaHtml(tendencia)}
+                ${secadoHtml()}
             </div>`;
     }
 
+    /* Seccion de curvas de secado del reporte ejecutivo.
+       Se omite entera si el alcance no contiene ningun tajo habilitado.
+       Dentro: UNA sola curva a ancho completo y, cuando hay mas de un tajo
+       habilitado en el alcance, un selector local para cambiarla sin tocar
+       los filtros generales ni los KPIs. */
+    function secadoHtml() {
+        if (!tajosCurvaEnAlcance().length) return "";
+        return `
+            <section class="rep-bloque rep-bloque--secado" data-rep-secado
+                     aria-label="Curvas de secado">
+                <header class="rep-bloque-head rep-secado-head">
+                    <div class="rep-secado-titulo-caja">
+                        <h3 class="rep-bloque-titulo">Curvas de secado</h3>
+                        <p class="rep-bloque-sub" data-rep-secado-sub></p>
+                    </div>
+                    <div class="rep-secado-selector" data-rep-secado-selector hidden>
+                        <label class="rep-secado-selector-etq" for="rep-secado-tajo">Curva del tajo</label>
+                        <select id="rep-secado-tajo" class="rep-secado-select"
+                                data-rep-secado-tajo
+                                aria-label="Curva del tajo a mostrar"></select>
+                    </div>
+                </header>
+                <div class="rep-secado-single" data-rep-secado-grid>
+                    <div class="rep-secado-cargando">
+                        <i class="fas fa-circle-notch fa-spin" aria-hidden="true"></i>
+                        <span>Cargando curva de secado…</span>
+                    </div>
+                </div>
+            </section>`;
+    }
+
+
+    /* ------------------------------------------------------------
+       CURVAS DE SECADO — reutiliza el componente REAL del mapa
+       ------------------------------------------------------------
+       La grafica NO se reimplementa: se usan App.chartCurvaSecado() (HTML
+       de la figura con su escala Auto/Manual, leyenda y controles),
+       App.pintarCurvaSecado() (construye el Chart.js) y App.tablaCurvaSecado()
+       (detalle de lecturas). Asi el reporte muestra EXACTAMENTE la misma curva
+       que el detalle del tajo del mapa: mismos colores, sombreado, escalas y
+       reglas de agregacion.
+
+       Datos: BomCurvasSecado via SPApi.getCurvasSecado(tajo), ya cacheado por
+       el componente. NO se inventan mediciones, planes ni proyecciones. */
+
+    /* Tajos con curva habilitada EN EL REPORTE (CONFIG.reporte.curvasSecado). */
+    function clavesCurvaHabilitadas() {
+        const r = (CFG().curvasSecado && CFG().curvasSecado.tajos) || [];
+        return r.map(t => String(t).trim().toUpperCase());
+    }
+
+    /* Clave normalizada de tajo (MAYUSCULAS con guion), igual que BomCurvasSecado. */
+    function claveCurva(valor) {
+        const cs = window.CurvasSecado;
+        if (cs && typeof cs.claveTajo === "function") return cs.claveTajo(valor);
+        return String(valor == null ? "" : valor).trim().toUpperCase().replace(/[\s_]+/g, "-");
+    }
+
+    /* Tajos habilitados que caen dentro del alcance activo (area + tajos). */
+    function tajosCurvaEnAlcance() {
+        const habilitadas = clavesCurvaHabilitadas();
+        const alcance = tajosEfectivos(filtros).map(claveCurva);
+        return habilitadas.filter(h => alcance.indexOf(h) !== -1);
+    }
+
+    /* Nombre legible de un tajo clave (TABACO -> Tabaco). */
+    function nombreCurvaTajo(clave) {
+        const nombres = (CFG().curvasSecado && CFG().curvasSecado.nombres) || {};
+        if (nombres[clave]) return nombres[clave];
+        return nombreDeTajo(clave);
+    }
+
+    /* Año de la curva: el del filtro Hasta. La curva de secado es MENSUAL
+       (enero a diciembre de ese año) aunque el rango general sea otro. */
+    function anioCurva() {
+        const p = partesIso(String(periodo.hasta || ""));
+        if (p) return p.y;
+        return Number(String(periodo.hasta || "").slice(0, 4)) || new Date().getFullYear();
+    }
+
+    /* Estado LOCAL de la seccion: no toca el filtro de tajos ni los KPIs. */
+    let secadoTajo = null;
+    let secadoPeticion = 0;
+    let secadoExportCache = { clave: null, anio: null, item: null };
+
+    /* Al cambiar los filtros: si el tajo elegido sigue siendo compatible se
+       conserva; si no, se cae al primero habilitado (con lecturas si las hay). */
+    function depurarSecadoTajo() {
+        const disponibles = tajosCurvaEnAlcance();
+        if (!disponibles.length) { secadoTajo = null; return; }
+        const actual = secadoTajo ? claveCurva(secadoTajo) : null;
+        if (actual && disponibles.indexOf(actual) !== -1) return;
+        const sel = (filtros.tajos || []).map(claveCurva);
+        const unoSolo = sel.length === 1 && disponibles.indexOf(sel[0]) !== -1 ? sel[0] : null;
+        secadoTajo = unoSolo || disponibles[0];
+    }
+
+    /* Registros del año de la curva. */
+    function registrosDelAnio(regs, anio) {
+        const sufijo = String(anio);
+        return (regs || []).filter(r => r && String(r.fecha || "").slice(0, 4) === sufijo);
+    }
+
+    /* Serie MENSUAL del año (ene..dic) con la regla REAL del mapa: promedio de
+       las muestras VALIDAS del mes (no de los dias del mes) y cota objetivo
+       mensual declarada. Los meses sin lecturas quedan null: sin ceros ni
+       interpolaciones inventadas. */
+    function serieMensualAnio(regs, tajoClave, anio) {
+        const filas = registrosDelAnio(regs, anio);
+        const porMes = {};
+        filas.forEach(r => {
+            const mes = String(r.fecha || "").slice(0, 7);
+            if (!/^\d{4}-\d{2}$/.test(mes)) return;
+            if (!porMes[mes]) porMes[mes] = { suma: 0, n: 0, comentarios: 0 };
+            const g = porMes[mes];
+            if (typeof r.nivel === "number" && Number.isFinite(r.nivel)) {
+                g.suma += r.nivel;
+                g.n += 1;
+            }
+            if (r.comentario) g.comentarios += 1;
+        });
+        const MESES = ["ene", "feb", "mar", "abr", "may", "jun",
+            "jul", "ago", "sep", "oct", "nov", "dic"];
+        const cs = window.CurvasSecado;
+        const salida = [];
+        for (let m = 1; m <= 12; m += 1) {
+            const claveMes = anio + "-" + String(m).padStart(2, "0");
+            const g = porMes[claveMes];
+            const cota = (cs && typeof cs.objetivoMensual === "function")
+                ? cs.objetivoMensual(tajoClave, claveMes) : null;
+            salida.push({
+                fecha: claveMes + "-01",
+                etiqueta: MESES[m - 1],
+                nivel: g && g.n ? Math.round((g.suma / g.n) * 100) / 100 : null,
+                lecturas: g ? g.n : 0,
+                suma: g && g.n ? Math.round(g.suma * 100) / 100 : null,
+                cota: Number.isFinite(cota) ? cota : null,
+                comentario: g && g.comentarios ? g.comentarios + " lectura(s)" : "",
+                tieneFila: !!g,
+                sinMuestras: !g || g.n === 0
+            });
+        }
+        return salida;
+    }
+
+    /* ¿Este tajo dibuja cota objetivo? Lista CERRADA del proyecto y al menos
+       un mes con meta declarada. */
+    function cotaAplicaEn(serie, tajoClave) {
+        const lista = (window.CONFIG && CONFIG.curvasSecado
+            && CONFIG.curvasSecado.tajosConCota) || [];
+        const enLista = lista.some(t => claveCurva(t) === claveCurva(tajoClave));
+        return enLista && (serie || []).some(d => Number.isFinite(d.cota));
+    }
+
+    /* Destruye la instancia de Chart.js del panel (una sola, por canvas). */
+    function destruirSecado() {
+        const canvas = modal ? modal.querySelector("[data-rep-secado-grid] canvas") : null;
+        if (!canvas || typeof window.Chart !== "function" || !window.Chart.getChart) return;
+        try {
+            const ch = window.Chart.getChart(canvas);
+            if (ch) ch.destroy();
+        } catch (e) { /* ya destruida */ }
+    }
+
+    /* Escala vertical activa del Chart dibujado (Auto o Manual). Se usa solo
+       para congelar la escala al exportar: el grafico puede estar en Manual. */
+    function secadoEscalaActual() {
+        const canvas = modal ? modal.querySelector("[data-rep-secado-grid] canvas") : null;
+        if (!canvas || typeof window.Chart !== "function" || !window.Chart.getChart) {
+            return { min: null, max: null };
+        }
+        try {
+            const ch = window.Chart.getChart(canvas);
+            if (!ch || !ch.options || !ch.options.scales || !ch.options.scales.y) {
+                return { min: null, max: null };
+            }
+            return { min: ch.options.scales.y.min, max: ch.options.scales.y.max };
+        } catch (e) { return { min: null, max: null }; }
+    }
+
+    /* Pinta la seccion: selector local + UNA curva a ancho completo (componente
+       real del mapa) + detalle desplegable de lecturas. */
+    function pintarSecado() {
+        if (!modal) return;
+        const cont = modal.querySelector("[data-rep-secado-grid]");
+        if (!cont) return;
+
+        depurarSecadoTajo();
+        const disponibles = tajosCurvaEnAlcance();
+        const seccion = modal.querySelector("[data-rep-secado]");
+
+        if (!disponibles.length || !secadoTajo) {
+            if (seccion) seccion.hidden = true;
+            return;
+        }
+
+        const cs = window.CurvasSecado;
+        if (!cs) {
+            cont.innerHTML = '<div class="rep-secado-vacio">El componente de curvas de secado no está cargado.</div>';
+            return;
+        }
+        const api = window.SPApi;
+        if (!api || !api.puedeConsultar || !api.puedeConsultar()) {
+            cont.innerHTML = '<div class="rep-secado-vacio">Sin conexión con SharePoint: no se pueden leer las curvas de secado.</div>';
+            return;
+        }
+
+        const anio = anioCurva();
+        const clave = claveCurva(secadoTajo);
+        const nombre = nombreCurvaTajo(clave);
+
+        const sub = modal.querySelector("[data-rep-secado-sub]");
+        if (sub) {
+            /* El año se muestra SIEMPRE: la curva es anual (ene..dic) y no debe
+               leerse como si cubriera solo el rango Desde/Hasta. */
+            sub.textContent = "Cota registrada vs cota objetivo (msnm) · "
+                + nombre + " · " + anio;
+        }
+
+        /* Selector local solo si hay mas de un tajo habilitado en el alcance.
+           Con un tajo concreto su curva es la unica: no hace falta. */
+        const sel = modal.querySelector("[data-rep-secado-selector]");
+        const selEl = modal.querySelector("[data-rep-secado-tajo]");
+        if (sel && selEl) {
+            const mostrar = disponibles.length > 1;
+            sel.hidden = !mostrar;
+            if (mostrar) {
+                selEl.innerHTML = disponibles.map(k => `<option value="${escapar(k)}"`
+                    + (k === clave ? " selected" : "") + `>${escapar(nombreCurvaTajo(k))}</option>`
+                ).join("");
+                if (!selEl.__enlazado) {
+                    selEl.__enlazado = true;
+                    selEl.addEventListener("change", () => {
+                        secadoTajo = selEl.value;
+                        pintarSecado();
+                    });
+                }
+            }
+        }
+
+        const miPeticion = ++secadoPeticion;
+        cont.innerHTML = '<div class="rep-secado-cargando"><i class="fas fa-circle-notch fa-spin" aria-hidden="true"></i><span>Cargando curva de secado…</span></div>';
+
+        cs.cargar(clave).then(regs => {
+            if (miPeticion !== secadoPeticion) return;
+            const serie = serieMensualAnio(regs, clave, anio);
+            const conNivel = serie.filter(d => Number.isFinite(d.nivel));
+            if (!conNivel.length) {
+                destruirSecado();
+                secadoExportCache.item = null;
+                cont.innerHTML = `<div class="rep-secado-vacio">Sin lecturas de cota para este tajo en ${anio}.</div>`;
+                return;
+            }
+
+            const aplicaCota = cotaAplicaEn(serie, clave);
+            const App = window.App;
+            if (!App || typeof App.chartCurvaSecado !== "function"
+                || typeof App.pintarCurvaSecado !== "function") {
+                cont.innerHTML = '<div class="rep-secado-vacio">El componente gráfico de curvas de secado no está disponible.</div>';
+                return;
+            }
+
+            /* Componente REAL: mismo HTML, leyenda, ejes y controles de escala
+               que la ficha del tajo del mapa. `granularidad: "mes"` (la curva
+               es mensual) y `cotaConfirmada: true` (Operacion confirmo cotas). */
+            cont.innerHTML = App.chartCurvaSecado(serie, {
+                tajo: clave,
+                cotaAplica: aplicaCota,
+                cotaConfirmada: true,
+                granularidad: "mes",
+                aria: "Curva de secado de " + nombre + ": cota registrada"
+                    + (aplicaCota ? " y cota objetivo" : "")
+            });
+            destruirSecado();
+            try { App.pintarCurvaSecado(cont); } catch (e) { /* se conserva el resto */ }
+            if (typeof App.reajustarCurvas === "function") {
+                try { App.reajustarCurvas(); } catch (e) { /* nada */ }
+            }
+
+            /* Detalle de lecturas y comentarios, COLAPSADO inicialmente. */
+            const tabla = typeof App.tablaCurvaSecado === "function"
+                ? App.tablaCurvaSecado(serie, {
+                    tajo: clave, cotaAplica: aplicaCota,
+                    cotaConfirmada: true, granularidad: "mes",
+                    recurso: "rep-curva-detalle"
+                }) : "";
+            if (tabla) {
+                const det = document.createElement("details");
+                det.className = "curva-detalle rep-secado-detalle";
+                det.innerHTML = '<summary><span class="curva-detalle-texto">'
+                    + "Detalle de lecturas y comentarios"
+                    + '</span><i class="fas fa-chevron-down curva-detalle-flecha" aria-hidden="true"></i></summary>'
+                    + '<div class="rep-secado-tabla">' + tabla + "</div>";
+                cont.appendChild(det);
+            }
+
+            /* Copia congelada para la exportacion: la curva que se ve es la que
+               se exporta (mismo tajo, mismo año, misma escala activa). */
+            const esc = secadoEscalaActual();
+            secadoExportCache = {
+                clave: clave,
+                anio: anio,
+                item: {
+                    clave: clave, nombre: nombre, anio: anio, serie: serie,
+                    cotaAplica: aplicaCota, min: esc.min, max: esc.max
+                }
+            };
+        }).catch(err => {
+            if (miPeticion !== secadoPeticion) return;
+            cont.innerHTML = `<div class="rep-secado-vacio">No se pudo cargar la curva: `
+                + `${escapar(err && err.message || "error")}</div>`;
+        });
+    }
 
     /* ------------------------------------------------------------
        8. EXPORTACIÓN
@@ -3193,7 +3678,144 @@
 
     /* Dibuja el reporte completo en un canvas 2×. Se usa la instantánea, no el
        estado vivo, para que la exportación sea coherente consigo misma. */
-    function dibujarCanvas() {
+    /* ------------------------------------------------------------
+       CURVAS DE SECADO PARA LA EXPORTACIÓN
+       ------------------------------------------------------------
+       Reutiliza el MISMO componente del mapa: `App.chartCurvaSecado` construye
+       el HTML de la figura (leyenda, ejes, escalas) y la exportacion la
+       convierte a imagen en un clon oculto con el ancho de escritorio. No hay
+       una segunda implementacion grafica.
+
+       Se excluyen de la exportacion los elementos interactivos: selector
+       Auto/Manual, riel, campos Max/Min y el detalle desplegable. Se conserva
+       la escala activa (si el usuario esta en Manual, se respetan SUS Max y
+       Min) y el nombre del tajo en lugar del selector. */
+
+    function secadoParaExportar() {
+        const c = secadoExportCache;
+        if (c && c.item) return Promise.resolve(c.item);
+        return Promise.resolve(null);
+    }
+
+    /* Rasteriza el HTML de la curva (componente real) en un canvas 2x, con la
+       escala activa congelada. Devuelve el canvas o null. */
+    function rasterizarCurvaSecado(item, anchoCss, altoCss) {
+        const App = window.App;
+        const cs = window.CurvasSecado;
+        if (!App || typeof App.chartCurvaSecado !== "function"
+            || typeof App.pintarCurvaSecado !== "function"
+            || typeof window.Chart !== "function") return null;
+
+        const S = 2;
+        const caja = document.createElement("div");
+        caja.style.cssText = "position:fixed;left:-10000px;top:0;width:"
+            + anchoCss + "px;background:#fff;";
+        caja.innerHTML = App.chartCurvaSecado(item.serie, {
+            tajo: item.clave,
+            cotaAplica: !!item.cotaAplica,
+            cotaConfirmada: true,
+            granularidad: "mes",
+            aria: "Curva de secado de " + item.nombre
+        });
+        document.body.appendChild(caja);
+        try {
+            App.pintarCurvaSecado(caja);
+            const canvas = caja.querySelector("canvas");
+            if (!canvas) return null;
+            const ch = window.Chart.getChart ? window.Chart.getChart(canvas) : null;
+            if (!ch) return null;
+            /* Escala activa (Manual respetado al exportar). */
+            if (Number.isFinite(item.min) && Number.isFinite(item.max)
+                && item.min < item.max) {
+                ch.options.scales.y.min = item.min;
+                ch.options.scales.y.max = item.max;
+            }
+            ch.update("none");
+            ch.draw();
+
+            const copia = document.createElement("canvas");
+            copia.width = Math.round(anchoCss * S);
+            copia.height = Math.round(altoCss * S);
+            copia.getContext("2d").drawImage(canvas, 0, 0, copia.width, copia.height);
+
+            /* Leyenda: la del componente, en texto limpio (el canvas solo trae
+               la gráfica). Se conserva para que el papel se lea solo. */
+            return { canvas: copia, leyenda: leyendaCurvaExport(item) };
+        } catch (e) {
+            return null;
+        } finally {
+            try {
+                const c2 = caja.querySelector("canvas");
+                if (c2 && window.Chart.getChart) {
+                    const inst = window.Chart.getChart(c2);
+                    if (inst) inst.destroy();
+                }
+            } catch (e) { /* nada */ }
+            caja.remove();
+        }
+    }
+
+    function leyendaCurvaExport(item) {
+        const cs = window.CurvasSecado;
+        const serie = item.serie || [];
+        const conLectura = serie.filter(d => Number.isFinite(d.nivel)).length;
+        let verde = false, rojo = false;
+        if (item.cotaAplica) {
+            serie.forEach(f => {
+                if (!Number.isFinite(f.nivel) || !Number.isFinite(f.cota)) return;
+                if (f.nivel < f.cota) verde = true;
+                else if (f.nivel > f.cota) rojo = true;
+            });
+        }
+        const partes = ["Cota registrada (msnm)"];
+        if (item.cotaAplica) {
+            partes.push("Cota objetivo");
+            if (verde) partes.push("Bajo la cota objetivo");
+            if (rojo) partes.push("Sobre la cota objetivo");
+        }
+        partes.push(conLectura + " de 12 meses con lectura");
+        return partes.join("  ·  ");
+    }
+
+    /* Dibuja la curva en la banda completa del documento exportado. */
+    function pintarSecadoExport(ctx, item, y, ancho, PAD, W, FUENTE) {
+        const ALTO_TIT = 20;
+        const ALTO_GRAF = 230;
+        const ALTO_PIE = 18;
+        const TOTAL = ALTO_TIT + ALTO_GRAF + ALTO_PIE + 14;
+
+        /* Corte de pagina: la gráfica nunca se parte entre hojas. */
+        ctx.canvas.__cortes = ctx.canvas.__cortes || [];
+        ctx.canvas.__cortes.push({ y: y - 4, minimo: TOTAL });
+
+        ctx.fillStyle = COLORES.texto;
+        ctx.font = "700 13px " + FUENTE;
+        ctx.fillText("Curvas de secado", PAD, y + 6);
+        ctx.fillStyle = COLORES.suave;
+        ctx.font = "400 9.5px " + FUENTE;
+        ctx.textAlign = "right";
+        ctx.fillText("Cota registrada vs cota objetivo (msnm) · " + item.nombre
+            + " · " + item.anio, W - PAD, y + 6);
+        ctx.textAlign = "left";
+        y += ALTO_TIT;
+
+        const r = rasterizarCurvaSecado(item, ancho, ALTO_GRAF);
+        if (r && r.canvas) {
+            ctx.drawImage(r.canvas, PAD, y, ancho, ALTO_GRAF);
+        } else {
+            ctx.fillStyle = COLORES.suave;
+            ctx.font = "400 11px " + FUENTE;
+            ctx.fillText("No se pudo dibujar la curva de secado.", PAD, y + ALTO_GRAF / 2);
+        }
+        y += ALTO_GRAF + 4;
+
+        ctx.fillStyle = COLORES.suave;
+        ctx.font = "400 9px " + FUENTE;
+        ctx.fillText(r ? r.leyenda : "", PAD, y + 8);
+        return y + ALTO_PIE;
+    }
+
+    function dibujarCanvas(secadoItem) {
         const d = instantanea();
         const S = 2;
         const W = 1180;
@@ -3205,7 +3827,11 @@
         const altoZonas = d.secciones.reduce(
             (n, s) => n + GRUPO + (s.filas.length + 2) * FILA + 14, 0);
         const altoGrafica = d.tendencia.puntos.length >= 2 ? 300 : 74;
-        const H = PAD * 2 + 96 + 92 + 46 + altoZonas + 70 + altoGrafica + 26;
+        const itemsSecado = secadoItem ? [secadoItem] : [];
+        /* Una sola curva a ancho completo: 20 (titulo) + 230 (grafica)
+           + 18 (leyenda) + 14 (margen). */
+        const altoSecado = itemsSecado.length ? 282 : 0;
+        const H = PAD * 2 + 96 + 92 + 46 + altoZonas + 70 + altoGrafica + altoSecado + 26;
 
         const cv = document.createElement("canvas");
         cv.width = W * S;
@@ -3498,6 +4124,16 @@
                 ? "Uso = líneas operativas / total de líneas completas × 100"
                 : "Disponibilidad = promedio de las disponibilidades de las líneas completas incluidas");
         ctx.fillText(pieSeries + " · Rojo en la base: sin datos.", PAD, y + 10);
+        y += 26;
+
+        /* Curvas de secado: requisito 12 del reporte ejecutivo. Se imprimen
+           todas las del alcance activo, con los datos ya consultados. */
+        if (itemsSecado.length) {
+            itemsSecado.forEach(it => {
+                y = pintarSecadoExport(ctx, it, y, anchoTabla, PAD, W, FUENTE);
+            });
+        }
+        cv.__cortes = cv.__cortes || [];
 
         cv.__alto = y + 26;
 
@@ -3635,8 +4271,9 @@
     function exportarPNG() {
         if (!datosActuales) return;
         esperarRender()
-            .then(() => {
-                const cv = dibujarCanvas();
+            .then(() => secadoParaExportar())
+            .then(items => {
+                const cv = dibujarCanvas(items);
                 if (!cv || !cv.width || !cv.height) throw new Error("el lienzo del reporte quedó vacío");
                 validarCaptura(cv);
                 return new Promise((res, rej) => {
@@ -3660,19 +4297,21 @@
        muestra la franja que le corresponde sin reescalados anómalos. */
     function exportarPDF() {
         if (!datosActuales) return;
-        esperarRender().then(() => {
-            try {
-                generarPDF();
-            } catch (error) {
-                if (window.App && App.toast) {
-                    App.toast("[ERROR] No se pudo generar el PDF: " + error.message, "error");
+        esperarRender()
+            .then(() => secadoParaExportar())
+            .then(items => {
+                try {
+                    generarPDF(items);
+                } catch (error) {
+                    if (window.App && App.toast) {
+                        App.toast("[ERROR] No se pudo generar el PDF: " + error.message, "error");
+                    }
                 }
-            }
-        });
+            });
     }
 
-    function generarPDF() {
-        const cv = dibujarCanvas();
+    function generarPDF(secadoItems) {
+        const cv = dibujarCanvas(secadoItems);
         if (!cv || !cv.width || !cv.height) {
             throw new Error("el lienzo del reporte quedó vacío");
         }
@@ -3878,6 +4517,7 @@
         periodo: () => Object.assign({}, periodo),
         datos: () => datosActuales,
         _dibujar: dibujarCanvas,
+        _secado: secadoParaExportar,
         _serie: () => (datosActuales && datosActuales.serie) || [],
         _tendencia: f => construirTendencia((datosActuales && datosActuales.serie) || [], f || filtros, periodo)
     };

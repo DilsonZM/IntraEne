@@ -10479,3 +10479,613 @@ body.reporte-abierto { overflow: hidden; }
     .mo-confirmar-btns { width: 100%; }
     .mo-confirmar-btns .mo-btn { flex: 1; justify-content: center; }
 }
+
+/* ============================================================
+   REPORTE OPERATIVO — REDISEÑO EJECUTIVO
+   Prefijos: .rep-* (nuevos) y .reporte-* existentes reutilizados.
+   Paleta: #0B5C8F azul corp, #0F1B2D texto, #5B6675 secundario,
+           #E3E8EF separadores, #F7F9FB fondo suave, verde #1E8E5A,
+           amarillo #E0A100, rojo #D64545, gris #7A8696, teal #0F9E8E.
+   ============================================================ */
+
+/* --- Modal: mas ancho, encabezado compacto, sin pie --- */
+.reporte-modal { width: min(1280px, 100%); max-height: 92dvh; border-radius: 12px; }
+.reporte-head { padding: 12px 18px; gap: 12px; align-items: center; }
+.reporte-head-txt h2 { font-size: 1.02rem; letter-spacing: -.01em; }
+.reporte-meta { margin-top: 2px; font-size: .68rem; gap: 3px 10px; }
+.reporte-head-acciones { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.reporte-head-acciones .reporte-btn { padding: 6px 11px; font-size: .74rem; }
+.reporte-head-acciones .reporte-cerrar { width: 32px; height: 32px; }
+
+/* --- Barra de filtros superior --- */
+.reporte-barra {
+    padding: 9px 18px;
+    background: #F7F9FB;
+    border-bottom: 1px solid #E3E8EF;
+    gap: 8px 14px;
+    align-items: flex-end;
+    flex-wrap: wrap;
+}
+.reporte-campo { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.reporte-campo-etq {
+    font-size: .56rem; font-weight: 700; letter-spacing: .07em;
+    text-transform: uppercase; color: #7A8696;
+}
+.reporte-fecha {
+    height: 30px; padding: 0 8px; border: 1px solid #D6DEE4; border-radius: 8px;
+    background: #fff; color: #0F1B2D; font: inherit; font-size: .74rem;
+    font-variant-numeric: tabular-nums;
+}
+.reporte-grans { display: inline-flex; gap: 4px; background: #EEF2F6; padding: 3px; border-radius: 9px; }
+.reporte-gran {
+    border: 0; background: transparent; color: #5B6675; cursor: pointer;
+    font: inherit; font-size: .72rem; font-weight: 600; padding: 4px 11px; border-radius: 7px;
+}
+.reporte-gran:hover { color: #0B5C8F; }
+.reporte-gran.is-active { background: #0B5C8F; color: #fff; }
+.reporte-gran:focus-visible { outline: 2px solid #0B5C8F; outline-offset: 1px; }
+.reporte-campo-check { align-self: flex-end; }
+.reporte-btn-reset { height: 30px; padding: 0 11px; font-size: .72rem; }
+.reporte-filtros-toggle { display: none; }
+
+/* --- Cuerpo: una sola superficie, scroll unico --- */
+.reporte-cuerpo { background: #F7F9FB; padding: 12px 18px 16px; }
+.reporte-doc { display: flex; flex-direction: column; gap: 10px; padding: 0; }
+
+/* --- Bloques de seccion --- */
+.rep-bloque {
+    background: #fff; border: 1px solid #E3E8EF; border-radius: 10px;
+    padding: 12px 14px 14px;
+}
+.rep-bloque-head {
+    display: flex; align-items: baseline; justify-content: space-between;
+    gap: 10px; margin-bottom: 8px; flex-wrap: wrap;
+}
+.rep-bloque-titulo { margin: 0; font-size: .84rem; font-weight: 700; color: #0F1B2D; }
+.rep-bloque-sub { margin: 2px 0 0; font-size: .68rem; color: #5B6675; }
+.rep-bloque-nota { font-size: .66rem; color: #7A8696; font-variant-numeric: tabular-nums; }
+
+/* --- Indicadores ejecutivos (1fr | 1fr | 1.8fr) --- */
+.rep-kpis {
+    display: grid; grid-template-columns: 1fr 1fr 1.8fr; gap: 10px;
+    align-items: stretch;
+}
+.rep-kpi {
+    background: #fff; border: 1px solid #E3E8EF; border-radius: 10px;
+    padding: 11px 13px 12px; min-width: 0; display: flex; flex-direction: column;
+}
+.rep-kpi-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.rep-kpi-etq {
+    font-size: .58rem; font-weight: 700; letter-spacing: .08em;
+    text-transform: uppercase; color: #7A8696;
+}
+.rep-kpi-total { font-size: .62rem; font-weight: 600; color: #7A8696; font-variant-numeric: tabular-nums; }
+.rep-kpi-valor {
+    font-size: 1.9rem; font-weight: 800; line-height: 1.05; color: #0F1B2D;
+    font-variant-numeric: tabular-nums; letter-spacing: -.02em; margin-top: 3px;
+}
+.rep-kpi.is-cumple .rep-kpi-valor { color: #1E8E5A; }
+.rep-kpi.is-bajo .rep-kpi-valor { color: #D64545; }
+.rep-kpi.is-neutro .rep-kpi-valor { color: #7A8696; }
+.rep-kpi-meta {
+    display: flex; align-items: baseline; gap: 5px;
+    margin-top: 3px; font-size: .66rem; font-weight: 700; color: #5B6675;
+    font-variant-numeric: tabular-nums;
+}
+.rep-kpi-meta-sep { font-weight: 600; color: #7A8696; }
+.rep-kpi.is-cumple .rep-kpi-meta { color: #1E8E5A; }
+.rep-kpi.is-bajo .rep-kpi-meta { color: #D64545; }
+.rep-kpi-barra {
+    position: relative; height: 6px; margin-top: 8px;
+    background: #EDF1F5; border-radius: 999px;
+}
+.rep-kpi-barra-r {
+    height: 100%; border-radius: 999px; background: #0F9E8E;
+}
+.rep-kpi.is-cumple .rep-kpi-barra-r { background: #1E8E5A; }
+.rep-kpi.is-bajo .rep-kpi-barra-r { background: #D64545; }
+.rep-kpi-meta-marca {
+    position: absolute; top: -3px; width: 0; height: 12px;
+    border-left: 2px solid #0F1B2D; opacity: .55;
+}
+.rep-kpi-nota {
+    margin-top: 7px; font-size: .62rem; color: #7A8696; line-height: 1.3;
+}
+
+/* --- Barra apilada de estados --- */
+.rep-estados-barra {
+    display: flex; height: 16px; margin-top: 8px;
+    border-radius: 6px; overflow: hidden; background: #EDF1F5;
+}
+.rep-estados-seg { min-width: 3px; }
+.rep-estados-leyenda {
+    list-style: none; margin: 9px 0 0; padding: 0;
+    display: flex; flex-wrap: wrap; gap: 4px 12px;
+}
+.rep-estados-item {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: .66rem; color: #5B6675;
+}
+.rep-estados-item i { width: 8px; height: 8px; border-radius: 2px; flex: 0 0 auto; }
+.rep-estados-esiq { }
+.rep-estados-etq { font-weight: 600; }
+.rep-estados-valor { color: #0F1B2D; font-variant-numeric: tabular-nums; }
+.rep-estados-item.is-cero { opacity: .55; }
+
+/* --- Tabla consolidada --- */
+.rep-tabla-caja { overflow-x: auto; border-radius: 8px; border: 1px solid #E3E8EF; }
+.rep-tabla {
+    width: 100%; border-collapse: collapse; font-size: .72rem; min-width: 660px;
+    background: #fff;
+}
+.rep-tabla th, .rep-tabla td {
+    padding: 6px 9px; border-bottom: 1px solid #EDF1F5; text-align: left;
+}
+.rep-tabla thead th {
+    background: #F7F9FB; font-size: .58rem; font-weight: 700; letter-spacing: .05em;
+    text-transform: uppercase; color: #7A8696; white-space: nowrap;
+    position: sticky; top: 0; z-index: 1;
+}
+.rep-tabla th.is-num, .rep-tabla td.is-num { text-align: right; }
+.rep-tabla td.is-num { font-variant-numeric: tabular-nums; color: #33424E; }
+.rep-col-tajo {
+    position: sticky; left: 0; z-index: 2; background: #fff;
+    min-width: 170px; font-weight: 600; color: #0F1B2D;
+}
+.rep-tabla thead th.rep-col-tajo { z-index: 3; background: #F7F9FB; }
+.rep-col-tajo.is-zona { font-weight: 800; text-transform: uppercase; letter-spacing: .01em; }
+.rep-col-tajo.is-tajo { padding-left: 20px; font-weight: 500; }
+.rep-fila-zona td { background: #FBFCFD; font-weight: 700; color: #0F1B2D; }
+.rep-fila-zona .rep-col-tajo { background: #FBFCFD; }
+.rep-fila-zona-sub { font-weight: 600; font-size: .66rem; color: #7A8696; text-transform: none; }
+.rep-fila-total td, .rep-fila-total th {
+    background: #EAF2F8; font-weight: 800; color: #0B5C8F; border-bottom: 0;
+}
+.rep-fila-total .rep-col-tajo { background: #EAF2F8; }
+.rep-tabla-vacia { text-align: center; color: #7A8696; padding: 14px; }
+
+/* Porcentaje + minibarra en la MISMA linea, sin salto */
+.rep-pct {
+    display: inline-flex; align-items: center; gap: 7px;
+    white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.rep-pct-n { font-weight: 700; color: inherit; }
+.rep-pct-u { font-weight: 600; font-size: .92em; margin-left: 1px; opacity: .85; }
+.rep-pct-barra {
+    display: inline-block; width: 46px; height: 5px; border-radius: 999px;
+    background: #EDF1F5; overflow: hidden; flex: 0 0 auto;
+}
+.rep-pct-barra i { display: block; height: 100%; border-radius: 999px; background: #1E8E5A; }
+.rep-pct.is-bajo .rep-pct-barra i { background: #D64545; }
+.rep-pct.is-bajo .rep-pct-n { color: #D64545; }
+.rep-pct.is-cumple .rep-pct-n { color: #1E8E5A; }
+.rep-pct.is-neutro .rep-pct-n { color: #7A8696; }
+.rep-pct.is-neutro { opacity: .8; }
+
+/* --- Tendencia (reutiliza .reporte-grafica) --- */
+.reporte-grafica {
+    background: #fff; border: 1px solid #E3E8EF; border-radius: 10px;
+    padding: 12px 14px 8px;
+}
+.reporte-grafica-head { margin-bottom: 4px; }
+.reporte-grafica-titulo { font-size: .84rem; font-weight: 700; color: #0F1B2D; }
+.reporte-grafica-lienzo { height: 240px; }
+.reporte-grafica-vacia { font-size: .7rem; color: #7A8696; }
+
+/* --- Curvas de secado --- */
+.rep-secado-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+}
+.rep-secado-card {
+    border: 1px solid #E3E8EF; border-radius: 9px; padding: 9px 11px 6px;
+    background: #fff; min-width: 0;
+}
+.rep-secado-card.is-vacia, .rep-secado-card.is-error {
+    display: flex; flex-direction: column; justify-content: center; min-height: 96px;
+}
+.rep-secado-head {
+    display: flex; align-items: baseline; justify-content: space-between;
+    gap: 8px; flex-wrap: wrap; margin-bottom: 4px;
+}
+.rep-secado-head h4 { margin: 0; font-size: .76rem; font-weight: 700; color: #0F1B2D; }
+.rep-secado-meta {
+    font-size: .62rem; color: #5B6675; font-variant-numeric: tabular-nums;
+}
+.rep-secado-lienzo { position: relative; height: 168px; }
+.rep-secado-lienzo canvas { width: 100% !important; height: 100% !important; }
+.rep-secado-vacio, .rep-secado-cargando {
+    display: flex; align-items: center; gap: 8px; justify-content: center;
+    padding: 18px 8px; font-size: .7rem; color: #7A8696; margin: 0;
+}
+.rep-secado-cargando i { color: #0B5C8F; }
+.rep-secado-vacio { grid-column: 1 / -1; }
+
+/* --- Responsive --- */
+@media (max-width: 1099px) {
+    .rep-kpis { grid-template-columns: 1fr 1fr; }
+    .rep-kpi--estados { grid-column: 1 / -1; }
+    .reporte-barra { gap: 8px 12px; }
+    .reporte-fecha { width: 118px; }
+}
+@media (max-width: 899px) {
+    .rep-secado-grid { grid-template-columns: 1fr; }
+    .reporte-modal { width: 100%; max-height: 96dvh; }
+}
+@media (max-width: 699px) {
+    .reporte-overlay { padding: 0; }
+    .reporte-modal { border-radius: 0; max-height: 100dvh; width: 100%; }
+    .reporte-head { padding: 10px 12px; flex-wrap: wrap; }
+    .reporte-head-txt h2 { font-size: .94rem; }
+    .reporte-head-acciones .reporte-btn-txt { display: none; }
+    .reporte-head-acciones .reporte-btn { padding: 7px 9px; }
+    .reporte-barra { padding: 8px 12px; align-items: stretch; }
+    .reporte-filtros-toggle {
+        display: inline-flex; align-items: center; gap: 6px; height: 34px;
+        padding: 0 12px; border: 1px solid #D6DEE4; border-radius: 9px;
+        background: #fff; color: #0F1B2D; font: inherit; font-size: .74rem;
+        font-weight: 600; cursor: pointer;
+    }
+    .reporte-barra-campos { display: none; width: 100%; flex-wrap: wrap; gap: 8px 10px; }
+    .reporte-barra-campos.is-abierto { display: flex; }
+    .reporte-barra-campos .reporte-campo { flex: 1 1 45%; }
+    .reporte-barra-campos .reporte-campo:first-child,
+    .reporte-barra-campos .reporte-campo:nth-child(2),
+    .reporte-barra-campos .reporte-campo:nth-child(3) { flex: 1 1 100%; }
+    .reporte-fecha { width: 100%; }
+    .reporte-grans { width: 100%; }
+    .reporte-gran { flex: 1 1 0; }
+    .reporte-cuerpo { padding: 10px 12px 16px; }
+    .rep-kpis { grid-template-columns: 1fr 1fr; gap: 8px; }
+    .rep-kpi--estados { grid-column: 1 / -1; }
+    .rep-kpi-valor { font-size: 1.55rem; }
+    .rep-pct-barra { display: none; }
+    .rep-tabla { min-width: 560px; font-size: .68rem; }
+    .rep-secado-lienzo { height: 150px; }
+    .reporte-grafica-lienzo { height: 210px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .reporte-overlay, .reporte-modal, .reporte-btn, .reporte-gran { transition: none; }
+    .reporte-btn, .rep-kpi-barra-r, .rep-pct-barra i { transition: none; }
+}
+.rep-secado-nota {
+    margin: 2px 0 0; font-size: .6rem; color: #7A8696; font-style: italic;
+}
+
+/* La barra: los campos van en UNA fila en escritorio */
+.reporte-barra-campos {
+    display: flex; flex-wrap: wrap; align-items: flex-end;
+    gap: 8px 14px; flex: 1 1 auto; min-width: 0;
+}
+.reporte-barra-campos > .reporte-campo { flex: 0 1 auto; }
+.reporte-barra-campos > .reporte-campo-check { flex: 0 0 auto; }
+.reporte-barra-campos > .reporte-campo-reset { flex: 0 0 auto; }
+@media (max-width: 1099px) { .reporte-barra-campos > .reporte-campo { flex: 1 1 22%; } }
+
+/* =====================================================================
+   REPORTE EJECUTIVO — CURVAS DE SECADO (una sola curva, componente real)
+   ---------------------------------------------------------------------
+   La curva del reporte usa el componente del mapa
+   (App.chartCurvaSecado / pintarCurvaSecado): mismas clases `.curva-*`.
+   Aqui SOLO se ajusta la distribucion dentro del modal del reporte.
+   ===================================================================== */
+
+/* --- Cabecera de la seccion: titulo + selector local --- */
+.rep-secado-head {
+    display: flex; align-items: flex-end; justify-content: space-between;
+    gap: 10px 16px; flex-wrap: wrap;
+}
+.rep-secado-titulo-caja { min-width: 0; }
+.rep-secado-selector {
+    display: flex; align-items: center; gap: 8px; min-width: 0;
+}
+.rep-secado-selector[hidden] { display: none; }
+.rep-secado-selector-etq {
+    font-size: .66rem; font-weight: 600; color: #5B6675;
+    text-transform: uppercase; letter-spacing: .02em; white-space: nowrap;
+}
+.rep-secado-select {
+    appearance: auto; min-height: 34px; padding: 4px 10px;
+    border: 1px solid #D6DEE4; border-radius: 8px; background: #fff;
+    color: #0F1B2D; font: inherit; font-size: .74rem; font-weight: 600;
+    max-width: 240px;
+}
+.rep-secado-select:focus-visible { outline: 2px solid #00649E; outline-offset: 1px; }
+
+/* --- Una sola curva a ancho completo --- */
+.rep-secado-single { display: block; width: 100%; min-width: 0; }
+.rep-secado-single .curva-wrap { width: 100%; }
+/* Alto orientativo por breakpoint (8.4 / 8.5 / 8.6 del prompt). */
+.rep-secado-single .curva-canvas-caja { height: 280px; }
+
+/* --- Detalle de lecturas, colapsado --- */
+.rep-secado-detalle { margin-top: 12px; }
+.rep-secado-detalle > summary { min-height: 44px; display: flex; align-items: center; }
+.rep-secado-tabla { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.rep-secado-tabla .curva-tabla { min-width: 520px; }
+.rep-secado-tabla .curva-comentario-texto { white-space: normal; overflow-wrap: anywhere; }
+
+/* --- Area: chips Todos | N | S siempre en una fila --- */
+[data-reporte-areas] { display: inline-flex; flex-wrap: nowrap; gap: 4px; }
+
+@media (max-width: 1099px) {
+    .rep-secado-single .curva-canvas-caja { height: 240px; }
+}
+
+/* Tabletas y moviles: controles de escala DEBAJO de la grafica. */
+@media (max-width: 899px) {
+    .rep-secado-single .curva-plano { flex-direction: column; align-items: stretch; }
+    .rep-secado-single .curva-escala {
+        width: 100%; flex-direction: row; align-items: center;
+        justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    }
+    .rep-secado-single .curva-escala-riel {
+        flex: 1 1 120px; width: auto; height: 22px; min-height: 22px; min-width: 90px;
+    }
+    .rep-secado-single .curva-escala-campos { flex-direction: row; width: auto; }
+    .rep-secado-single .curva-escala-campo input { width: 64px; }
+}
+
+@media (max-width: 699px) {
+    .rep-secado-single .curva-canvas-caja { height: 220px; }
+    .rep-secado-head { align-items: stretch; }
+    .rep-secado-selector { width: 100%; flex-direction: column; align-items: stretch; gap: 4px; }
+    .rep-secado-select { width: 100%; max-width: none; min-height: 44px; }
+    /* Toca el control segmentado del area: 44 px de alto y todo el ancho. */
+    [data-reporte-areas] { display: flex; width: 100%; gap: 6px; }
+    [data-reporte-areas] .reporte-chip { flex: 1 1 0; min-height: 44px; justify-content: center; }
+    /* Leyenda en varias lineas sin cortar palabras. */
+    .rep-secado-single .curva-pie { flex-wrap: wrap; row-gap: 4px; }
+    .rep-secado-single .curva-leyenda-texto { white-space: normal; }
+    /* Ejes legibles: no se reduce el texto por debajo de 11 px reales. */
+    .rep-secado-single .curva-canvas-caja { font-size: 11px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rep-secado-select { transition: none; }
+}
+
+/* --- Navegador de período (‹ Octubre 2026 ›) --- */
+.reporte-campo-nav { flex: 0 0 auto; }
+.reporte-nav { display: inline-flex; align-items: center; gap: 6px; }
+.reporte-nav-btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 30px; height: 30px; border: 1px solid #D6DEE4; border-radius: 50%;
+    background: #fff; color: #00649E; cursor: pointer; padding: 0;
+    font-size: .72rem; line-height: 1; transition: background .16s, border-color .16s;
+}
+.reporte-nav-btn:hover { background: rgba(0,100,158,.08); border-color: #00649E; }
+.reporte-nav-btn:focus-visible { outline: 2px solid #00649E; outline-offset: 1px; }
+.reporte-nav-etq {
+    min-width: 108px; text-align: center; font-size: .74rem; font-weight: 700;
+    color: #00649E; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+@media (max-width: 699px) {
+    .reporte-campo-nav { flex: 1 1 100%; }
+    .reporte-nav { width: 100%; justify-content: space-between; }
+    .reporte-nav-btn { width: 44px; height: 44px; }
+    .reporte-nav-etq { flex: 1 1 auto; }
+}
+@media (prefers-reduced-motion: reduce) { .reporte-nav-btn { transition: none; } }
+
+/* --- 8.5: controles de escala segun el ANCHO REAL DEL CONTENEDOR ---
+   El prompt pide que la adaptacion dependa del ancho del contenedor y no
+   solo del viewport: el modal del reporte es mas estrecho que la ventana.
+   `container-type: inline-size` habilita la consulta `@container`.
+   Las reglas van acotadas a `.rep-secado-single` para NO tocar la ficha
+   del tajo del mapa, que comparte las clases `.curva-*`. */
+.rep-secado-single { container-type: inline-size; }
+
+@container (max-width: 900px) {
+    .rep-secado-single .curva-plano {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .rep-secado-single .curva-escala {
+        width: 100%;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+    }
+    .rep-secado-single .curva-escala-riel {
+        flex: 1 1 120px;
+        width: auto;
+        height: 22px;
+        min-height: 22px;
+        min-width: 90px;
+    }
+    .rep-secado-single .curva-escala-pista,
+    .rep-secado-single .curva-escala-rango {
+        top: 50%;
+        bottom: auto;
+        left: 0;
+        right: 0;
+        width: auto;
+        height: 4px;
+        margin: 0;
+        margin-top: -2px;
+    }
+    .rep-secado-single .curva-escala-tirador {
+        left: auto;
+        top: 50% !important;
+        width: 10px;
+        height: 18px;
+        margin-top: -9px;
+        margin-left: -5px;
+    }
+    .rep-secado-single .curva-escala-campos { flex-direction: row; width: auto; }
+    .rep-secado-single .curva-escala-campo input { width: 64px; }
+}
+
+@container (max-width: 900px) {
+    .rep-secado-single .curva-canvas-caja { height: 240px; }
+}
+
+@container (max-width: 699px) {
+    .rep-secado-single .curva-canvas-caja { height: 220px; }
+}
+
+/* =====================================================================
+   BARRA DE FILTROS — CSS GRID (responsive real iPad / Safari)
+   ---------------------------------------------------------------------
+   Sustituye el flex-wrap aleatorio de tablet/movil por una rejilla con
+   grupos definidos. Las celdas son minmax(0,1fr) para que ningun control
+   exceda su celda (la causa de que «S» y «Desde» quedaran cortados).
+   Escritorio (>= 1100px) conserva el flex de una sola fila que ya
+   funcionaba: estas reglas solo aplican por debajo de 1100px.
+   ===================================================================== */
+
+@media (max-width: 1099px) {
+    .reporte-barra-campos {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px 10px;
+        align-items: end;
+        flex: 1 1 auto;
+        min-width: 0;
+        width: 100%;
+        box-sizing: border-box;
+    }
+    .reporte-barra-campos > .reporte-campo {
+        grid-column: span 1;
+        min-width: 0;
+        max-width: 100%;
+        width: 100%;
+        box-sizing: border-box;
+    }
+    .reporte-barra-campos > .reporte-campo-check { align-self: center; justify-self: start; }
+    .reporte-barra-campos > .reporte-campo-reset { justify-self: end; align-self: center; }
+
+    /* Ningun control excede su celda. */
+    .reporte-barra-campos .reporte-multi,
+    .reporte-barra-campos .reporte-multi-boton,
+    .reporte-barra-campos .reporte-fecha,
+    .reporte-barra-campos .reporte-grans,
+    .reporte-barra-campos .reporte-nav {
+        width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box;
+    }
+    .reporte-barra-campos .reporte-multi { display: block; }
+    .reporte-barra-campos .reporte-multi-boton { display: flex; align-items: center; gap: 6px; }
+    .reporte-barra-campos .reporte-multi-resumen {
+        min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+
+    /* Segmentado: los botones se reparten dentro del espacio de la celda. */
+    .reporte-barra-campos .reporte-grans {
+        display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; width: 100%;
+    }
+    .reporte-barra-campos .reporte-gran { text-align: center; padding: 4px 6px; min-width: 0; }
+
+    /* Area: TODOS | N | S SIEMPRE los tres, en una fila, sin wrap. */
+    .reporte-barra-campos .reporte-chips {
+        display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 4px; width: 100%; min-width: 0;
+    }
+    .reporte-barra-campos .reporte-chip {
+        width: 100%; text-align: center; padding: 4px 2px; min-width: 0;
+    }
+
+    /* Safari asigna un ancho intrinseco grande a input[type=date]: se fija
+       el tamano y se anula el minimo para que no empuje la celda. */
+    .reporte-barra-campos .reporte-fecha {
+        -webkit-appearance: none; appearance: none;
+        height: 32px; min-height: 32px; line-height: 30px;
+        font-size: .74rem; text-align: left;
+    }
+}
+
+/* --- iPad vertical (768 x 1024): 2 columnas, fechas juntas --- */
+@media (max-width: 819px) {
+    .reporte-barra-campos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .reporte-barra-campos > .reporte-campo:first-child { grid-column: span 2; }
+    .reporte-barra-campos > .reporte-campo:nth-child(6) { grid-column: span 2; }
+    .reporte-barra-campos > .reporte-campo-nav { grid-column: span 2; }
+    .reporte-barra-campos > .reporte-campo-check { grid-column: span 1; justify-self: start; }
+    .reporte-barra-campos > .reporte-campo-reset { grid-column: span 1; justify-self: end; }
+}
+
+/* --- Movil / iPad mini vertical: una columna, panel colapsable --- */
+@media (max-width: 699px) {
+    .reporte-barra-campos { display: none; grid-template-columns: minmax(0, 1fr); }
+    .reporte-barra-campos.is-abierto { display: grid; }
+    .reporte-barra-campos > .reporte-campo,
+    .reporte-barra-campos > .reporte-campo:first-child,
+    .reporte-barra-campos > .reporte-campo:nth-child(6),
+    .reporte-barra-campos > .reporte-campo-nav,
+    .reporte-barra-campos > .reporte-campo-check,
+    .reporte-barra-campos > .reporte-campo-reset { grid-column: span 1; justify-self: stretch; }
+    .reporte-barra-campos > .reporte-campo-reset { justify-self: start; }
+    /* iPadOS/Safari: 16 px en los campos evita el zoom automatico. */
+    .reporte-barra-campos .reporte-fecha,
+    .reporte-barra-campos .reporte-multi-boton,
+    .reporte-barra-campos .reporte-gran { font-size: 16px; }
+    .reporte-barra-campos .reporte-fecha { height: 40px; min-height: 40px; line-height: 38px; }
+    .reporte-barra-campos .reporte-chip { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+    .reporte-barra-campos .reporte-gran { min-height: 40px; }
+}
+
+/* --- Modal en tablet: aprovechar la superficie, margenes reducidos --- */
+@media (max-width: 1099px) and (min-width: 700px) {
+    .reporte-overlay { padding: 8px; }
+    .reporte-modal {
+        width: 100%; max-width: 100%;
+        max-height: calc(100vh - 16px);
+        max-height: calc(100dvh - 16px);
+    }
+    .reporte-head { padding: 10px 14px; gap: 8px; }
+    .reporte-head-txt h2 { font-size: 1rem; }
+    .reporte-barra { padding: 10px 14px; }
+    .reporte-cuerpo { padding: 12px 14px 16px; }
+    .rep-kpis { grid-template-columns: 1fr 1fr; }
+    .rep-kpi--estados { grid-column: 1 / -1; }
+}
+
+/* En tablet horizontal la tabla cabe entera: sin desplazamiento lateral. */
+@media (min-width: 900px) and (max-width: 1099px) {
+    .rep-tabla { min-width: 0; width: 100%; font-size: .68rem; }
+    .rep-pct-barra { display: none; }
+}
+
+/* Porcentajes y cifras sin partirse en dos lineas. */
+.rep-tabla td, .rep-tabla th { white-space: nowrap; }
+
+/* --- Panel de filtros colapsable en iPad vertical (<= 819px) -----------
+   En iPad vertical los filtros ocupan ~340 px de alto. Se muestra el boton
+   «Filtros» (con el resumen de los filtros activos) y el panel arranca
+   colapsado; al desplegarlo se ve la rejilla de 2 columnas.
+   El estado NO se reinicia al girar el dispositivo: vive en el atributo
+   aria-expanded del boton y en la clase .is-abierto del contenedor. */
+@media (max-width: 819px) and (min-width: 700px) {
+    .reporte-filtros-toggle {
+        display: inline-flex; align-items: center; gap: 8px;
+        min-height: 40px; padding: 0 14px;
+        border: 1px solid #D6DEE4; border-radius: 9px;
+        background: #fff; color: #0F1B2D;
+        font: inherit; font-size: .78rem; font-weight: 600; cursor: pointer;
+        max-width: 100%; min-width: 0;
+    }
+    .reporte-filtros-toggle .reporte-filtros-resumen {
+        font-weight: 400; color: #5B6675; font-size: .72rem;
+        min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .reporte-barra-campos { display: none; }
+    .reporte-barra-campos.is-abierto { display: grid; }
+    .reporte-barra { align-items: stretch; }
+}
+@media (max-width: 819px) and (min-width: 700px) {
+    .reporte-barra { flex-direction: column; }
+}
+
+/* --- Tabla en iPad vertical / movil: caben todas las columnas ---
+   La tabla medía 701 px en un contenedor de 660 px: el encabezado
+   «DISPONIBILIDAD» quedaba cortado por el borde derecho. Se ocultan las
+   mini-barras decorativas (el porcentaje ya comunica el valor) y se
+   ajusta el relleno; las cifras NO se reducen de tamano. */
+@media (max-width: 819px) {
+    .rep-pct-barra { display: none; }
+    .rep-tabla { min-width: 0; width: 100%; }
+    .rep-tabla th, .rep-tabla td { padding: 6px 7px; }
+    .rep-col-tajo { min-width: 132px; }
+    .rep-tabla thead th { font-size: .56rem; letter-spacing: .02em; }
+}

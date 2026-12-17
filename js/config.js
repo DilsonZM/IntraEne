@@ -568,6 +568,17 @@ const CONFIG = {
     reporte: {
         titulo: "Reporte operativo de líneas de bombeo",
         tituloLineas: "Reporte operativo de líneas de bombeo",
+        /* ---------- Curvas de secado DENTRO del reporte ejecutivo ----------
+           Lista CERRADA de tajos cuya curva se muestra en la seccion final.
+           Se identifican por `claveTajo` (MAYUSCULAS con guion), la MISMA
+           convencion de la lista BomCurvasSecado, no por la etiqueta visible.
+
+           Esta restriccion aplica SOLO al reporte ejecutivo: el mapa y la
+           ficha del tajo siguen mostrando todo sumidero configurado en
+           `curvasSecado.sumideros`. */
+        curvasSecado: {
+            tajos: ["TABACO", "EWP", "LA-PUENTE"]
+        },
         /* Tajos que el reporte considera. Es una LISTA BLANCA: lo que no esté
            aquí no aparece en tarjetas, tablas, tendencia ni exportaciones.
 

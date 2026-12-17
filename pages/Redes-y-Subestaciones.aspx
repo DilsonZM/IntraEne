@@ -10,8 +10,8 @@
     <link rel="stylesheet" href="../lib/animate/animate.min.css">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
     <link href="../lib/sweetalert2/sweetalert2.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=16.76" rel="stylesheet">
-    <link href="../css/doc-explorer.css?v=16.76" rel="stylesheet">
+    <link href="../css/energia.css?v=16.90" rel="stylesheet">
+    <link href="../css/doc-explorer.css?v=16.90" rel="stylesheet">
 
     <!-- Favicon: E de Energía -->
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
@@ -139,16 +139,16 @@
     <script src="../lib/jquery/jquery.min.js"></script>
     <script src="../lib/bootstrap/bootstrap.bundle.min.js"></script>
     <script src="../lib/wow/wow.min.js"></script>
-    <script src="../js/config.js?v=16.76"></script>
-    <script src="../js/env.js?v=16.76"></script>
-    <script src="../js/sharepoint-api.js?v=16.76"></script>
+    <script src="../js/config.js?v=16.90"></script>
+    <script src="../js/env.js?v=16.90"></script>
+    <script src="../js/sharepoint-api.js?v=16.90"></script>
     <script src="../lib/sweetalert2/sweetalert2.all.min.js"></script>
-    <script src="../js/sync.js?v=16.76"></script>
-    <script src="../js/reporte.js?v=16.76"></script>
-    <script src="../js/app.js?v=16.76"></script>
+    <script src="../js/sync.js?v=16.90"></script>
+    <script src="../js/reporte.js?v=16.90"></script>
+    <script src="../js/app.js?v=16.90"></script>
     <!-- Explorador documental compartido. Debe ir DESPUÉS de sharepoint-api.js
          (usa SPApi) y de app.js (usa App.toast y App.urlDescarga). -->
-    <script src="../js/doc-explorer.js?v=16.76"></script>
+    <script src="../js/doc-explorer.js?v=16.90"></script>
     <script>
         /* Arranque del explorador de este sistema. El módulo resuelve por sí
            mismo la raíz documental desde CONFIG.sharePoint.activos.sistemas
