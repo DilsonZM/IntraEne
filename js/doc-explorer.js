@@ -1,4 +1,4 @@
-/* ============================================================
+﻿/* ============================================================
    DOC EXPLORER — Explorador documental compartido por los sistemas
    ============================================================
    Un solo motor para las vistas de Bombeo, Redes y Subestaciones y las que
@@ -41,7 +41,12 @@
         estructura: [],        // categorías de la raíz: [{ id, nombre, icono, carpeta }]
         cacheCarpetas: {},     // "sistema|ruta" -> [{ nombre, subruta }]
         cacheArchivos: {},     // "sistema|ruta" -> [archivo]
-        permisos: { puedeEditar: false, puedeEliminar: false, disponible: false },
+        permisos: { puedeEditar: false, puedeEliminar: false, disponible: false, puedeCompartir: false },
+        /* ¿El usuario puede compartir el elemento? Se consulta el permiso
+           `ManagePermissions` del propio elemento (quien puede reasignar
+           permisos puede generar un vínculo). No se concede ningún privilegio
+           desde JavaScript: si no se puede comprobar, la opción se oculta. */
+        compartir: false,
         /* Iconos personalizados de carpeta, por ruta relativa. Los llena
            `cargarIconos()` desde SharePoint; mientras no lleguen se deduce el
            icono del nombre. */
@@ -104,7 +109,12 @@
 
     function sistemaActual() {
         const lista = (window.CONFIG && CONFIG.sistemas) || [];
-        return lista.find(s => s.id === estado.sistemaId) || { nombre: "Documentación", icono: "fa-folder-open", id: estado.sistemaId };
+        const sis = lista.find(s => s.id === estado.sistemaId);
+        if (!sis) return { nombre: "Documentación", icono: "fa-folder-open", id: estado.sistemaId };
+        /* `nombreLargo` es el rótulo extendido del sistema (p. ej. «Servipit —
+           Servicios al PIT»): se usa en el encabezado del panel y en el árbol.
+           `nombre` sigue siendo el corto, para las tarjetas del hub. */
+        return Object.assign({}, sis, { nombre: sis.nombreLargo || sis.nombre });
     }
 
     /* Carpetas internas de SharePoint que nunca son categoría: `Forms`, vistas
@@ -257,22 +267,29 @@
         const orden = {};
         declaradas.forEach((d, i) => { orden[d.id] = i; });
 
+        /* Rótulo visible de una carpeta. SharePoint guarda el nombre REAL del
+           servidor (`Estandares`, sin tilde) y la API lo necesita tal cual
+           para resolver la ruta; lo que se cambia es solo lo que se MUESTRA.
+           El mapa vive en CONFIG (`activos.sistemas.<id>.rotulos`). */
+        const rotulos = rotulosDe(sistemaId);
+
         const mapeadas = [];
         const extras = [];
 
         (carpetas || []).forEach(c => {
+            const visible = rotulos[c.nombre] || c.nombre;
             const cat = declaradas.find(d => d.carpeta && normalizar(d.carpeta) === normalizar(c.nombre));
             if (cat) {
                 mapeadas.push({
                     id: cat.id,
-                    nombre: cat.nombre || c.nombre,
+                    nombre: cat.nombre || visible,
                     icono: iconoDeCarpeta(c.nombre, c.nombre),
                     carpeta: c.nombre
                 });
             } else {
                 extras.push({
                     id: c.nombre,
-                    nombre: c.nombre,
+                    nombre: visible,
                     icono: iconoDeCarpeta(c.nombre, c.nombre),
                     carpeta: c.nombre
                 });
@@ -282,6 +299,14 @@
         mapeadas.sort((a, b) => (orden[a.id] || 0) - (orden[b.id] || 0));
         extras.sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { numeric: true }));
         return mapeadas.concat(extras);
+    }
+
+    /* Mapa de rótulos visibles de un sistema (nombre real -> nombre que se
+       muestra). Vive en CONFIG: `sharePoint.activos.sistemas.<id>.rotulos`. */
+    function rotulosDe(sistemaId) {
+        const activos = (window.CONFIG && CONFIG.sharePoint && CONFIG.sharePoint.activos) || {};
+        const def = (activos.sistemas || {})[sistemaId] || {};
+        return def.rotulos || {};
     }
 
     function cargarEstructura() {
@@ -475,7 +500,10 @@
         }
         sub.innerHTML = lista.map(h => nodoHtml({
             ruta: h.subruta,
-            etiqueta: h.nombre,
+            /* Se muestra el rótulo visible (p. ej. «Estándares» en vez de
+               «Estandares»), pero la RUTA sigue siendo la real del servidor:
+               es la que se usa para consultar y renombrar. */
+            etiqueta: rotulosDe(estado.sistemaId)[h.nombre] || h.nombre,
             icono: iconoDeCarpeta(h.nombre, h.subruta),
             tipo: "carpeta",
             hijo: true,
@@ -663,9 +691,15 @@
     function tarjetasHtml(carpetas, baseRuta) {
         if (!carpetas || !carpetas.length) return "";
         const base = baseRuta || "";
+        const rotulos = rotulosDe(estado.sistemaId);
         return `<div class="row g-3 mb-4">
             ${carpetas.map(c => {
                 const rel = c.subruta || (base ? base + "/" + c.nombre : c.nombre);
+                /* Rótulo visible: el nombre real del servidor puede no llevar
+                   tilde («Estandares») y lo que se muestra sí («Estándares»).
+                   El `data-dx-carpeta` y el menú siguen usando el nombre REAL:
+                   es el que la API necesita para resolver la ruta. */
+                const visible = rotulos[c.nombre] || c.nombre;
                 /* El menú ⋮ de la CARPETA se pinta aquí para que se pueda
                    cambiar el icono, renombrar, mover o eliminar sin tener que
                    entrar en ella. */
@@ -679,7 +713,7 @@
                         <a href="#" class="dx-tarjeta d-block text-decoration-none dx-drop-carpeta"
                            data-dx-carpeta="${esc(c.nombre)}" data-dx-ruta="${esc(rel)}">
                             <i class="fas ${iconoDeCarpeta(c.nombre, rel)}"></i>
-                            <h6>${esc(c.nombre)}</h6>
+                            <h6>${esc(visible)}</h6>
                         </a>
                         ${menuHtml(c.nombre, true)}
                     </div>
@@ -724,7 +758,9 @@
     }
 
     /* Menú ⋮. Solo aparece si hay permiso de escritura; «Eliminar» requiere
-       además permiso de borrado. */
+       además permiso de borrado.
+       «Compartir vínculo» va PRIMERO: es la acción que más se usa y así se
+       encuentra en la misma posición en todas las vistas documentales. */
     function menuHtml(nombre, esCarpeta) {
         if (!estado.permisos.puedeEditar) return "";
         const borrar = estado.permisos.puedeEliminar
@@ -739,12 +775,19 @@
                    <i class="fas fa-palette"></i> Cambiar icono
                </button>`
             : "";
+        const compartir = estado.compartir
+            ? `<button type="button" class="dx-menu-item" data-dx-menu="compartir"
+                       data-dx-nombre="${esc(nombre)}" data-dx-es-carpeta="${esCarpeta ? "1" : "0"}">
+                   <i class="fas fa-share-alt"></i> Compartir vínculo
+               </button>`
+            : "";
         return `<span class="dx-menu">
             <button type="button" class="dx-btn dx-btn-mini-sec dx-menu-boton"
                     data-dx-menu-boton aria-haspopup="true" aria-expanded="false" title="Más acciones">
                 <i class="fas fa-ellipsis-v"></i>
             </button>
             <span class="dx-menu-lista" hidden>
+                ${compartir}
                 ${detalle}
                 ${esCarpeta
                     ? `<button type="button" class="dx-menu-item" data-dx-menu="renombrar-carpeta"
@@ -927,12 +970,16 @@
     /* ---------- Navegación ---------- */
 
     function segmentosConNombre(ruta) {
+        const rotulos = rotulosDe(estado.sistemaId);
         return segmentos(ruta).map((nombre, i, arr) => {
             if (i === 0) {
                 const cat = categoriaDe(nombre);
                 if (cat) return { nombre: cat.nombre, subruta: nombre };
             }
-            return { nombre: nombre, subruta: arr.slice(0, i + 1).join("/") };
+            /* El rótulo visible se aplica a cualquier nivel: el nombre del
+               servidor puede no llevar tilde («Estandares») y el que se
+               muestra sí («Estándares»). */
+            return { nombre: rotulos[nombre] || nombre, subruta: arr.slice(0, i + 1).join("/") };
         });
     }
 
@@ -966,6 +1013,10 @@
             .then(p => {
                 if (miSeq !== estado.seq) return;
                 estado.permisos = Object.assign({}, estado.permisos, p);
+                /* Compartir exige poder reasignar permisos: si el permiso
+                   efectivo de esta carpeta no lo concede, la opción se oculta
+                   en vez de fallar al pulsarla. */
+                estado.compartir = !!estado.permisos.puedeCompartir;
                 /* Solo se repinta si el cuerpo ya está montado: así los botones
                    aparecen o desaparecen sin recargar la carpeta. */
                 if (estado.montado) {
@@ -1568,6 +1619,7 @@
                 if (accion === "icono") cambiarIcono(nombre);
                 if (accion === "mover") pedirMover(nombre, esCarpeta);
                 if (accion === "eliminar") pedirEliminar(nombre, esCarpeta);
+                if (accion === "compartir") pedirCompartir(nombre, esCarpeta);
             });
         });
 
@@ -2242,6 +2294,134 @@
         modalMover(nombre, esCarpeta);
     }
 
+    /* ============================================================
+       COMPARTIR VÍNCULO
+       ============================================================
+       Se abre el DIÁLOGO NATIVO de compartir de SharePoint, que es el
+       mecanismo que el propio SharePoint da por válido.
+
+       Qué se investigó en la biblioteca real (con la sesión del usuario, sin
+       tocar políticas del tenant):
+         · El botón nativo «Compartir» de la biblioteca abre
+           `_layouts/15/sharedialog.aspx` con `listId`, `listItemId` e
+           `itemName`.
+         · Ese diálogo muestra el ELEMENTO CORRECTO y trae el rol «Puede ver»
+           ya seleccionado.
+         · El tenant SÍ admite vínculos organizacionales de lectura:
+           `organizationLinkAbilities.canGetReadLink.enabled === true`, y sus
+           valores por defecto ya son organización (`defaultShareLinkScope: 2`)
+           y solo lectura (`defaultShareLinkPermission: 1`).
+         · El 403 de `v2.0/drives/…/createLink` («OAuth only flow…») es de la
+           VÍA API (exige una app de Entra ID), no de la política del tenant.
+
+       ¿POR QUÉ EN UNA PESTAÑA NUEVA Y NO EN UN IFRAME?
+       Montado en un iframe, el diálogo abre pero «Copiar vínculo» no completa:
+       SharePoint registra manejadores `unload` en su marco y el navegador los
+       bloquea («Permissions policy violation: unload is not allowed in this
+       document»). El botón queda pulsado pero no genera ni copia el vínculo.
+       En una pestaña nueva el diálogo es el documento de primer nivel: sin
+       iframe no hay política de permisos que lo bloquee.
+
+       La intranet no inventa un vínculo ni presenta una URL directa como si
+       fuera uno. */
+    function pedirCompartir(nombre, esCarpeta) {
+        /* La subruta que se envía NO es siempre la carpeta actual:
+           - un ARCHIVO vive DENTRO de la carpeta actual → subruta = actual;
+           - una CARPETA está DENTRO de la carpeta actual → subruta = actual + nombre.
+           En `obtenerItemId` la carpeta se busca por `FileDirRef` (su propia ruta)
+           y el archivo por `FileLeafRef` + `FileDirRef` de su carpeta padre. */
+        const subruta = esCarpeta
+            ? (rutaActual() ? rutaActual() + "/" + nombre : nombre)
+            : rutaActual();
+
+        /* La pestaña se abre AHORA MISMO, dentro del gesto del usuario: si se
+           espera a la respuesta REST, el navegador puede bloquearla como
+           ventana emergente no solicitada. Se navega en cuanto llega la URL. */
+        const ventana = abrirVentana();
+
+        if (!window.SPApi || typeof SPApi.urlDialogoCompartir !== "function") {
+            if (ventana) cerrarVentana(ventana);
+            modalCompartir(nombre, esCarpeta, "");
+            return;
+        }
+
+        SPApi.urlDialogoCompartir(estado.sistemaId, subruta, nombre, esCarpeta)
+            .then(url => {
+                if (ventana) {
+                    ventana.location.href = url;
+                    try { ventana.focus(); } catch (e) { /* sin foco: no es crítico */ }
+                } else {
+                    modalCompartir(nombre, esCarpeta, url);
+                }
+            })
+            .catch(err => {
+                if (ventana) cerrarVentana(ventana);
+                modalCompartir(nombre, esCarpeta, "", err && err.message);
+            });
+    }
+
+    /* Abre una pestaña vacía. Devuelve null si el navegador la bloqueó. */
+    function abrirVentana() {
+        try {
+            return window.open("", "_blank");
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function cerrarVentana(ventana) {
+        try { ventana.close(); } catch (e) { /* ya cerrada */ }
+    }
+
+    /* Modal breve de respaldo: se usa solo cuando no se puede abrir la
+       pestaña nativa. Muestra el elemento, las personas, el permiso y el
+       enlace para abrir el diálogo nativo a mano. */
+    function modalCompartir(nombre, esCarpeta, urlResuelta, error) {
+        const icono = esCarpeta ? "fa-folder" : (nombre ? iconoDeArchivo(nombre) : "fa-share-nodes");
+
+        return crearModal({
+            id: "de-modal-compartir",
+            icono: icono,
+            titulo: "Compartir vínculo",
+            subtitulo: "",
+            cuerpo: `
+                ${nombre ? `
+                <div class="de-compartir-elemento">
+                    <i class="fas ${icono}" aria-hidden="true"></i>
+                    <span class="de-compartir-nombre">${esc(nombre)}</span>
+                </div>` : ""}
+                ${error ? `
+                <p class="de-compartir-nota de-compartir-error">
+                    <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+                    ${esc(error)}
+                </p>` : ""}
+                <div class="de-compartir-linea">
+                    <i class="fas fa-users" aria-hidden="true"></i>
+                    <span>Personas de Glencore</span>
+                </div>
+                <div class="de-compartir-linea">
+                    <i class="fas fa-eye" aria-hidden="true"></i>
+                    <span>Puede ver · Solo lectura</span>
+                </div>
+                ${error ? "" : `
+                <p class="de-compartir-nota">
+                    Completa la creación del vínculo en SharePoint
+                </p>`}
+                ${urlResuelta ? `
+                    <a class="de-compartir-enlace" href="${esc(urlResuelta)}" target="_blank" rel="noopener">
+                        <i class="fas fa-external-link-alt" aria-hidden="true"></i>
+                        Abrir en SharePoint
+                    </a>` : ""}`,
+            pie: `
+                <button type="button" class="de-btn de-btn-sec" data-de-cerrar>Cancelar</button>
+                ${urlResuelta ? `
+                <a class="de-btn de-btn-primario" href="${esc(urlResuelta)}" target="_blank" rel="noopener">
+                    <i class="fas fa-share-nodes"></i> Compartir en SharePoint
+                </a>` : `
+                <button type="button" class="de-btn de-btn-primario" data-de-cerrar>Entendido</button>`}`
+        });
+    }
+
     function pedirEliminar(nombre, esCarpeta) {
         if (!estado.permisos.puedeEliminar) return;
         modalConfirmar({
@@ -2340,6 +2520,7 @@
             SPApi.getPermisosBiblioteca()
         ]).then(([estructura, , permisos]) => {
             estado.permisos = permisos || estado.permisos;
+            estado.compartir = !!estado.permisos.puedeCompartir;
             pintarArbol();
             if (!estructura.length) avisoArbol("Esta carpeta aún no tiene subcarpetas.");
             /* Si se llegó desde el buscador global con `?dx-carpeta=…`, se abre

@@ -21,7 +21,7 @@
 
     <!-- Estilos institucionales -->
 <link href="lib/sweetalert2/sweetalert2.min.css" rel="stylesheet">
-    <link href="css/energia.css?v=16.49" rel="stylesheet">
+    <link href="css/energia.css?v=16.67" rel="stylesheet">
 
     <!-- Favicon: E de Energía -->
     <link rel="icon" type="image/svg+xml" href="img/favicon.svg">
@@ -75,9 +75,10 @@
                                 <a href="#" class="nav-link" data-bs-toggle="dropdown"><span class="dropdown-toggle">Sistemas</span></a>
                                 <div class="dropdown-menu">
                                     <a href="pages/Sistemas.aspx" class="dropdown-item">Visión general</a>
-                                    <a href="pages/Bombeo.aspx" class="dropdown-item">Sistema de Bombeo</a>
                                     <a href="pages/Equipos-Electricos.aspx" class="dropdown-item">Equipos Eléctricos</a>
                                     <a href="pages/Redes-y-Subestaciones.aspx" class="dropdown-item">Redes y Subestaciones</a>
+                                    <a href="pages/Servipit.aspx" class="dropdown-item">Servipit</a>
+                                    <a href="pages/Bombeo.aspx" class="dropdown-item">Sistema de Bombeo</a>
                                     <a href="pages/Suministro-de-Energia.aspx" class="dropdown-item">Suministro de Energía</a>
                                 </div>
                             </div>
@@ -378,12 +379,12 @@
     <script src="lib/owlcarousel/owl.carousel.min.js"></script>
 
     <!-- Config + App -->
-    <script src="js/config.js?v=16.49"></script>
-    <script src="js/env.js?v=16.49"></script>
-    <script src="js/sharepoint-api.js?v=16.49"></script>
+    <script src="js/config.js?v=16.67"></script>
+    <script src="js/env.js?v=16.67"></script>
+    <script src="js/sharepoint-api.js?v=16.67"></script>
 <script src="lib/sweetalert2/sweetalert2.all.min.js"></script>
-    <script src="js/sync.js?v=16.49"></script>
-    <script src="js/reporte.js?v=16.49"></script>
-    <script src="js/app.js?v=16.49"></script>
+    <script src="js/sync.js?v=16.67"></script>
+    <script src="js/reporte.js?v=16.67"></script>
+    <script src="js/app.js?v=16.67"></script>
 </body>
 </html>

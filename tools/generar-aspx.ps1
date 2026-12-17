@@ -61,6 +61,7 @@ $paginas = @(
     @("pages/Equipos-Electricos.aspx",    "pages/Equipos-Electricos.aspx"),
     @("pages/Redes-y-Subestaciones.aspx", "pages/Redes-y-Subestaciones.aspx"),
     @("pages/Suministro-de-Energia.aspx", "pages/Suministro-de-Energia.aspx"),
+    @("pages/Servipit.aspx",            "pages/Servipit.aspx"),
     @("pages/Documental.aspx",            "pages/Documental.aspx"),
     @("pages/Indicadores.aspx",           "pages/Indicadores.aspx"),
     @("pages/Seguridad.aspx",             "pages/Seguridad.aspx"),
@@ -147,6 +148,7 @@ foreach ($p in $paginas) {
     $html = $html -replace 'href="(\.\./)*pages/equipos-electricos\.html"',   'href="$1pages/Equipos-Electricos.aspx"'
     $html = $html -replace 'href="(\.\./)*pages/redes-subestaciones\.html"',  'href="$1pages/Redes-y-Subestaciones.aspx"'
     $html = $html -replace 'href="(\.\./)*pages/suministro-energia\.html"',   'href="$1pages/Suministro-de-Energia.aspx"'
+    $html = $html -replace 'href="(\.\./)*pages/servipit\.html"',            'href="$1pages/Servipit.aspx"'
     $html = $html -replace 'href="(\.\./)*pages/documental\.html"',           'href="$1pages/Documental.aspx"'
     $html = $html -replace 'href="(\.\./)*pages/indicadores\.html"',          'href="$1pages/Indicadores.aspx"'
     $html = $html -replace 'href="(\.\./)*pages/seguridad\.html"',            'href="$1pages/Seguridad.aspx"'
@@ -159,6 +161,7 @@ foreach ($p in $paginas) {
     $html = $html -replace 'href="equipos-electricos\.html"',  'href="Equipos-Electricos.aspx"'
     $html = $html -replace 'href="redes-subestaciones\.html"', 'href="Redes-y-Subestaciones.aspx"'
     $html = $html -replace 'href="suministro-energia\.html"',  'href="Suministro-de-Energia.aspx"'
+    $html = $html -replace 'href="servipit\.html"',           'href="Servipit.aspx"'
     $html = $html -replace 'href="documental\.html"',          'href="Documental.aspx"'
     $html = $html -replace 'href="indicadores\.html"',         'href="Indicadores.aspx"'
     $html = $html -replace 'href="seguridad\.html"',           'href="Seguridad.aspx"'

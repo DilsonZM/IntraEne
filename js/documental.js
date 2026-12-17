@@ -1,4 +1,4 @@
-/* ============================================================
+﻿/* ============================================================
    DOCUMENTAL — Buscador y directorio global (SOLO LECTURA)
    ============================================================
    Alimenta `pages/Documental.aspx`. Es la capa transversal: busca en TODA la

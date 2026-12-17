@@ -1640,6 +1640,163 @@
     let fullscreenChangeBound = false;
     let activateSistemaTab = null;
 
+    /* ============================================================
+       CATEGORÍAS DEL MAPA
+       ============================================================
+       Barra flotante sobre el lienzo con cuatro categorías: Líneas
+       Principales, Torres de llenado, Incendios y Pozos.
+
+       ESTADO ACTUAL (primera etapa):
+         · «Líneas Principales» es la categoría por DEFECTO y muestra las
+           capas operativas actuales (líneas de bombeo y bombas).
+         · Las otras tres NO tienen contenido implementado todavía: al
+           pulsarlas se retiran del mapa las capas operativas (líneas, bombas,
+           etiquetas y sus derivados) y queda solo el mapa base —fondo,
+           zoom, posición y controles generales.
+
+       REGLAS IMPORTANTES:
+         · El cambio de categoría es VISUAL. No borra nada de SharePoint ni
+           toca asignaciones: solo quita y repone capas de Leaflet.
+         · Al volver a «Líneas Principales» se restauran las capas SIN
+           duplicarlas: se reaprovechan los mismos objetos de capa que ya
+           están en `operationalMapState`, no se vuelven a crear.
+         · Las actualizaciones automáticas (zoom, LOD, sincronización) NO
+           deben reintroducir las capas de «Líneas Principales» mientras haya
+           otra categoría seleccionada. Para eso el estado guarda la
+           categoría vigente y `updateOperationalLOD()` consulta esa bandera.
+
+       En la segunda etapa cada categoría cargará sus propios elementos
+       catalogados. Hasta entonces NO se inventan datos ni criterios. */
+    const CATEGORIA_LINEAS_PRINCIPALES = "lineas-principales";
+    const CATEGORIAS_MAPA = [
+        { id: CATEGORIA_LINEAS_PRINCIPALES, etiqueta: "Líneas Principales", operativa: true },
+        { id: "torres-llenado", etiqueta: "Torres de llenado", operativa: false },
+        { id: "incendios", etiqueta: "Incendios", operativa: false },
+        { id: "pozos", etiqueta: "Pozos", operativa: false }
+    ];
+
+    /* Capas que contienen la información operativa: líneas de bombeo, bombas
+       (estaciones), etiquetas de tajo y sus derivados. La lista se construye
+       desde el estado real del mapa, no desde una constante fija: así, si
+       alguna vez se añade una capa operativa nueva, queda cubierta. */
+    function capasOperativas() {
+        if (!operationalMapState) return [];
+        const L2 = operationalMapState.layers;
+        return [
+            L2.lineas,        // líneas operativas con estado y flujo
+            L2.lineasBase,    // trazado de referencia del CAD
+            L2.estaciones,    // bombas
+            L2.niveles,       // bancos de nivel
+            L2.nivelesTajos,  // marcadores de nivel por tajo
+            L2.bancos,
+            L2.vias,
+            L2.botaderos,
+            L2.sumideros,
+            L2.tajos,
+            L2.tajoDetalle,
+            operationalMapState.tajoPoints
+        ].filter(Boolean);
+    }
+
+    /* Retira del mapa las capas operativas.
+
+       IMPORTANTE: NO se vacían los registros `tajoLabels` ni `stationLayers`.
+       Son la FUENTE para poder volver a pintar: `updateTajoLOD()` recorre
+       `tajoLabels` para re-añadir los marcadores de tajo según el zoom, y
+       `updateStationLOD()` reconstruye las bombas. Si se vacían aquí, al
+       volver a «Líneas Principales» el mapa se queda sin marcadores sueltos
+       (se perdían 14 de 22 en la prueba real).
+
+       Lo que sí se hace es quitar los GRUPOS del mapa: mientras el grupo no
+       está en el mapa, sus capas no se ven. El mapa base (fondo), el zoom y
+       la posición NO se tocan: son del marco, no del contenido. */
+    function limpiarCapasOperativas() {
+        if (!operationalMapState) return;
+        const map = operationalMapState.map;
+
+        /* Quita los grupos del mapa. El mapa base (background layer), el zoom
+           y la posición NO se tocan: son del marco, no del contenido. */
+        capasOperativas().forEach(grupo => {
+            try {
+                if (map.hasLayer(grupo)) map.removeLayer(grupo);
+            } catch (e) { /* el grupo no estaba */ }
+        });
+
+        /* Cierra cualquier popup abierto. */
+        try { map.closePopup(); } catch (e) { /* sin popup */ }
+        try { map.closeTooltip(); } catch (e) { /* sin tooltip */ }
+    }
+
+    /* Restaura las capas operativas de «Líneas Principales». Se reaprovechan
+       los mismos objetos de capa: no se duplican ni se reinicia nada. */
+    function restaurarCapasOperativas() {
+        if (!operationalMapState) return;
+        const map = operationalMapState.map;
+
+        capasOperativas().forEach(grupo => {
+            try {
+                if (!map.hasLayer(grupo)) grupo.addTo(map);
+            } catch (e) { /* ya estaba */ }
+        });
+
+        /* Los marcadores de TAJO se re-añaden a su grupo: al quitar el grupo
+           del mapa sus hijos siguen en el grupo, pero `updateTajoLOD()` es la
+           que los repone según el zoom (y los que no cumplen umbral se
+           quedan fuera, que es lo correcto). */
+        try { updateTajoLOD(map.getZoom()); } catch (e) { /* LOD no disponible */ }
+
+        /* Repinta las líneas y las bombas: `renderLineasOnMap()` reconstruye
+           los trazados a partir de los datos ya cargados y
+           `updateOperationalLOD()` vuelve a dibujar las estaciones según el
+           zoom. Ninguno de los dos CREA datos nuevos. */
+        try { renderLineasOnMap(); } catch (e) { /* sin datos de líneas */ }
+        try { updateOperationalLOD(); } catch (e) { /* LOD no disponible */ }
+    }
+
+    /* Cambia la categoría del mapa. */
+    function setCategoriaMapa(categoria) {
+        if (!operationalMapState) return;
+        const def = CATEGORIAS_MAPA.find(c => c.id === categoria);
+        if (!def) return;
+
+        const anterior = operationalMapState.categoriaMapa;
+        operationalMapState.categoriaMapa = def.id;
+
+        /* Estado visual de la barra. */
+        const barra = document.getElementById("mapa-categorias");
+        if (barra) {
+            barra.querySelectorAll("[data-categoria]").forEach(btn => {
+                const on = btn.getAttribute("data-categoria") === def.id;
+                btn.classList.toggle("active", on);
+                btn.setAttribute("aria-selected", on ? "true" : "false");
+            });
+        }
+
+        if (def.id === anterior) return;
+
+        if (def.operativa) {
+            /* Volver a Líneas Principales: se restauran las capas. */
+            restaurarCapasOperativas();
+        } else {
+            /* Categoría sin contenido: se retira todo lo operativo y queda
+               el mapa base. */
+            limpiarCapasOperativas();
+        }
+    }
+
+    /* Engancha la barra de categorías. */
+    function initCategoriasMapa() {
+        const barra = document.getElementById("mapa-categorias");
+        if (!barra) return;
+        barra.querySelectorAll("[data-categoria]").forEach(btn => {
+            btn.addEventListener("click", () => {
+                setCategoriaMapa(btn.getAttribute("data-categoria"));
+            });
+        });
+        /* Estado inicial: la primera categoría operativa, marcada en el HTML. */
+        setCategoriaMapa(CATEGORIA_LINEAS_PRINCIPALES);
+    }
+
     /* Centro de un tajo: usa lat/lng reales si existen; si no, el centroide del
        polígono (cuando se disponga de él). Devuelve null si está pendiente. */
     function tajoCenter(tajo) {
@@ -2500,11 +2657,18 @@
                     </div>
                 </div>
 
-                <!-- Rejilla: secciones a la izquierda, cumplimiento a la derecha.
-                     ORDEN: primero LÍNEAS, después ESTACIONES (pedido del cliente).
+                <!-- Rejilla: secciones de indicadores a la izquierda.
+                     ORDEN: primero LÍNEAS, después BOMBAS (pedido del cliente).
                      El orden es puramente DOM: .bombeo-secciones es un grid de
-                     una columna sin "order", así que basta el orden del HTML. -->
-                <div class="bombeo-grid">
+                     una columna sin "order", así que basta el orden del HTML.
+
+                     La tarjeta «Bombas Dewatering» (medidor de cumplimiento) se
+                     retiró de esta vista: quedaba un hueco de 330px a la
+                     derecha y las dos secciones que quedan no lo ocupaban. La
+                     rejilla pasa a UNA columna y las tarjetas de Líneas y
+                     Bombas se reparten el ancho completo. El cálculo del
+                     medidor NO se borra (lo usan otras vistas). -->
+                <div class="bombeo-grid bombeo-grid-sin-cumplimiento">
                     <div class="bombeo-secciones">
                         <section class="bombeo-seccion" data-seccion="lineas">
                             <header class="bombeo-seccion-head">
@@ -2521,7 +2685,6 @@
                             <div class="bombeo-cards" id="mapa-kpis-estaciones" role="list">${Array.from({ length: 4 }, kpiEsqueleto).join("")}</div>
                         </section>
                     </div>
-                    <aside class="mapa-cumplimiento" id="mapa-cumplimiento"></aside>
                 </div>
             </div>
             <div class="mapa-leyenda bombeo-leyenda" id="mapa-leyenda"></div>
@@ -2548,6 +2711,28 @@
                             <option value="">Todos los estados</option>
                             ${Object.keys(lineStates).map(k => `<option value="${k}">${lineStates[k].label}</option>`).join("")}
                         </select>
+                    </div>
+
+                    <!-- CATEGORÍAS DEL MAPA
+                         Barra flotante sobre el lienzo. «Líneas Principales» es la
+                         categoría por defecto y muestra las capas operativas
+                         actuales (líneas y bombas). Las otras tres todavía no
+                         tienen contenido: al pulsarlas se retiran las capas
+                         operativas y queda solo el mapa base.
+
+                         Se pinta DENTRO de .mapa-container para que herede el
+                         posicionamiento flotante del contenedor, pero por encima
+                         de los controles de Capas/Reporte/zoom, que viven en
+                         .mapa-acciones-fila y .mapa-control-stack. -->
+                    <div class="mapa-categorias" id="mapa-categorias" role="tablist" aria-label="Categorías del mapa">
+                        <button type="button" class="mapa-categoria active" role="tab" aria-selected="true"
+                                data-categoria="lineas-principales">Líneas Principales</button>
+                        <button type="button" class="mapa-categoria" role="tab" aria-selected="false"
+                                data-categoria="torres-llenado">Torres de llenado</button>
+                        <button type="button" class="mapa-categoria" role="tab" aria-selected="false"
+                                data-categoria="incendios">Incendios</button>
+                        <button type="button" class="mapa-categoria" role="tab" aria-selected="false"
+                                data-categoria="pozos">Pozos</button>
                     </div>
 
                     <!-- Acciones del mapa: Capas · Reporte.
@@ -2903,11 +3088,14 @@
         // SharePoint, si está configurado, tiene prioridad (loadLineasFromSharePoint).
         const initialMode = resolveFuenteMode();
         const initialData = buildFuenteData(initialMode);
-        operationalMapState = { map, layers, lineLayerById, lineBaseLayerById, worstTajoState, lines: initialData.lines, lineasBase: [], baseIdsCoincidentes: {}, offsetAplicado: 0, stations: initialData.stations, grupos: initialData.grupos || [], gruposExpandidos: new Set(), bounds, tajoPoints, tajoLayersById, stationLayers, stationGroups, tajoLabels, spiderGroup: null, spiderKey: null, lineLodActive: null, emptyNoticeEl: emptyNotice, fuenteMode: initialMode, fuenteError: null, trazadoCancelDraft: null, estadoFiltro: "", setBaseLayer, getBaseLayer: () => activeBaseKey };
+        operationalMapState = { map, layers, lineLayerById, lineBaseLayerById, worstTajoState, lines: initialData.lines, lineasBase: [], baseIdsCoincidentes: {}, offsetAplicado: 0, stations: initialData.stations, grupos: initialData.grupos || [], gruposExpandidos: new Set(), bounds, tajoPoints, tajoLayersById, stationLayers, stationGroups, tajoLabels, spiderGroup: null, spiderKey: null, lineLodActive: null, emptyNoticeEl: emptyNotice, fuenteMode: initialMode, fuenteError: null, trazadoCancelDraft: null, estadoFiltro: "", setBaseLayer, getBaseLayer: () => activeBaseKey, categoriaMapa: CATEGORIA_LINEAS_PRINCIPALES };
         buildTajoNiveles();
         /* Booster de demostración: marcador propio, en su capa, sin tocar
            el resto de capas ni los contadores del mapa. */
         renderBoosterDemo();
+        /* Barra de categorías del mapa. Se engancha DESPUÉS de crear el mapa
+           para poder retirar y restaurar sus capas. */
+        initCategoriasMapa();
         /* ---------- Memoria de la vista del mapa ----------
            Al entrar se puede:
            - "vista": recuperar la ultima vista usada (centro + zoom).
@@ -3495,7 +3683,9 @@
         if (tEst) tEst.textContent = `${totalEst} en total`;
         if (tLin) tLin.textContent = `${totalLin} en total`;
 
-        renderCumplimientoDewatering();
+        /* La tarjeta «Bombas Dewatering» se retiró de esta vista: el medidor ya
+           no se pinta aquí. La FUNCIÓN y su cálculo no se borran — otros
+           módulos los reutilizan — solo se deja de invocar desde el mapa. */
 
         /* El encabezado acaba de CAMBIAR DE ALTO (se pintaron las tarjetas).
            Hay que volver a medirlo y recalcular --mapa-chrome-h, o el mapa
@@ -10544,6 +10734,14 @@
     }
     function renderLineasOnMap() {
         if (!operationalMapState) return;
+        /* Con una categoría distinta de «Líneas Principales» no se dibujan
+           líneas: las capas operativas están retiradas del mapa y este
+           repintado las volvería a traer. */
+        const categoria = operationalMapState.categoriaMapa;
+        if (categoria && categoria !== CATEGORIA_LINEAS_PRINCIPALES) {
+            try { operationalMapState.map.closeTooltip(); } catch (e) { /* sin tooltip */ }
+            return;
+        }
         /* El estado de CADA línea se deriva de sus bombas ANTES de pintar
            nada: el color del trazado, el marcador del tajo y los KPIs tienen
            que salir del mismo cálculo (regla única, ver
@@ -12162,6 +12360,11 @@
 
     function updateStationLOD(zoom) {
         if (!operationalMapState) return;
+        /* Con una categoría distinta de «Líneas Principales» las bombas no
+           se dibujan: las capas operativas están retiradas del mapa y este
+           repintado las volvería a traer. */
+        const categoria = operationalMapState.categoriaMapa;
+        if (categoria && categoria !== CATEGORIA_LINEAS_PRINCIPALES) return;
         desSpiderfy();        operationalMapState.layers.estaciones.clearLayers();
         operationalMapState.stationLayers = [];
         operationalMapState.stationGroups = {};
@@ -12486,6 +12689,22 @@
 
     function updateOperationalLOD() {
         if (!operationalMapState) return;
+        /* ---------- CATEGORÍA DEL MAPA ----------
+           Si NO está seleccionada «Líneas Principales», no se repinta nada
+           operativo: las actualizaciones automáticas (zoom, LOD,
+           sincronización) no deben reintroducir las capas de líneas y bombas
+           mientras haya otra categoría activa.
+
+           El mapa base, el zoom y la posición no se tocan: solo se omite el
+           repintado del contenido operativo. */
+        const categoria = operationalMapState.categoriaMapa;
+        const categoriaOperativa = !categoria || categoria === CATEGORIA_LINEAS_PRINCIPALES;
+        if (!categoriaOperativa) {
+            try { operationalMapState.map.closeTooltip(); } catch (e) { /* sin tooltip */ }
+            try { operationalMapState.map.closePopup(); } catch (e) { /* sin popup */ }
+            return;
+        }
+
         updateEmptyNotice();
         const zoom = operationalMapState.map.getZoom();
 
@@ -18358,10 +18577,29 @@
 
        Se usa `behavior: "smooth"` pero SIN depender de él para el resultado: si
        el navegador no anima (o el usuario pidió movimiento reducido), la
-       posición final es la misma. */
+       posición final es la misma.
+
+       ---------- PUNTO DE ENFOQUE DEL MAPA ----------
+       `referenciaDeEnfoque()` devuelve el elemento que debe quedar bajo el
+       menú. Para el mapa es el LIENZO (`.mapa-operacional-grid`), que es donde
+       viven la barra de categorías y los controles: así el foco cae en el mapa
+       con sus controles nuevos, NO en las tarjetas de conteo de líneas y
+       bombas. Los indicadores quedan ARRIBA, fuera del punto de enfoque —no
+       se ocultan, simplemente quedan por encima del viewport. */
+    function referenciaDeEnfoque(bloque) {
+        if (!bloque) return null;
+        /* El lienzo del mapa va por debajo de la banda de indicadores. */
+        const lienzo = bloque.querySelector && bloque.querySelector(".mapa-operacional-grid");
+        return lienzo || bloque;
+    }
+
     function desplazarAIndicadores(bloque) {
-        const destino = bloque || document.getElementById("torres-mapa");
+        /* Por defecto enfoca el MAPA del sistema de bombeo. La función se
+           llama `desplazarAIndicadores` por historia: antes solo se usaba para
+           la vista de Torres de llenado, que ya no existe como panel. */
+        const destino = bloque || document.getElementById("estaciones-mapa");
         if (!destino) return;
+        const referencia = referenciaDeEnfoque(destino);
 
         const ir = () => {
             const margen = 12;
@@ -18375,7 +18613,7 @@
             const navBar = document.querySelector(".header-top .nav-bar");
             const altoMenu = navBar ? Math.round(navBar.getBoundingClientRect().height) : 0;
 
-            const topDocumento = destino.getBoundingClientRect().top + window.pageYOffset;
+            const topDocumento = referencia.getBoundingClientRect().top + window.pageYOffset;
             /* El navbar solo se fija cuando el scroll pasa el umbral del
                header sticky (50 px). Por debajo de eso sigue en el flujo y ya
                ocupa su espacio: restarlo otra vez dejaría el bloque demasiado
@@ -18411,8 +18649,9 @@
                 intentos += 1;
                 const nav2 = document.querySelector(".header-top .nav-bar");
                 const limite = nav2 ? Math.round(nav2.getBoundingClientRect().bottom) : 0;
-                const caja = destino.querySelector(".bombeo-seccion-titulo") || destino;
-                const arribaReal = Math.round(caja.getBoundingClientRect().top);
+                /* Se mide el LIENZO del mapa, no el título de las tarjetas:
+                   el punto de enfoque es el mapa con sus controles. */
+                const arribaReal = Math.round(referencia.getBoundingClientRect().top);
                 const delta = arribaReal - (limite + margen);
                 /* Tolerancia de 2 px: por debajo de eso ya está donde debe y
                    seguir moviendo produciría micro-saltos. */
@@ -18428,7 +18667,7 @@
            (alto 0 o posición heredada). Se fuerza un reflow leyendo una
            propiedad y se ejecuta en el siguiente frame, cuando el bloque ya
            tiene su altura definitiva. */
-        void destino.offsetHeight;
+        void referencia.offsetHeight;
         if (typeof requestAnimationFrame === "function") {
             requestAnimationFrame(() => requestAnimationFrame(ir));
         } else {
@@ -18441,15 +18680,33 @@
         activeSistemaId = sistemaId || activeSistemaId;
         /* Pestañas en píldora (.bombeo-tab). Se mantiene el soporte del
            marcado antiguo (.sistema-tab) por si otra página aún lo usa.
-           `:not(.bombeo-tab-enlace)` excluye el acceso a la app: comparte la
-           clase por estilo, pero es un ENLACE de salida, no un panel. Sin esta
-           exclusión el conmutador lo marcaría como pestaña activa y le pondría
-           `aria-current` a una salida. */
-        const tabs = document.querySelectorAll(".bombeo-tab:not(.bombeo-tab-enlace), .sistema-tab:not(.bombeo-tab-enlace)");
+           Se EXCLUYEN dos clases de elementos que comparten estilo pero no
+           cambian de panel:
+             · `.bombeo-tab-enlace`: navegan a otra vista (Monitoreo Bombas,
+               Acceso App). El conmutador los marcaría como pestaña activa y
+               les pondría `aria-current` a una salida.
+             · `[data-accion]`: son ACCIONES (Reporte Sistema). No tienen
+               `data-tab`, así que `getAttribute("data-tab")` devuelve null y
+               `activateTab(null)` ocultaba TODOS los paneles — el mapa
+               desaparecía detrás del modal de reporte. */
+        const tabs = document.querySelectorAll(
+            ".bombeo-tab:not(.bombeo-tab-enlace):not([data-accion]), "
+            + ".sistema-tab:not(.bombeo-tab-enlace):not([data-accion])"
+        );
         if (!tabs.length) return;
 
         function activateTab(tab, options) {
             const opts = options || {};
+            /* GUARDA: si no hay un panel que mostrar, NO se oculta nada.
+               Antes, un destino sin `data-tab` (como «Reporte Sistema»)
+               llamaba a `activateTab(null)`: se ocultaban TODOS los paneles y
+               el mapa desaparecía detrás del modal de reporte. Ahora, si el
+               destino no existe, la vista se queda como estaba. */
+            const panel = tab
+                ? document.querySelector(`.sistema-panel[data-panel="${tab}"]`)
+                : null;
+            if (!panel) return;
+
             tabs.forEach(x => {
                 const activo = x.getAttribute("data-tab") === tab;
                 x.classList.toggle("active", activo);
@@ -18460,8 +18717,7 @@
                 }
             });
             document.querySelectorAll(".sistema-panel").forEach(p => { p.style.display = "none"; });
-            const panel = document.querySelector(`.sistema-panel[data-panel="${tab}"]`);
-            if (panel) panel.style.display = "block";
+            panel.style.display = "block";
             // El botón «volver arriba» tapaba los controles del mapa.
             document.body.classList.toggle("mapa-disponibilidad-activo", tab === "disponibilidad");
 
@@ -18488,8 +18744,17 @@
 
             if (tab === "disponibilidad") {
                 const mapSection = document.getElementById("estaciones-mapa");
-                // Solo se desplaza cuando el usuario cambia de pestaña, no al cargar.
-                if (opts.scroll !== false && mapSection) mapSection.scrollIntoView({ behavior: "smooth", block: "start" });
+                /* ENFOQUE AL MAPA.
+                   Se desplaza al BORDE SUPERIOR del contenedor del mapa, no a
+                   las tarjetas de conteo: así lo primero que se ve es el mapa
+                   con sus controles y la barra de categorías, y los
+                   indicadores quedan ARRIBA, fuera del punto de enfoque (no se
+                   ocultan, simplemente quedan por encima del viewport).
+
+                   `scrollIntoView({block:"start"})` pegaba el borde al tope de
+                   la ventana y el menú fijo lo tapaba. `desplazarAIndicadores`
+                   ya resuelve ese cálculo con la altura real del menú. */
+                if (opts.scroll !== false) desplazarAIndicadores(mapSection);
                 window.setTimeout(() => {
                     if (!operationalMapState || !operationalMapState.map) return;
                     operationalMapState.map.invalidateSize();
@@ -18499,35 +18764,32 @@
                     updateOperationalLOD();
                 }, 60);
             }
-
-            /* Torres de llenado: la vista se construye la PRIMERA vez que se
-               entra (así la página no paga el coste de un mapa que quizá nadie
-               abra) y después solo se recalcula el tamaño del lienzo. */
-            if (tab === "torres") {
-                const host = document.getElementById("torres-mapa");
-                const vacio = host && !host.querySelector(".mapa-header");
-                if (vacio) renderTorresLlenado("torres-mapa");
-                /* DESPLAZAMIENTO AL BLOQUE DE INDICADORES.
-                   `scrollIntoView({block:"start"})` ponía el borde superior de
-                   #torres-mapa pegado al borde del viewport, y el menú fijo
-                   (.header-top.scrolled .nav-bar, position:fixed) tapaba el
-                   título y la fila de tarjetas. Ahora se calcula la posición y
-                   se resta la altura REAL del menú más un margen, de modo que
-                   lo primero que se ve son los indicadores completos y, justo
-                   debajo, el mapa.
-                   Se ejecuta SOLO al pulsar la pestaña (respeta opts.scroll) y
-                   una sola vez: el `invalidateSize` posterior no vuelve a
-                   desplazar, así no hay saltos cuando el mapa termina de
-                   cargar. */
-                if (opts.scroll !== false) desplazarAIndicadores(host);
-                window.setTimeout(() => {
-                    if (torresMapState && torresMapState.map) torresMapState.map.invalidateSize();
-                }, 60);
-            }
         }
 
         tabs.forEach(t => {
             t.addEventListener("click", function () { activateTab(this.getAttribute("data-tab")); });
+        });
+
+        /* ---------- ACCIONES DE LA BARRA (no son paneles) ----------
+           «Reporte Sistema» abre EXACTAMENTE el mismo reporte que el botón
+           «Reporte» del mapa. Se delega en `ReporteBombeo.abrir()` —la misma
+           acción que usa el botón del mapa— para que no exista un segundo
+           reporte: si el botón del mapa cambia, este cambia con él.
+
+           Los destinos con `data-accion` NO llevan `data-tab`, así que el
+           conmutador de paneles los ignora. */
+        document.querySelectorAll("[data-accion]").forEach(boton => {
+            boton.addEventListener("click", ev => {
+                ev.preventDefault();
+                const accion = boton.getAttribute("data-accion");
+                if (accion === "reporte-sistema") {
+                    if (window.ReporteBombeo && typeof ReporteBombeo.abrir === "function") {
+                        ReporteBombeo.abrir();
+                    } else {
+                        toast("El reporte no está disponible en este momento.", "error");
+                    }
+                }
+            });
         });
 
         /* Estado inicial: `?tab=` en la URL manda sobre la pestaña marcada en
@@ -19404,3 +19666,4 @@
         escaparHtml: escaparAtributo
     };
 })();
+

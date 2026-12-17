@@ -1,4 +1,4 @@
-/* ============================================================
+﻿/* ============================================================
    ENV — Rutas y entorno de la intranet (.aspx)
    ------------------------------------------------------------
    Este modulo NO contiene datos ni logica de negocio. Responde a:
@@ -50,6 +50,7 @@
         "equipos-electricos": "Equipos-Electricos",
         "redes-y-subestaciones": "Redes-y-Subestaciones",
         "suministro-de-energia": "Suministro-de-Energia",
+        "servipit": "Servipit",
         "documental": "Documental",
         "indicadores": "Indicadores",
         "seguridad": "Seguridad",

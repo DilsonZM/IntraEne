@@ -3024,9 +3024,18 @@ body.mapa-disponibilidad-activo .back-to-top { display: none !important; }
    de marca: solo los estructurales.
    ============================================================ */
 
-/* ---------- Pestañas en píldora ---------- */
+/* ---------- Barra de navegación del sistema ----------
+   UNA SOLA FILA HORIZONTAL con los 5 destinos (Mapa · Monitoreo Bombas ·
+   Reporte Sistema · Documentos · Acceso App). Antes se distribuía en varias
+   filas con `flex-wrap: wrap`, lo que partía la barra en dos renglones y
+   desconectaba visualmente los destinos.
+
+   En tablet y móvil la barra NO cabe: en vez de partirla o encoger la letra
+   hasta hacerla ilegible, se mantiene en una fila y se desplaza
+   horizontalmente. `overflow-x: auto` con las barras de scroll ocultas:
+   el gesto es natural (arrastrar) y no se corta ningún botón. */
 .bombeo-tabs {
-    display: inline-flex;
+    display: flex;
     align-items: center;
     gap: 2px;
     padding: 5px;
@@ -3035,12 +3044,21 @@ body.mapa-disponibilidad-activo .back-to-top { display: none !important; }
     box-shadow: 0 1px 3px rgba(16, 28, 38, .08), 0 4px 12px rgba(16, 28, 38, .05);
     margin-bottom: 18px;
     max-width: 100%;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
 }
+/* La barra de scroll propia se oculta: el desplazamiento se hace con el
+   dedo o con la rueda, sin ocupar altura ni delatar un corte abrupto. */
+.bombeo-tabs::-webkit-scrollbar { display: none; }
+
 .bombeo-tab {
     display: inline-flex;
     align-items: center;
     gap: 8px;
+    flex: 0 0 auto;
     border: 0;
     background: transparent;
     border-radius: 999px;
@@ -3067,11 +3085,11 @@ body.mapa-disponibilidad-activo .back-to-top { display: none !important; }
     outline-offset: 2px;
 }
 
-/* ---------- Acceso a la app (enlace, no pestaña) ----------
-   Comparte el lenguaje visual de las pestañas para que la barra se lea como
-   una sola unidad, pero NO participa del estado activo: es una salida de la
-   página, no un panel. El borde discontinuo y la flecha lo distinguen sin
-   romper la estética. */
+/* ---------- Enlaces de salida (no son paneles) ----------
+   «Monitoreo Bombas» y «Acceso App» navegan a OTRAS páginas, así que no
+   participan del estado activo: el conmutador de pestañas no debe marcar
+   ninguna de las dos ni ponerles `aria-current`. El borde discontinuo y la
+   flecha los distinguen de los destinos que sí cambian de panel. */
 .bombeo-tab-enlace {
     text-decoration: none;
     border: 1px solid rgba(0, 175, 170, .45);
@@ -3117,6 +3135,85 @@ body.mapa-disponibilidad-activo .back-to-top { display: none !important; }
    ocupa todo el ancho disponible. */
 .bombeo-grid-torres {
     grid-template-columns: minmax(0, 1fr);
+}
+/* Se retiró la tarjeta «Bombas Dewatering» del mapa. La rejilla pasa a una
+   sola columna para que no quede reservada la franja de 330px del medidor:
+   las secciones de Líneas y Bombas ocupan ahora todo el ancho. */
+.bombeo-grid-sin-cumplimiento {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+/* ---------- Categorías del mapa ----------
+   Barra flotante con las 4 categorías (Líneas Principales, Torres de llenado,
+   Incendios, Pozos). Va sobre el lienzo, en la parte superior, por encima de
+   la banda de indicadores pero SIN tapar los controles de Capas / Reporte /
+   zoom: por eso se apoya en el borde superior del contenedor del mapa y deja
+   libre la franja donde viven `.mapa-acciones-fila` y `.mapa-control-stack`.
+
+   Es un `role="tablist"`: la barra de navegación de la página también usa
+   pestañas, y esta lista no debe confundirse con ella. */
+.mapa-categorias {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 520;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    max-width: calc(100% - 32px);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    background: rgba(255, 255, 255, .96);
+    border: 1px solid var(--color-stone, #BEA791);
+    border-radius: 999px;
+    box-shadow: 0 6px 18px rgba(16, 28, 38, .12);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+}
+
+/* La barra no debe mostrar su propia barra de desplazamiento: se desplaza
+   con el dedo o con la rueda, pero sin ocupar altura. */
+.mapa-categorias::-webkit-scrollbar { display: none; }
+
+.mapa-categoria {
+    flex: 0 0 auto;
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--bm-texto, #101C26);
+    font: inherit;
+    font-size: .82rem;
+    font-weight: 600;
+    line-height: 1;
+    padding: 8px 14px;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background .15s ease, color .15s ease;
+}
+
+.mapa-categoria:hover { background: rgba(0, 175, 170, .12); color: var(--color-primary, #00AFAA); }
+
+/* Categoría seleccionada: se distingue por el fondo de marca y el texto
+   blanco, no solo por un borde. */
+.mapa-categoria.active {
+    background: var(--color-primary, #00AFAA);
+    color: #fff;
+}
+
+.mapa-categoria:focus-visible {
+    outline: 2px solid var(--color-secondary, #00649E);
+    outline-offset: 2px;
+}
+
+@media (max-width: 767px) {
+    /* En móvil los textos se acortan para que quepan los cuatro botones sin
+       reducir la letra hasta hacerla ilegible. */
+    .mapa-categorias { gap: 2px; padding: 3px; max-width: calc(100% - 20px); }
+    .mapa-categoria { font-size: .74rem; padding: 7px 10px; }
 }
 .bombeo-secciones {
     display: grid;
@@ -3627,6 +3724,10 @@ body.mapa-disponibilidad-activo .back-to-top { display: none !important; }
 /* ---------- Responsive ---------- */
 @media (max-width: 1199px) {
     .bombeo-grid { grid-template-columns: minmax(0, 1fr) 290px; }
+    /* Sin medidor Dewatering la rejilla del mapa es de UNA columna en todos
+       los anchos: si se dejara la regla general, el hueco de 290px volvería
+       a aparecer en tablet. */
+    .bombeo-grid-sin-cumplimiento { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 1000px) {
     /* La tarjeta oscura pasa debajo de las secciones. */

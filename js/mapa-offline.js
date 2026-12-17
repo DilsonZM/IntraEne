@@ -1,4 +1,4 @@
-/* ============================================================================
+﻿/* ============================================================================
    DESCARGA DEL MAPA PARA USO SIN CONEXIÓN — capa de ventana.
 
    El service worker (`pages/sw-registro-diario.js`) sabe descargar y guardar

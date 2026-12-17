@@ -88,6 +88,30 @@ const CONFIG = {
                     raiz: "Suministro de Energia",
                     documentos: "Suministro de Energia/DocSuministroEnergia",
                     pendiente: true
+                },
+                /* Servipit: es una SECCIÓN DOCUMENTAL más de la MISMA
+                   biblioteca `DocActivosElectricos`. Su carpeta raíz YA EXISTE
+                   en SharePoint:
+                     /sites/…/DocActivosElectricos/Servipit
+                   y dentro hay `Estandares` (visible «Estándares») e
+                   `Inducción Supervisores`.
+
+                   OJO con el nombre físico: la carpeta se llama `Estandares`
+                   SIN tilde, pero se MUESTRA como «Estándares». SharePoint
+                   guarda el nombre real; por eso la ruta de configuración
+                   usa `Estandares` (como está en el servidor) y el rótulo
+                   visible se resuelve aparte. */
+                "servipit": {
+                    raiz: "Servipit",
+                    documentos: "Servipit",
+                    /* Rótulos visibles: la carpeta se llama `Estandares` SIN
+                       tilde en el servidor, pero se muestra como «Estándares».
+                       SharePoint guarda el nombre real y no se renombra (el
+                       nombre físico es el que usa la API), así que aquí solo
+                       se ajusta lo que se VE. */
+                    rotulos: {
+                        "Estandares": "Estándares"
+                    }
                 }
             },
             /* Ya NO se recorre el árbol de fotografías: cada panel resuelve
@@ -1778,17 +1802,13 @@ const CONFIG = {
        Gestión Documental (`pages/Documental.aspx`). Así un mismo sistema
        puede tener dos entradas sin duplicar configuración ni tocar los
        enlaces del resto del sitio.
-       El parámetro `?tab=` lo interpreta `initSistemaTabs()` en `app.js`. */
+       El parámetro `?tab=` lo interpreta `initSistemaTabs()` en `app.js`.
+
+       ORDEN: ALFABÉTICO por nombre visible (Equipos Eléctricos, Redes y
+       Subestaciones, Servipit, Sistema de Bombeo, Suministro de Energía). Las
+       tarjetas del hub y de Gestión Documental se pintan en el orden de este
+       array, así que basta con mantenerlo ordenado aquí. */
     sistemas: [
-        {
-            id: "bombeo",
-            nombre: "Sistema de Bombeo",
-            desc: "Información técnica, documental y operacional asociada al Sistema de Bombeo.",
-            icono: "fa-water",
-            page: "pages/Bombeo.aspx",
-            pageDocumental: "pages/Bombeo.aspx?tab=documentos",
-            tieneMapa: true
-        },
         {
             id: "equipos-electricos",
             nombre: "Equipos Eléctricos",
@@ -1804,6 +1824,26 @@ const CONFIG = {
             icono: "fa-sitemap",
             page: "pages/Redes-y-Subestaciones.aspx",
             tieneMapa: false
+        },
+        {
+            id: "servipit",
+            nombre: "Servipit",
+            /* Nombre largo para el encabezado del explorador y el título del
+               panel: «Servipit» a secas no dice qué es. */
+            nombreLargo: "Servipit — Servicios al PIT",
+            desc: "Gestión de estándares, procedimientos, documentación técnica y recursos de formación asociados a las actividades de soporte operativo e infraestructura de los tajos mineros.",
+            icono: "fa-clipboard-check",
+            page: "pages/Servipit.aspx",
+            tieneMapa: false
+        },
+        {
+            id: "bombeo",
+            nombre: "Sistema de Bombeo",
+            desc: "Información técnica, documental y operacional asociada al Sistema de Bombeo.",
+            icono: "fa-water",
+            page: "pages/Bombeo.aspx",
+            pageDocumental: "pages/Bombeo.aspx?tab=documentos",
+            tieneMapa: true
         },
         {
             id: "suministro-energia",
@@ -1884,6 +1924,10 @@ const CONFIG = {
            `iconoDeCarpeta()` en app.js). La lista vacía es deliberada: NO hay
            categorías fijas que puedan quedar desincronizadas con SharePoint. */
         "redes-subestaciones": [],
+        /* Servipit también es DINÁMICO: su raíz en SharePoint ya existe y
+           contiene `Estandares` e `Inducción Supervisores`. El árbol se
+           construye leyendo /Folders, sin categorías fijas. */
+        "servipit": [],
         "suministro-energia": [
             { id: "01", nombre: "Información General", icono: "fa-info-circle", children: [] },
             { id: "02", nombre: "Contratos de suministro", icono: "fa-file-signature", children: [] },
@@ -1906,7 +1950,7 @@ const CONFIG = {
        Los nombres de icono están verificados contra Font Awesome 5.15.4 local
        (`lib/fontawesome/all.css`); un icono inexistente se renderiza en blanco. */
     documental: {
-        dinamico: ["redes-subestaciones"],
+        dinamico: ["redes-subestaciones", "servipit"],
         porDefecto: "fa-folder",
         /* Carpetas internas de SharePoint que nunca son categoría ni
            documento: vistas, formularios y todo lo que empieza por `_`
@@ -1929,7 +1973,13 @@ const CONFIG = {
             { claves: ["estandar", "estandares", "norma", "normas"], icono: "fa-shield-alt" },
             { claves: ["seguridad", "hse", "safety"], icono: "fa-hard-hat" },
             { claves: ["quimico", "quimica", "quimicos", "aceite", "aceites", "laboratorio", "muestra", "muestras"], icono: "fa-flask" },
-            { claves: ["curva", "curvas", "equipo", "equipos", "motor", "motores", "bomba", "bombas", "accesorio", "accesorios"], icono: "fa-cogs" }
+            { claves: ["curva", "curvas", "equipo", "equipos", "motor", "motores", "bomba", "bombas", "accesorio", "accesorios"], icono: "fa-cogs" },
+            /* Servipit: «Inducción Supervisores» (formación) y «Estándares»
+               (normas, ya cubierto arriba por `estandar`). El orden importa:
+               «induccion» se evalúa antes que «general» para que la carpeta
+               de formación no caiga en el icono informativo. */
+            { claves: ["induccion", "inducciones", "formacion", "entrenamiento", "capacitacion", "supervisor", "supervisores"], icono: "fa-user-graduate" },
+            { claves: ["servipit", "pruebas", "ensayos", "calibracion", "certificacion"], icono: "fa-clipboard-check" }
         ]
     },
 

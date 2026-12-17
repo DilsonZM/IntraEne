@@ -4566,6 +4566,19 @@ const SPApi = (function () {
 
     const MASCARA_EDITAR = 4;    // EditListItems
     const MASCARA_ELIMINAR = 8;  // DeleteListItems
+    /* `ManagePermissions` = 0x0000000000000400 (1024): quien puede reasignar
+       permisos de un elemento es quien puede generar su vínculo de uso
+       compartido. `FullMask` = 0x0000000000000001 (1): control total, que
+       también incluye compartir. */
+    const MASCARA_GESTIONAR_PERMISOS = 1024;
+    const MASCARA_CONTROL_COMPLETO = 1;
+
+    /* ¿La máscara concede permiso para compartir (generar un vínculo de uso
+       compartido) del elemento? */
+    function puedeGestionarPermisos(bajo, alto) {
+        return tieneBit(bajo, MASCARA_GESTIONAR_PERMISOS) || tieneBit(alto, MASCARA_GESTIONAR_PERMISOS)
+            || tieneBit(bajo, MASCARA_CONTROL_COMPLETO) || tieneBit(alto, MASCARA_CONTROL_COMPLETO);
+    }
 
     function tieneBit(low, bit) {
         const n = Number(low) || 0;
@@ -4576,7 +4589,7 @@ const SPApi = (function () {
 
     function getPermisosBiblioteca(forzar) {
         const lib = bibliotecaActivos();
-        if (!lib) return Promise.resolve({ puedeEditar: false, puedeEliminar: false, disponible: false });
+        if (!lib) return Promise.resolve({ puedeEditar: false, puedeEliminar: false, disponible: false, puedeCompartir: false });
         if (!forzar && permisosBibliotecaIngenieria && (Date.now() - permisosBibliotecaFecha) < 300000) {
             return Promise.resolve(permisosBibliotecaIngenieria);
         }
@@ -4596,14 +4609,16 @@ const SPApi = (function () {
                        lado seguro. Ocultar de más no rompe nada; mostrar de
                        más produce errores 403 al pulsar. */
                     puedeEditar: tieneBit(bajo, MASCARA_EDITAR) || tieneBit(alto, MASCARA_EDITAR),
-                    puedeEliminar: tieneBit(bajo, MASCARA_ELIMINAR) || tieneBit(alto, MASCARA_ELIMINAR)
+                    puedeEliminar: tieneBit(bajo, MASCARA_ELIMINAR) || tieneBit(alto, MASCARA_ELIMINAR),
+                    /* Compartir exige poder reasignar permisos del elemento. */
+                    puedeCompartir: puedeGestionarPermisos(bajo, alto)
                 };
                 permisosBibliotecaIngenieria = res;
                 permisosBibliotecaFecha = Date.now();
                 return res;
             })
             .catch(() => {
-                const res = { disponible: false, puedeEditar: false, puedeEliminar: false };
+                const res = { disponible: false, puedeEditar: false, puedeEliminar: false, puedeCompartir: false };
                 permisosBibliotecaIngenieria = res;
                 permisosBibliotecaFecha = Date.now();
                 return res;
@@ -4622,7 +4637,7 @@ const SPApi = (function () {
        botones de escritura en esa carpeta. */
     function getPermisosCarpeta(sistemaId, subruta) {
         const raiz = raizActivos(sistemaId, "documentos");
-        if (!raiz) return Promise.resolve({ disponible: false, puedeEditar: false, puedeEliminar: false });
+        if (!raiz) return Promise.resolve({ disponible: false, puedeEditar: false, puedeEliminar: false, puedeCompartir: false });
 
         const sub = String(subruta || "").replace(/^\/+|\/+$/g, "");
         const ruta = rutaServidorActivos(sub ? raiz + "/" + sub : raiz);
@@ -4637,10 +4652,12 @@ const SPApi = (function () {
                 return {
                     disponible: true,
                     puedeEditar: tieneBit(bajo, MASCARA_EDITAR) || tieneBit(alto, MASCARA_EDITAR),
-                    puedeEliminar: tieneBit(bajo, MASCARA_ELIMINAR) || tieneBit(alto, MASCARA_ELIMINAR)
+                    puedeEliminar: tieneBit(bajo, MASCARA_ELIMINAR) || tieneBit(alto, MASCARA_ELIMINAR),
+                    /* Compartir exige poder reasignar permisos del elemento. */
+                    puedeCompartir: puedeGestionarPermisos(bajo, alto)
                 };
             })
-            .catch(() => ({ disponible: false, puedeEditar: false, puedeEliminar: false }));
+            .catch(() => ({ disponible: false, puedeEditar: false, puedeEliminar: false, puedeCompartir: false }));
     }
 
     /* Convierte «1.5 MB» / «524 KB» / «2 GB» a bytes. SharePoint entrega el
@@ -4974,6 +4991,361 @@ const SPApi = (function () {
         const err = new Error(mapas[status] || ("No se pudo " + que + " (HTTP " + status + ")."));
         err.status = status;
         return err;
+    }
+
+    /* ============================================================
+       COMPARTIR VÍNCULO (uso compartido organizacional)
+       ============================================================
+       Objetivo: un vínculo REAL de uso compartido de SharePoint, con alcance
+       «Personas de la organización» y permiso de SOLO LECTURA.
+
+       LO QUE SE INVESTIGÓ EN ESTE TENANT (medido, no supuesto):
+         · `_api/web/SharedLinks`                    -> 404 (no existe)
+         · `_api/.../WebsharingManager`              -> 404 (no existe)
+         · `_api/.../SharedLinkScopes`               -> 404 (no existe)
+         · `_api/.../SharingPermissions`             -> 404 (no existe)
+         · `_api/v2.0/drives/{id}/items/{id}/links`  -> 404 (no existe)
+         · `_api/v2.0/drives/{id}/items/{id}/createLink`
+             -> 403 «OAuth only flow is enabled and the call has not been
+                 issued from an app.»
+
+       El ÚNICO endpoint que existe y responde es
+       `_api/v2.0/drives/{driveId}/items/{itemId}/createLink`, pero el tenant
+       tiene la TENANT SETTING «OAuth only flow» activada: SharePoint exige
+       que la llamada venga de una app registrada en Entra ID (con token
+       OAuth), no de una página con la sesión de cookies del usuario.
+
+       CONCLUSIÓN: desde esta intranet NO se puede crear un vínculo
+       organizacional nuevo. Y NO se recurre a un vínculo `anyone` (público)
+       ni a uno con permiso de edición: eso ampliaría el acceso del documento
+       por la espalda, justo lo que el usuario pidió evitar.
+
+       LO QUE SÍ SE HACE:
+         1. Intentar la creación real (endpoint correcto, scope organization,
+            type organization). Si el tenant lo permite, se usa ese vínculo.
+         2. Si el tenant lo bloquea, se DEVUELVE EL ERROR REAL para que la
+            interfaz lo muestre, y se ofrece el enlace organizacional
+            «Compartir en SharePoint» (la página de compartir nativa de
+            SharePoint), que es la vía que SPO habilita justamente porque
+            requiere OAuth.
+         3. NUNCA se inventa un vínculo concatenando rutas: un
+            ServerRelativeUrl NO es un vínculo de uso compartido y no
+            respeta permisos heredados. */
+
+    /* Alcance de uso compartido fijo por requisito: SOLO lectura y alcance
+       organizacional. No se exponen parámetros para cambiarlos desde la
+       interfaz. */
+    const COMPARTIR_SCOPE = "organization";
+    const COMPARTIR_TIPO = "organization";   // 'organization' = solo lectura
+
+    /* Identificador del drive de la biblioteca documental. SPO lo expone en
+       `_api/v2.0/drives`; el id tiene forma «b!<guid>». */
+    let driveIdCache = null;
+
+    function obtenerDriveId() {
+        if (driveIdCache) return Promise.resolve(driveIdCache);
+        const lib = bibliotecaActivos();
+        if (!lib) return Promise.reject(new Error("No hay biblioteca de activos configurada."));
+        return fetchJson("v2.0/drives").then(j => {
+            const lista = (j && j.value) || (j && j.d && j.d.results) || [];
+            const drive = lista.find(d => d && d.name === lib);
+            if (!drive || !drive.id) {
+                const err = new Error("No se encontró la biblioteca «" + lib + "» entre los documentos del sitio.");
+                err.codigo = "SIN_DRIVE";
+                throw err;
+            }
+            driveIdCache = drive.id;
+            return drive.id;
+        });
+    }
+
+    /* Ruta del elemento RELATIVA a la raíz de la biblioteca documental.
+       `subruta` es relativa al SISTEMA (p. ej. "Planos/2026"); la raíz del
+       sistema añade el primer tramo. */
+    function rutaEnBiblioteca(sistemaId, subruta) {
+        const raiz = raizActivos(sistemaId, "documentos");
+        if (!raiz) return "";
+        const limpio = String(subruta || "").replace(/^\/+|\/+$/g, "");
+        return limpio ? raiz + "/" + limpio : raiz;
+    }
+
+    /* Localiza el ítem (archivo o carpeta) dentro del drive por su ruta
+       RELATIVA a la raíz de la biblioteca: "Redes y Subestaciones/…". */
+    function obtenerItemDrive(rutaEnBiblioteca) {
+        const limpio = String(rutaEnBiblioteca || "").replace(/^\/+|\/+$/g, "");
+        if (!limpio) return Promise.reject(new Error("No se indicó qué elemento compartir."));
+        return obtenerDriveId().then(driveId => {
+            const endpoint = "v2.0/drives/" + driveId + "/root:/" + odataRuta(limpio);
+            return fetchJson(endpoint).then(j => {
+                const item = (j && j.value) || (j && j.d && j.d.results) || j;
+                if (!item || !item.id) {
+                    const err = new Error("No se encontró el elemento en la biblioteca.");
+                    err.codigo = "SIN_ITEM";
+                    throw err;
+                }
+                return { driveId: driveId, itemId: item.id, item: item };
+            });
+        });
+    }
+
+    /* URL de la página NATIVA de «Compartir» de SharePoint para un elemento.
+       Es la vía que el propio tenant habilita cuando la creación de vínculos
+       por API está bloqueada por la política «OAuth only»: abrirla en
+       SharePoint es una acción del usuario en una página que SPO controla.
+
+       FORMA CORRECTA (medida en este tenant): la ruta del elemento RELATIVA a
+       la biblioteca, con `?web=1&action=shareroute`. Las variantes con
+       `_layouts/15/sharing.aspx?RootFolderUrl=…` responden 500 en este
+       tenant, así que no sirven. */
+    function urlCompartirNativo(sistemaId, subruta, nombre, esCarpeta) {
+        const ruta = rutaEnBiblioteca(sistemaId, subruta);
+        if (!ruta) return "";
+        const elemento = esCarpeta ? ruta : ruta + "/" + String(nombre || "");
+        const base = getSiteUrl();
+        if (!base) return "";
+        const lib = bibliotecaActivos();
+        let relativo = elemento;
+        if (lib && relativo.indexOf(lib) === 0) {
+            relativo = relativo.slice(lib.length).replace(/^\/+/, "");
+        }
+        return base + "/" + lib + "/" + relativo + "?web=1&action=shareroute";
+    }
+
+    /* ---------- Diálogo NATIVO de compartir de SharePoint ----------
+       OPCIÓN B (la que funciona en este tenant).
+
+       Investigado en la biblioteca real, con la sesión del usuario:
+         · El botón nativo «Compartir» de la biblioteca abre
+           `_layouts/15/sharedialog.aspx` con `listId`, `listItemId` y
+           `itemName`. Es un IFRAME que SharePoint monta sobre la página.
+         · Ese diálogo abre con nuestra sesión y muestra el elemento
+           correcto, con el rol «Puede ver» ya seleccionado y el botón
+           «Copiar vínculo» disponible.
+         · El tenant SÍ admite vínculos organizacionales de lectura:
+           `g_sharingInformation.sharingAbilities.organizationLinkAbilities
+            .canGetReadLink.enabled === true`, y sus valores por defecto ya son
+           organización (`defaultShareLinkScope: 2`) y solo lectura
+           (`defaultShareLinkPermission: 1`).
+         · El 403 de `createLink` («OAuth only flow…») es de la VÍA API, no de
+           la política: el endpoint `v2.0/drives/…/createLink` exige una app
+           de Entra ID, mientras que el diálogo nativo usa la sesión del
+           navegador y sí funciona.
+
+       Por eso la intranet NO inventa un vínculo: abre el diálogo nativo, que
+       es el mecanismo que SharePoint da por válido. */
+
+    /* Identificador de la lista (biblioteca). */
+    let listIdCache = null;
+
+    function obtenerListId() {
+        if (listIdCache) return Promise.resolve(listIdCache);
+        const lib = bibliotecaActivos();
+        if (!lib) return Promise.reject(new Error("No hay biblioteca de activos configurada."));
+        return fetchJson("web/lists/getbytitle('" + String(lib).replace(/'/g, "''") + "')?$select=Id")
+            .then(j => {
+                const d = (j && j.d) || j || {};
+                const id = d.Id || d.id || "";
+                if (!id) {
+                    const err = new Error("No se encontró la biblioteca «" + lib + "».");
+                    err.codigo = "SIN_LISTA";
+                    throw err;
+                }
+                listIdCache = id;
+                return id;
+            });
+    }
+
+    /* Identificador del ítem (archivo o carpeta) dentro de la biblioteca.
+
+       `FileDirRef` es la ruta de SERVIDOR completa
+       ("/sites/<sitio>/<biblioteca>/<carpeta>"), NO relativa a la biblioteca.
+       Filtrar por la versión relativa no devuelve nada.
+
+       OJO con la ruta del ARCHIVO: `raiz` es la raíz del SISTEMA
+       ("Redes y Subestaciones/DocRedesSubestaciones") y NO incluye el
+       `subruta` de la carpeta actual. Si se concatena solo con el nombre del
+       archivo, la ruta sale incompleta y el filtro no encuentra nada. */
+    function obtenerItemId(sistemaId, subruta, nombre, esCarpeta) {
+        const raiz = raizActivos(sistemaId, "documentos");
+        if (!raiz) return Promise.reject(new Error("No hay raíz documental declarada para este sistema."));
+
+        const sub = String(subruta || "").replace(/^\/+|\/+$/g, "");
+
+        /* Carpeta que CONTIENE el elemento (para un archivo, la carpeta padre;
+           para una carpeta, ella misma). Es lo que se compara con FileDirRef.
+           `rutaServidorActivos` ya antepone el sitio y la biblioteca, así que
+           se le pasa la ruta RELATIVA a la biblioteca. */
+        const relativaCarpeta = raiz + (sub ? "/" + sub : "");
+        const carpetaAbsoluta = rutaServidorActivos(relativaCarpeta);
+
+        const filtro = esCarpeta
+            ? "FSObjType eq 1 and FileDirRef eq '" + String(carpetaAbsoluta).replace(/'/g, "''") + "'"
+            : "FSObjType eq 0 and FileLeafRef eq '" + String(nombre || "").replace(/'/g, "''") + "'"
+                + " and FileDirRef eq '" + String(carpetaAbsoluta).replace(/'/g, "''") + "'";
+        const endpoint = "web/lists/getbytitle('" + String(bibliotecaActivos()).replace(/'/g, "''") + "')/items"
+            + "?$select=Id,FileLeafRef,FileDirRef&$filter=" + encodeURIComponent(filtro) + "&$top=1";
+        return fetchJson(endpoint).then(j => {
+            const lista = (j && j.value) || (j && j.d && j.d.results) || [];
+            const item = lista[0];
+            if (!item || !item.Id) {
+                const err = new Error("No se encontró el elemento en la biblioteca.");
+                err.codigo = "SIN_ITEM";
+                throw err;
+            }
+            return item.Id;
+        });
+    }
+
+    /* URL del diálogo nativo de compartir para un elemento. */
+    function urlDialogoCompartir(sistemaId, subruta, nombre, esCarpeta) {
+        const base = getSiteUrl();
+        if (!base) return Promise.reject(new Error("No hay URL del sitio configurada."));
+        const origen = base.replace(/\/+$/, "");
+        return Promise.all([
+            obtenerListId(),
+            obtenerItemId(sistemaId, subruta, nombre, esCarpeta)
+        ]).then(([listId, itemId]) => {
+            /* `itemName` es solo informativo para SharePoint (lo usa en el
+               título del diálogo), pero debe ser el NOMBRE del elemento: con
+               vacío, el diálogo muestra un título sin identificar. */
+            const raiz = raizActivos(sistemaId, "documentos") || "";
+            const sub = String(subruta || "").replace(/^\/+|\/+$/g, "");
+            const elemento = esCarpeta
+                ? (sub ? sub.split("/").pop() : raiz.split("/").pop())
+                : String(nombre || "");
+            return origen + "/_layouts/15/sharedialog.aspx"
+                + "?listId=" + encodeURIComponent(listId)
+                + "&clientId=sharePoint"
+                + "&listItemId=" + encodeURIComponent(String(itemId))
+                + "&ma=1&fullScreenMode=true"
+                + "&itemName=" + encodeURIComponent(elemento)
+                + "&origin=" + encodeURIComponent(origen);
+        });
+    }
+
+    /* Comparte un archivo o carpeta con un vínculo organizacional de SOLO
+       LECTURA. Si el tenant no lo permite, se propaga el error REAL (con su
+       código y su mensaje) para que la interfaz pueda mostrarlo. */
+    function compartirVinculo(sistemaId, subruta, nombre, esCarpeta) {
+        const ruta = rutaEnBiblioteca(sistemaId, subruta);
+        if (!ruta) return Promise.reject(new Error("No hay raíz documental declarada para este sistema."));
+
+        /* La ruta del drive es relativa a la BIBLIOTECA, y el elemento lleva
+           su nombre al final. */
+        const raizLib = bibliotecaActivos();
+        const elemento = esCarpeta ? ruta : ruta + "/" + String(nombre || "");
+        let relativa = elemento;
+        if (raizLib && relativa.indexOf(raizLib) === 0) {
+            relativa = relativa.slice(raizLib.length).replace(/^\/+/, "");
+        }
+
+        return obtenerItemDrive(relativa).then(({ driveId, itemId }) => {
+            const endpoint = getSiteUrl() + "/_api/v2.0/drives/" + driveId
+                + "/items/" + itemId + "/createLink";
+
+            /* Se hace el POST a mano en lugar de usar `fetchJson` por una
+               razón concreta: `fetchJson` convierte cualquier 403 en el
+               texto genérico «SESION: HTTP 403» y se pierde el mensaje real
+               del servidor. Aquí el 403 dice exactamente POR QUÉ no se puede
+               crear el vínculo («OAuth only flow is enabled…»), y ese texto
+               es lo que la interfaz debe mostrar al usuario. */
+            return fetch(endpoint, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: {
+                    "Accept": "application/json;odata=verbose",
+                    "Content-Type": "application/json;odata=verbose",
+                    "X-RequestDigest": getDigest()
+                },
+                body: JSON.stringify({
+                    type: COMPARTIR_TIPO,
+                    scope: COMPARTIR_SCOPE
+                })
+            }).then(resp => {
+                if (resp.ok) {
+                    return resp.json().then(j => {
+                        const d = (j && j.d) || j || {};
+                        const url = d.webUrl || d.link || d.url || "";
+                        if (!url) {
+                            const err = new Error("SharePoint no devolvió el vínculo de uso compartido.");
+                            err.codigo = "SIN_VINCULO";
+                            throw err;
+                        }
+                        return { url: String(url), id: d.id || "", reutilizado: false };
+                    });
+                }
+                /* Error: se lee el cuerpo para extraer el mensaje REAL de
+                   SharePoint (no un código HTTP genérico). */
+                return resp.text().then(cuerpo => {
+                    let mensaje = "";
+                    let codigo = "HTTP " + resp.status;
+                    try {
+                        const j = JSON.parse(cuerpo);
+                        const e = (j && j.error) || (j && j["odata.error"]) || {};
+                        const msg = e.message;
+                        mensaje = typeof msg === "string" ? msg
+                            : (msg && msg.value) ? msg.value
+                            : (e.code ? String(e.code) : "");
+                        if (e.code) codigo = String(e.code);
+                    } catch (parseError) {
+                        mensaje = String(cuerpo || "").slice(0, 300);
+                    }
+                    const err = new Error(mensaje || ("SharePoint rechazó la creación del vínculo (HTTP " + resp.status + ")."));
+                    err.codigo = codigo;
+                    err.status = resp.status;
+                    err.cuerpo = cuerpo;
+                    throw err;
+                });
+            });
+        });
+    }
+
+    /* Comprueba si el usuario puede compartir. Se usa el permiso
+       `ManagePermissions` del elemento: quien puede reasignar permisos puede
+       generar un vínculo de uso compartido.
+
+       OJO CON LOS ENDPOINTS: `listitemallfields/effectivebasepermissions`
+       SOLO funciona en ARCHIVOS (que son ítems de la lista). En una CARPETA
+       responde 500 «El objeto especificado no pertenece a una lista», y
+       `/effectivebasepermissions` directo sobre la carpeta da 404. Por eso,
+       para carpetas se consulta el permiso de la BIBLIOTECA: la carpeta
+       hereda de ella salvo que tenga permisos propios, y en ese caso la
+       biblioteca es el piso de permisos. Si no se puede leer, se asume que
+       NO puede: el lado seguro es no ofrecer una acción que el servidor va
+       a rechazar. */
+    function puedeCompartir(sistemaId, subruta, nombre, esCarpeta) {
+        const raiz = raizActivos(sistemaId, "documentos");
+        if (!raiz) return Promise.resolve(false);
+
+        if (esCarpeta) {
+            return getPermisosBiblioteca().then(p => !!p.puedeEditar || !!p.puedeEliminar);
+        }
+
+        const ruta = rutaEnBiblioteca(sistemaId, subruta);
+        const relativa = ruta + "/" + String(nombre || "");
+        const endpoint = "web/getfilebyserverrelativeurl('" + odataRuta(relativa) + "')"
+            + "/listitemallfields/effectivebasepermissions";
+        return fetchJson(endpoint).then(j => {
+            /* La máscara llega en la RAÍZ de la respuesta
+               ({"High":"…","Low":"…"}), no bajo una propiedad
+               `EffectiveBasePermissions`: al pedirlo sobre
+               `listitemallfields/effectivebasepermissions` el servicio devuelve
+               el tipo base directamente. Se aceptan las dos formas. */
+            const d = (j && j.EffectiveBasePermissions)
+                || (j && j.value && j.value.EffectiveBasePermissions)
+                || (j && j.d && j.d.EffectiveBasePermissions)
+                || (j && j.d)
+                || j
+                || {};
+            const bajo = d.Low != null ? d.Low : d.low;
+            const alto = d.High != null ? d.High : d.high;
+            /* ManagePermissions = 0x0000000000000400 (1024) en la mitad baja;
+               FullMask = 0x0000000000000001 (1). Quien puede reasignar
+               permisos puede generar un vínculo de uso compartido. */
+            const manage = (tieneBit(bajo, 1024) || tieneBit(alto, 1024)
+                || tieneBit(bajo, 1) || tieneBit(alto, 1));
+            return !!manage;
+        }).catch(() => false);
     }
 
     /* ---------- Icono personalizado de una CARPETA ----------

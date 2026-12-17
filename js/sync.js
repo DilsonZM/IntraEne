@@ -1,4 +1,4 @@
-/* ==================== SINCRONIZACIÓN EN VIVO DEL SISTEMA DE BOMBEO ====================
+﻿/* ==================== SINCRONIZACIÓN EN VIVO DEL SISTEMA DE BOMBEO ====================
    Mantiene la vista al día sin recargar la página: consulta SharePoint cada
    `CONFIG.sync.intervaloMs` y aplica SOLO los componentes afectados.
 

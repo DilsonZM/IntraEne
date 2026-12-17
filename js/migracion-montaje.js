@@ -1,4 +1,4 @@
-/* ============================================================================
+﻿/* ============================================================================
    MIGRACION A POSICIONES Y ASIGNACIONES - MODO SIMULACION
    ----------------------------------------------------------------------------
    No escribe en SharePoint. Recibe las filas actuales exportadas y produce un

@@ -10,8 +10,8 @@
     <link rel="stylesheet" href="../lib/animate/animate.min.css">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
     <link href="../lib/sweetalert2/sweetalert2.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=16.49" rel="stylesheet">
-    <link href="../css/doc-explorer.css?v=16.49" rel="stylesheet">
+    <link href="../css/energia.css?v=16.67" rel="stylesheet">
+    <link href="../css/doc-explorer.css?v=16.67" rel="stylesheet">
 
     <!-- Favicon: E de Energía -->
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
@@ -49,9 +49,10 @@
                                 <a href="#" class="nav-link active" data-bs-toggle="dropdown"><span class="dropdown-toggle">Sistemas</span></a>
                                 <div class="dropdown-menu">
                                     <a href="Sistemas.aspx" class="dropdown-item">Visión general</a>
-                                    <a href="Bombeo.aspx" class="dropdown-item">Sistema de Bombeo</a>
                                     <a href="Equipos-Electricos.aspx" class="dropdown-item">Equipos Eléctricos</a>
                                     <a href="Redes-y-Subestaciones.aspx" class="dropdown-item">Redes y Subestaciones</a>
+                                    <a href="Servipit.aspx" class="dropdown-item">Servipit</a>
+                                    <a href="Bombeo.aspx" class="dropdown-item">Sistema de Bombeo</a>
                                     <a href="Suministro-de-Energia.aspx" class="dropdown-item">Suministro de Energía</a>
                                 </div>
                             </div>
@@ -133,14 +134,14 @@
     <script src="../lib/jquery/jquery.min.js"></script>
     <script src="../lib/bootstrap/bootstrap.bundle.min.js"></script>
     <script src="../lib/wow/wow.min.js"></script>
-    <script src="../js/config.js?v=16.49"></script>
-    <script src="../js/env.js?v=16.49"></script>
-    <script src="../js/sharepoint-api.js?v=16.49"></script>
+    <script src="../js/config.js?v=16.67"></script>
+    <script src="../js/env.js?v=16.67"></script>
+    <script src="../js/sharepoint-api.js?v=16.67"></script>
     <script src="../lib/sweetalert2/sweetalert2.all.min.js"></script>
-    <script src="../js/sync.js?v=16.49"></script>
-    <script src="../js/reporte.js?v=16.49"></script>
-    <script src="../js/app.js?v=16.49"></script>
-    <script src="../js/doc-explorer.js?v=16.49"></script>
+    <script src="../js/sync.js?v=16.67"></script>
+    <script src="../js/reporte.js?v=16.67"></script>
+    <script src="../js/app.js?v=16.67"></script>
+    <script src="../js/doc-explorer.js?v=16.67"></script>
     <script>
         document.addEventListener("DOMContentLoaded", function () {
             if (window.DocExplorer) DocExplorer.init({ sistema: "equipos-electricos" });
