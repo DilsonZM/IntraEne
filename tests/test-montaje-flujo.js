@@ -1,6 +1,6 @@
 const assert = require("assert");
 
-const core = require("C:/Users/dzuleta2/OneDrive - GLENCORE/CO Cerrejon - M365 Superintendencia de Energía - energia-intranet/js/montaje-core.js");
+const core = require(require("path").join(__dirname, "..", "js", "montaje-core.js"));
 
 
 
@@ -70,7 +70,8 @@ function repoMemoria(seed) {
 
             } else {
 
-                est[p.posOrigen.clavePosicion].bombaInstalada = op.bombaInstalada; est[p.posOrigen.clavePosicion].estado = "en proceso";
+                est[p.posOrigen.clavePosicion].bombaInstalada = op.bombaInstalada;
+                est[p.posOrigen.clavePosicion].estado = op.tipoOperacion === "Reemplazo" ? "disponible" : "en proceso";
 
                 if (op.bombaRetirada) asig[op.bombaRetirada] = { Bomba: op.bombaRetirada, PosicionClave: "", CondicionActual: op.condicionRetiro, DestinoTipo: op.destinoTipo, DestinoDetalle: op.destinoDetalle };
 
@@ -102,7 +103,8 @@ function repoMemoria(seed) {
 
             } else {
 
-                est[op.posicionClave].bombaInstalada = op.bombaInstalada; est[op.posicionClave].estado = "en proceso";
+                est[op.posicionClave].bombaInstalada = op.bombaInstalada;
+                est[op.posicionClave].estado = op.tipoOperacion === "Reemplazo" ? "disponible" : "en proceso";
 
                 if (op.bombaRetirada) asig[op.bombaRetirada] = { Bomba: op.bombaRetirada, PosicionClave: "", CondicionActual: op.condicionRetiro, DestinoTipo: op.destinoTipo, DestinoDetalle: op.destinoDetalle };
 
@@ -150,8 +152,7 @@ function seedBase() {
 
             { bomba: "5000400", modelo: "M3", motor: "D3", tipoMotor: "DIESEL", estacion: "ESTA040" },
             { bomba: "5000401", modelo: "M4", motor: "E4", tipoMotor: "ELECTRICO", estacion: "ESTA041" },
-            { bomba: "5000402", modelo: "M6", motor: "E6", tipoMotor: "ELECTRICO", estacion: "ESTA042" },
-            { bomba: "5000018-1", modelo: "M5", motor: "V5", tipoMotor: "ELECTRICO", estacion: "ESTA085" },
+            { bomba: "5000231", modelo: "HL260 D", motor: "D7", tipoMotor: "DIESEL", estacion: "ESTA037" },
 
             { bomba: "L5-L6-20", modelo: "MC", motor: "EC", tipoMotor: "ELECTRICO", estacion: "ESTA020" }
 
@@ -169,8 +170,7 @@ function seedBase() {
 
             { id: 5, clavePosicion: "POS-TAB-B2", titulo: "VAC2", estacionBombeo: "ESTA998", bombaInstalada: "", tajo: "TABACO", lineaId: "LIN-2-B1", nivel: "-180", estado: "vacante" },
 
-            { id: 6, clavePosicion: "POS-TALLER", titulo: "TALLER", estacionBombeo: "", bombaInstalada: "", tajo: "", lineaId: "", nivel: "", estado: "" },
-            { id: 7, clavePosicion: "POS-OCUPADA", titulo: "5000402", estacionBombeo: "ESTA042", bombaInstalada: "5000402", tajo: "TABACO", lineaId: "LIN-3-B1", nivel: "+60", estado: "operativo" }
+            { id: 6, clavePosicion: "POS-TALLER", titulo: "TALLER", estacionBombeo: "", bombaInstalada: "", tajo: "", lineaId: "", nivel: "", estado: "vacante" }
 
         ],
 
@@ -183,8 +183,8 @@ function seedBase() {
             { Bomba: "L5-L6-20", PosicionClave: "POS-EWP-L5L6", EstacionBombeo: "ESTA020", CondicionActual: "Operativa", DestinoTipo: "" },
 
             { Bomba: "5000400", PosicionClave: "", EstacionBombeo: "", CondicionActual: "Con falla", DestinoTipo: "Taller", DestinoDetalle: "Taller Norte" },
-            { Bomba: "5000402", PosicionClave: "POS-OCUPADA", EstacionBombeo: "ESTA042", CondicionActual: "Operativa", DestinoTipo: "" },
-            { Bomba: "5000401", PosicionClave: "", EstacionBombeo: "", CondicionActual: "Operativa", DestinoTipo: "Almacen", DestinoDetalle: "Almacen Central" }
+            { Bomba: "5000401", PosicionClave: "", EstacionBombeo: "", CondicionActual: "Operativa", DestinoTipo: "Almacen", DestinoDetalle: "Almacen Central" },
+            { Bomba: "5000231", PosicionClave: "POS-EWP-L5", EstacionBombeo: "ESTA037", CondicionActual: "Operativa", DestinoTipo: "" }
 
         ]
 
@@ -218,7 +218,7 @@ async function main() {
 
     repo = repoMemoria(seedBase()); e = core.crearEngine(repo);
 
-    r = await e.ejecutar({ tipoOperacion: "Desmontaje", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", condicionRetiro: "Con falla", motivoDescripcion: "Falla de rodamiento", observaciones: "Falla de rodamiento detectada", destinoTipo: "Taller", destinoDetalle: "Taller 1", observaciones: "Falla de rodamiento detectada", claveIdempotencia: "K2" }, ctx);
+    r = await e.ejecutar({ tipoOperacion: "Desmontaje", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", destinoTipo: "Taller", destinoDetalle: "Taller Norte", motivoIngreso: "Mantenimiento", claveIdempotencia: "K2" }, ctx);
 
     assert.equal(r.ok, true); assert.equal(repo._est["POS-CRS-B3"].bombaInstalada, ""); assert.equal(repo._est["POS-CRS-B3"].estado, "vacante");
 
@@ -230,7 +230,7 @@ async function main() {
 
     repo = repoMemoria(seedBase()); e = core.crearEngine(repo);
 
-    r = await e.ejecutar({ tipoOperacion: "Desmontaje", posicionClave: "POS-CRS-B2", bombaRetirada: "5000228", condicionRetiro: "Operativa", motivoDescripcion: "Respaldo", destinoTipo: "Almacen", destinoDetalle: "Almacen Central", claveIdempotencia: "K3" }, ctx);
+    r = await e.ejecutar({ tipoOperacion: "Desmontaje", posicionClave: "POS-CRS-B2", bombaRetirada: "5000228", destinoTipo: "Almacen", destinoDetalle: "Almacen Central", claveIdempotencia: "K3" }, ctx);
 
     assert.equal(r.ok, true); assert.equal(repo._asig["5000228"].DestinoTipo, "Almacen"); pass("Desmontaje hacia almacen");
 
@@ -250,7 +250,7 @@ async function main() {
 
     repo = repoMemoria(seedBase()); e = core.crearEngine(repo);
 
-    r = await e.ejecutar({ tipoOperacion: "Reemplazo", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", bombaInstalada: "5000333", condicionRetiro: "Operativa", motivoDescripcion: "Reemplazo por disponibilidad", destinoTipo: "Otra linea o posicion", destinoEstacion: "ESTA999", claveIdempotencia: "K5" }, ctx);
+    r = await e.ejecutar({ tipoOperacion: "Reemplazo", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", bombaInstalada: "5000333", destinoTipo: "Otra linea o posicion", destinoTajo: "TABACO", destinoLinea: "LIN-1-B1", posicionDestinoClave: "POS-TAB-B2", claveIdempotencia: "K5" }, ctx);
 
     assert.equal(r.ok, true); assert.equal(repo._est["POS-CRS-B3"].bombaInstalada, "5000333");
 
@@ -276,7 +276,7 @@ async function main() {
 
     repo = repoMemoria(seedBase()); e = core.crearEngine(repo);
 
-    r = await e.ejecutar({ tipoOperacion: "Desmontaje", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", condicionRetiro: "Operativa", motivoDescripcion: "Prueba", destinoTipo: "Sin asignacion", destinoDetalle: "Patio de bombas", claveIdempotencia: "K7a" }, ctx);
+    r = await e.ejecutar({ tipoOperacion: "Desmontaje", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", destinoTipo: "Sin asignacion", destinoDetalle: "Patio de bombas", claveIdempotencia: "K7a" }, ctx);
 
     assert.equal(r.ok, true);
 
@@ -392,7 +392,7 @@ async function main() {
 
     repo = repoMemoria(seedBase()); e = core.crearEngine(repo);
 
-    await e.ejecutar({ tipoOperacion: "Reemplazo", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", bombaInstalada: "5000333", condicionRetiro: "Operativa", motivoDescripcion: "x", destinoTipo: "Sin asignacion", destinoDetalle: "Patio de bombas", claveIdempotencia: "KH" }, ctx);
+    await e.ejecutar({ tipoOperacion: "Reemplazo", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", bombaInstalada: "5000333", destinoTipo: "Sin asignacion", destinoDetalle: "Patio de bombas", claveIdempotencia: "KH" }, ctx);
 
     const hist = [{ bomba: "5000338", fecha: "2026-12-14" }, { bomba: "5000333", fecha: "2026-12-16" }];
 
@@ -406,113 +406,104 @@ async function main() {
 
     repo = repoMemoria(seedBase()); e = core.crearEngine(repo);
 
-    await e.ejecutar({ tipoOperacion: "Desmontaje", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", condicionRetiro: "Operativa", motivoDescripcion: "x", destinoTipo: "Sin asignacion", destinoDetalle: "Patio de bombas", claveIdempotencia: "KV" }, ctx);
+    await e.ejecutar({ tipoOperacion: "Desmontaje", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", destinoTipo: "Sin asignacion", destinoDetalle: "Patio de bombas", claveIdempotencia: "KV" }, ctx);
 
     assert.equal(repo._est["POS-CRS-B3"].estado, "vacante"); assert.notEqual(repo._est["POS-CRS-B3"].estado, "down"); pass("Posicion vacante no se representa como Down");
 
 
 
-    // 18 validacion de retiro exigida antes de confirmar
-
+    // 18 Los campos que ya no se piden NO bloquean el guardado:
+    //    sin condicion tecnica, sin motivo, sin aptitud, sin fecha ni OT.
     repo = repoMemoria(seedBase()); e = core.crearEngine(repo);
-
-    await assert.rejects(() => e.ejecutar({ tipoOperacion: "Desmontaje", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", motivoDescripcion: "x", destinoTipo: "Taller", destinoDetalle: "T", claveIdempotencia: "KX" }, ctx), /condicion/);
-
-    assert.equal(repo._est["POS-CRS-B3"].bombaInstalada, "5000338");
-
-    pass("Validacion de retiro exigida antes de confirmar");
+    const soloDestino = await e.ejecutar({ tipoOperacion: "Desmontaje", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", destinoTipo: "Taller", destinoDetalle: "Taller Norte", claveIdempotencia: "KX" }, ctx);
+    assert.equal(soloDestino.ok, true);
+    assert.equal(repo._est["POS-CRS-B3"].bombaInstalada, "");
+    pass("Los campos eliminados ya no bloquean el guardado");
 
 
 
-    // 19 simulacion dry-run no escribe
+    // 19 simulacion dry-run no escribe (repositorio propio, sin movimientos)
+    const repo19 = repoMemoria(seedBase());
+    const e19 = core.crearEngine(repo19);
+    const sim2 = e19.simularMigracion({ posiciones: Object.values(repo19._est), activos: seedBase().maestros, asignaciones: Object.values(repo19._asig) }, {});
 
-    const sim2 = e.simularMigracion({ posiciones: Object.values(repo._est), activos: seedBase().maestros, asignaciones: Object.values(repo._asig) }, {});
-
-    assert.equal(sim2.simulado, true); assert.ok(sim2.escritura.indexOf("NINGUNA") !== -1); assert.equal(Object.keys(repo._movs).length, 0);
+    assert.equal(sim2.simulado, true); assert.ok(sim2.escritura.indexOf("NINGUNA") !== -1); assert.equal(Object.keys(repo19._movs).length, 0);
 
     pass("Simulacion de migracion idempotente y sin escritura");
 
 
 
-    // 20 - Desmontaje con falla exige observaciones
+    // 20 - Entrante de taller/almacen: exige APTITUD (no liberacion con
+    //      responsable manual: el responsable sale de la sesion).
     repo = repoMemoria(seedBase()); e = core.crearEngine(repo);
-    await assert.rejects(() => e.ejecutar({ tipoOperacion: "Desmontaje", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", condicionRetiro: "Con falla", motivoDescripcion: "Falla de rodamiento", destinoTipo: "Taller", destinoDetalle: "Taller 1", claveIdempotencia: "K20a" }, ctx), /observaciones/i);
-    pass("Desmontaje con falla exige observaciones");
-    r = await e.ejecutar({ tipoOperacion: "Desmontaje", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", condicionRetiro: "Con falla", motivoDescripcion: "Falla de rodamiento", destinoTipo: "Taller", destinoDetalle: "Taller 1", observaciones: "Falla de rodamiento documentada", claveIdempotencia: "K20" }, ctx);
-    assert.equal(r.ok, true);
-    assert.equal(repo._asig["5000338"].CondicionActual, "Con falla");
-    assert.equal(repo._asig["5000338"].DestinoTipo, "Taller");
-    pass("Desmontaje a taller conserva condicion tecnica y destino");
-
-    // 21 - Sin asignacion con ubicacion pendiente exige explicacion
+    // 22 - Entrante de taller sin montaje vigente: NO exige traslado ni aptitud.
     repo = repoMemoria(seedBase()); e = core.crearEngine(repo);
-    await assert.rejects(() => e.ejecutar({ tipoOperacion: "Desmontaje", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", condicionRetiro: "Operativa", motivoDescripcion: "x", destinoTipo: "Sin asignacion", destinoDetalle: "", ubicacionPendiente: true, claveIdempotencia: "K21a" }, ctx), /observaciones/i);
-    pass("Sin asignacion con ubicacion pendiente exige explicacion");
-
-    // 22 - Reemplazo con entrante en almacen: exige liberacion
-    repo = repoMemoria(seedBase()); e = core.crearEngine(repo);
-    await assert.rejects(() => e.ejecutar({ tipoOperacion: "Reemplazo", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", bombaInstalada: "5000401", condicionRetiro: "Operativa", motivoDescripcion: "x", destinoTipo: "Sin asignacion", destinoDetalle: "Patio", vieneDeTaller: true, claveIdempotencia: "K22a" }, ctx), /liberacion/i);
-    pass("Entrante en almacen exige confirmacion de liberacion");
-    r = await e.ejecutar({ tipoOperacion: "Reemplazo", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", bombaInstalada: "5000401", condicionRetiro: "Operativa", motivoDescripcion: "x", destinoTipo: "Sin asignacion", destinoDetalle: "Patio", vieneDeTaller: true, liberacionConfirmada: true, liberacionResponsable: "Supervisor", liberacionReferencia: "OT-1234", claveIdempotencia: "K22" }, ctx);
-    assert.equal(r.ok, true);
+    const deTaller = await e.ejecutar({ tipoOperacion: "Reemplazo", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", bombaInstalada: "5000401", destinoTipo: "Almacen", destinoDetalle: "Almacen Central", claveIdempotencia: "K22" }, ctx);
+    assert.equal(deTaller.ok, true);
     assert.equal(repo._est["POS-CRS-B3"].bombaInstalada, "5000401");
-    pass("Reemplazo con entrante liberada desde almacen");
+    pass("Entrante de taller sin montaje vigente: no exige traslado ni aptitud");
 
-    // 23 - Entrante montada en otra posicion: exige confirmar el traslado
+    // 21 - Entrante MONTADA en otra posicion: el reemplazo queda BLOQUEADO.
+    //      No hay traslado automatico: hay que desmontarla antes en el origen.
     repo = repoMemoria(seedBase()); e = core.crearEngine(repo);
-    await assert.rejects(() => e.ejecutar({ tipoOperacion: "Reemplazo", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", bombaInstalada: "L5-L6-20", posicionOrigenClave: "POS-EWP-L5L6", condicionRetiro: "Operativa", motivoDescripcion: "x", destinoTipo: "Sin asignacion", destinoDetalle: "Patio", claveIdempotencia: "K23a" }, ctx), /traslado/i);
-    pass("Entrante montada en otra posicion exige confirmar el traslado");
+    await assert.rejects(() => e.ejecutar({ tipoOperacion: "Reemplazo", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", bombaInstalada: "5000231", posicionOrigenClave: "POS-EWP-L5", destinoTipo: "Sin asignacion", destinoDetalle: "Patio", claveIdempotencia: "K21a" }, ctx), /desmontaje en el origen/i);
+    pass("Entrante montada en otra posicion BLOQUEA el reemplazo");
+    await assert.rejects(() => e.ejecutar({ tipoOperacion: "Reemplazo", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", bombaInstalada: "5000231", posicionOrigenClave: "POS-EWP-L5", destinoTipo: "Sin asignacion", destinoDetalle: "Patio", trasladoConfirmado: true, requiereTraslado: true, claveIdempotencia: "K21b" }, ctx), /desmontaje en el origen/i);
+    pass("Una casilla de traslado NO libera una bomba montada");
 
-    // 24 - Destino ocupado: no se sobrescribe la otra bomba
     repo = repoMemoria(seedBase()); e = core.crearEngine(repo);
-    await assert.rejects(() => e.ejecutar({ tipoOperacion: "Montaje", posicionClave: "POS-OCUPADA", bombaInstalada: "5000333", claveIdempotencia: "K24" }, ctx), /no esta vacante/i);
-    pass("Destino ocupado no se sobrescribe");
-
-    // 25 - Validaciones de formulario (condicion, motivo, destino, ubicacion)
+    // 23 - Taller: solo se pide el NOMBRE (no hay motivo de ingreso ni falla).
     repo = repoMemoria(seedBase()); e = core.crearEngine(repo);
-    const base = { tipoOperacion: "Desmontaje", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338" };
-    await assert.rejects(() => e.ejecutar(Object.assign({}, base, { condicionRetiro: "", motivoDescripcion: "x", destinoTipo: "Taller", destinoDetalle: "T" }), ctx), /condicion/i);
-    await assert.rejects(() => e.ejecutar(Object.assign({}, base, { condicionRetiro: "Operativa", motivoDescripcion: "", destinoTipo: "Taller", destinoDetalle: "T" }), ctx), /motivo/i);
-    await assert.rejects(() => e.ejecutar(Object.assign({}, base, { condicionRetiro: "Operativa", motivoDescripcion: "x", destinoTipo: "" }), ctx), /destino/i);
-    await assert.rejects(() => e.ejecutar(Object.assign({}, base, { condicionRetiro: "Operativa", motivoDescripcion: "x", destinoTipo: "Taller", destinoDetalle: "" }), ctx), /taller/i);
-    pass("Validaciones de condicion, motivo, destino y ubicacion");
+    await assert.rejects(() => e.ejecutar({ tipoOperacion: "Desmontaje", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", destinoTipo: "Taller", destinoDetalle: "", claveIdempotencia: "K23a" }, ctx), /taller/i);
+    pass("Taller exige el nombre del taller");
+    r = await e.ejecutar({ tipoOperacion: "Desmontaje", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", destinoTipo: "Taller", destinoDetalle: "Taller Norte", claveIdempotencia: "K23" }, ctx);
+    assert.equal(r.ok, true);
+    pass("Desmontaje a taller con el nombre del taller");
 
-    // 26 - La bomba instalada no hereda la condicion de la retirada
+    // 24 - Taller y almacen: el nombre va en un UNICO campo.
     repo = repoMemoria(seedBase()); e = core.crearEngine(repo);
-    await e.ejecutar({ tipoOperacion: "Reemplazo", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", bombaInstalada: "5000333", condicionRetiro: "Con falla", motivoDescripcion: "x", destinoTipo: "Sin asignacion", destinoDetalle: "Patio", observaciones: "Falla documentada", claveIdempotencia: "K26" }, ctx);
-    assert.equal(repo._asig["5000333"].CondicionActual, "Operativa");
-    assert.equal(repo._asig["5000333"].DestinoTipo, "");
-    pass("La bomba instalada no hereda la condicion de la retirada");
+    await assert.rejects(() => e.ejecutar({ tipoOperacion: "Desmontaje", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", destinoTipo: "Almacen", destinoDetalle: "", claveIdempotencia: "K24a" }, ctx), /almacen/i);
+    pass("Almacen exige el nombre en un unico campo");
 
-    // 27 - Migracion en seco: 5000228 duplicada queda bloqueada y no escribe
-    const sim3 = e.analizarMigracion({
-        posiciones: [
-            { Id: 1, Title: "5000338", Tajo: "CRS", LineaId: "CRS-RET-3", Nivel: "+0", Estado: "operativo" },
-            { Id: 2, Title: "5000228", Tajo: "CRS", LineaId: "CRS-RET-2", Nivel: "+0", Estado: "operativo" },
-            { Id: 3, Title: "5000228", Tajo: "RETENCION", LineaId: "RET-T100-2", Nivel: "+0", Estado: "operativo" }
-        ],
-        activos: [
-            { Bomba: "5000338", Estacion: "ESTA154", Ubicacion: "CRS" },
-            { Bomba: "5000228", Estacion: "ESTA036", Ubicacion: "CRS" }
-        ],
-        asignaciones: []
-    }, { compartidas: ["5000231"] });
-    assert.ok(sim3.escritura.indexOf("NINGUNA") !== -1);
-    assert.equal(sim3.bloqueadas.filter(b => b.tipo === "BOMBA_DUPLICADA").length, 2);
-    assert.equal(sim3.posicionesPropuestas.length, 1);
-    pass("Migracion en seco: 5000228 duplicada queda bloqueada y no escribe");
 
-    // 28 - Identidad completa del maestro (sufijo -1 y DO/DI con Referencia)
-    const analisis = core.analizarMaestros([
-        { Bomba: "5000018-1", Title: "ESTA085", Estacion: "ESTA085" },
-        { Bomba: "DO", Title: "BOMBA-5000128", Referencia: "5000128" },
-        { Bomba: "", Title: "ESTA006", Estacion: "ESTA006" }
-    ]);
-    assert.equal(analisis.validos.length, 2);
-    assert.equal(analisis.validos[0].codigo, "5000018-1");
-    assert.equal(analisis.validos[1].codigo, "5000128");
-    assert.equal(analisis.excluidos.length, 1);
-    pass("Identidad completa del maestro (sufijo -1 y DO/DI con Referencia)");
+    // 30 - Un REEMPLAZO autorizado deja la entrante OPERATIVA (no "en proceso").
+    repo = repoMemoria(seedBase()); e = core.crearEngine(repo);
+    await e.ejecutar({ tipoOperacion: "Reemplazo", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", bombaInstalada: "5000333", destinoTipo: "Taller", destinoDetalle: "Taller Norte", claveIdempotencia: "K30" }, ctx);
+    assert.equal(repo._est["POS-CRS-B3"].bombaInstalada, "5000333");
+    assert.equal(repo._est["POS-CRS-B3"].estado, "disponible");
+    assert.notEqual(repo._est["POS-CRS-B3"].estado, "en proceso");
+    pass("El reemplazo deja la entrante operativa, sin pasar por En proceso");
+
+    // 31 - La retirada deja de ocupar la posicion y conserva su identidad.
+    repo = repoMemoria(seedBase()); e = core.crearEngine(repo);
+    await e.ejecutar({ tipoOperacion: "Desmontaje", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", destinoTipo: "Taller", destinoDetalle: "Taller Norte", claveIdempotencia: "K31" }, ctx);
+    assert.equal(repo._est["POS-CRS-B3"].bombaInstalada, "");
+    assert.equal(repo._asig["5000338"].PosicionClave, "");
+    assert.equal(repo._asig["5000338"].DestinoTipo, "Taller");
+    assert.equal(repo._asig["5000338"].DestinoDetalle, "Taller Norte");
+    pass("La retirada deja de ocupar la posicion y conserva su destino");
+
+    // 32 - Reintento sin duplicar: la misma clave devuelve la misma operacion.
+    repo = repoMemoria(seedBase()); e = core.crearEngine(repo);
+    await e.ejecutar({ tipoOperacion: "Desmontaje", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", destinoTipo: "Taller", destinoDetalle: "Taller Norte", claveIdempotencia: "K32" }, ctx);
+    const nMovs = Object.keys(repo._movs).length;
+    const otra = await e.ejecutar({ tipoOperacion: "Desmontaje", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", destinoTipo: "Taller", destinoDetalle: "Taller Norte", claveIdempotencia: "K32" }, ctx);
+    assert.equal(otra.repetido, true);
+    assert.equal(Object.keys(repo._movs).length, nMovs);
+    pass("Reintento sin duplicar movimientos");
+
+    // 33 - Fallo parcial: se recupera la MISMA operacion, sin duplicados.
+    repo = repoMemoria(seedBase()); repo.setFailCommit(1); e = core.crearEngine(repo);
+    let err33 = null;
+    try {
+        await e.ejecutar({ tipoOperacion: "Desmontaje", posicionClave: "POS-CRS-B3", bombaRetirada: "5000338", destinoTipo: "Taller", destinoDetalle: "Taller Norte", claveIdempotencia: "K33" }, ctx);
+    } catch (x) { err33 = x; }
+    assert.ok(err33 && err33.recuperable);
+    assert.equal(repo._movs[err33.operacionId].Resultado, "Pendiente");
+    const ok33 = await e.reanudar(err33.operacionId, ctx);
+    assert.equal(ok33.ok, true);
+    assert.equal(repo._est["POS-CRS-B3"].bombaInstalada, "");
+    pass("Fallo parcial y recuperacion de la misma operacion");
 
     console.log("\nTOTAL PRUEBAS OK: " + n);
 

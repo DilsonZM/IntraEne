@@ -11,8 +11,8 @@
     <link rel="stylesheet" href="../lib/leaflet/leaflet.css">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
     <link href="../lib/sweetalert2/sweetalert2.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=16.40" rel="stylesheet">
-    <link href="../css/doc-explorer.css?v=16.40" rel="stylesheet">
+    <link href="../css/energia.css?v=16.49" rel="stylesheet">
+    <link href="../css/doc-explorer.css?v=16.49" rel="stylesheet">
 
     <!-- Favicon: E de Energía. `apple-touch-icon` apunta al PNG OPACO de
          180x180 (colorType 2, sin alfa): iOS no admite transparencia y un PNG
@@ -20,7 +20,7 @@
          inicio. -->
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
     <link rel="alternate icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=16.40">
+    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=16.49">
 
     <!-- ============================================================
          PWA (iOS / iPadOS / Android / escritorio)
@@ -32,7 +32,7 @@
          Las meta de Apple van ESTÁTICAS en el <head> inicial; inyectadas por
          JS más tarde, Safari las ignora.
          ============================================================ -->
-    <link rel="manifest" href="manifest-registro-diario.json?v=16.40" crossorigin="use-credentials">
+    <link rel="manifest" href="manifest-registro-diario.json?v=16.49" crossorigin="use-credentials">
     <meta name="application-name" content="Sistema de Bombeo">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
@@ -103,9 +103,24 @@
 
     <section class="section">
         <div class="container">
-            <!-- Pestañas en forma de píldora. La activa lleva el verde lima
-                 del tema (CONFIG.tema.acento); no se usan librerías de iconos:
-                 los SVG van inline. -->
+            <!-- NAVEGACIÓN PRINCIPAL DEL SISTEMA DE BOMBEO
+                 Barra horizontal de 5 destinos, en este orden:
+                   Mapa · Monitoreo Bombas · Reporte Sistema · Documentos · Acceso App
+
+                 «Torres de llenado» YA NO es un destino de esta barra: pasa a
+                 ser una CATEGORÍA dentro del mapa (barra flotante sobre el
+                 lienzo), junto con Líneas Principales, Incendios y Pozos.
+
+                 Cada destino tiene su naturaleza:
+                   · Mapa / Documentos  -> cambian de PANEL dentro de esta página.
+                   · Monitoreo Bombas   -> navega a otra vista (matriz).
+                   · Reporte Sistema    -> abre el MISMO reporte que el botón
+                     «Reporte» del mapa, sin salir de la página.
+                   · Acceso App         -> enlace de salida.
+
+                 Se distinguen con `data-tab` (panel) y `data-accion` (acción
+                 o navegación), para que `initSistemaTabs()` no intente
+                 conmutar paneles con botones que no los cambian. -->
             <nav class="bombeo-tabs" aria-label="Secciones del Sistema de Bombeo">
                 <button class="bombeo-tab active" data-tab="disponibilidad" aria-current="page">
                     <svg class="bombeo-tab-icono" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -113,17 +128,36 @@
                         <path d="M9 4.5L3.5 6.8v12.7L9 17.2l6 2.3 5.5-2.3V4.5L15 6.8 9 4.5z"/>
                         <path d="M9 4.5v12.7M15 6.8v12.7"/>
                     </svg>
-                    Mapa del Sistema de Bombeo
+                    Mapa
                 </button>
-                <button class="bombeo-tab" data-tab="torres">
+
+                <!-- MONITOREO DE BOMBAS: la matriz «Reporte Base Monitoreo».
+                     Es otra vista (Registro-Diario.aspx en modo matriz), no un
+                     panel de esta página: por eso es un enlace y no un
+                     `data-tab`. Se reutiliza su ruta y su comportamiento
+                     reales; no se crea una vista nueva. -->
+                <a class="bombeo-tab bombeo-tab-enlace" href="Registro-Diario.aspx?modo=matriz">
                     <svg class="bombeo-tab-icono" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                          stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M7 21V9.5M17 21V9.5M4 21h16"/>
-                        <path d="M5.5 9.5h13a1.5 1.5 0 0 0 1.5-1.5V5a1.5 1.5 0 0 0-1.5-1.5h-13A1.5 1.5 0 0 0 4 5v3a1.5 1.5 0 0 0 1.5 1.5z"/>
-                        <path d="M9.5 14.5h5"/>
+                        <rect x="3.5" y="4.5" width="17" height="15" rx="2"/>
+                        <path d="M3.5 9.5h17M9 9.5v10M3.5 14.5h17"/>
                     </svg>
-                    Torres de llenado
+                    Monitoreo Bombas
+                </a>
+
+                <!-- REPORTE SISTEMA: abre EXACTAMENTE el mismo reporte que el
+                     botón «Reporte» del mapa (el modal de reporte operativo de
+                     líneas de bombeo). No se crea otro reporte ni otra vista:
+                     se delega en la misma acción, `ReporteBombeo.abrir()`. -->
+                <button class="bombeo-tab" type="button" data-accion="reporte-sistema">
+                    <svg class="bombeo-tab-icono" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M6 3.5h8l4 4v13H6z"/>
+                        <path d="M14 3.5v4h4M9 12h6M9 15.5h6M9 8.5h2"/>
+                    </svg>
+                    Reporte Sistema
                 </button>
+
                 <button class="bombeo-tab" data-tab="documentos">
                     <svg class="bombeo-tab-icono" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                          stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -145,23 +179,13 @@
                         <path d="M11 18.5h2"/>
                         <path d="M12 6.5v5M9.8 9.2 12 11.4l2.2-2.2"/>
                     </svg>
-                    Acceso a la app
+                    Acceso App
                 </a>
             </nav>
 
             <!-- Panel: Mapa del sistema (visible por defecto) -->
             <div class="sistema-panel" data-panel="disponibilidad" style="display:block;">
                 <div id="estaciones-mapa" class="mapa-operacional" data-sistema="bombeo" style="margin-top:16px;"></div>
-            </div>
-
-            <!-- Panel: Torres de llenado
-                 Vista independiente con la MISMA estructura visual del mapa de
-                 bombeo, pero sin datos operativos: no hereda bombas, líneas,
-                 filtros, contadores ni capas del sistema de bombeo. Los
-                 marcadores «—» son deliberados: no hay fuente conectada
-                 todavía y un 0 aparentaría una medición real. -->
-            <div class="sistema-panel" data-panel="torres" style="display:none;">
-                <div id="torres-mapa" class="mapa-operacional" data-sistema="torres" style="margin-top:16px;"></div>
             </div>
 
             <!-- Panel: Documentos
@@ -224,21 +248,21 @@
     <script src="../lib/wow/wow.min.js"></script>
     <script src="../lib/leaflet/leaflet.js"></script>
     <script src="../lib/chartjs/chart.umd.min.js"></script>
-    <script src="../js/config.js?v=16.40"></script>
-    <script src="../js/env.js?v=16.40"></script>
-    <script src="../js/sharepoint-api.js?v=16.40"></script>
+    <script src="../js/config.js?v=16.49"></script>
+    <script src="../js/env.js?v=16.49"></script>
+    <script src="../js/sharepoint-api.js?v=16.49"></script>
     <!-- Datos del INFORME DE INSPECCIÓN del booster 5000920021
          (2922-183-LMN01-ST-EST-01-ANX-02-002-R0), transcritos del PDF.
          Va antes de app.js para que window.BOOSTER_INSPECCION exista cuando
          el mapa se inicializa. Sin este archivo el marcador del booster no
          aparece; no hay cifras simuladas. -->
-    <script src="../js/booster-inspeccion.js?v=16.40"></script>
+    <script src="../js/booster-inspeccion.js?v=16.49"></script>
     <script src="../lib/sweetalert2/sweetalert2.all.min.js"></script>
-    <script src="../js/sync.js?v=16.40"></script>
-    <script src="../js/reporte.js?v=16.40"></script>
-    <script src="../js/app.js?v=16.40"></script>
-    <script src="../js/mapa-offline.js?v=16.40"></script>
-    <script src="../js/doc-explorer.js?v=16.40"></script>
+    <script src="../js/sync.js?v=16.49"></script>
+    <script src="../js/reporte.js?v=16.49"></script>
+    <script src="../js/app.js?v=16.49"></script>
+    <script src="../js/mapa-offline.js?v=16.49"></script>
+    <script src="../js/doc-explorer.js?v=16.49"></script>
     <script>
         /* Arranque del explorador documental COMPARTIDO. Bombeo es una página
            de pestañas: el panel de documentos arranca oculto, así que la carga

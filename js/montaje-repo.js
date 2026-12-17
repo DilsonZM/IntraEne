@@ -1,4 +1,4 @@
-/* ============================================================================
+﻿/* ============================================================================
    REPOSITORIO REST DE MONTAJE / DESMONTAJE
    ----------------------------------------------------------------------------
    Adaptador entre el nucleo (MontajeCore) y SharePoint. Se inyecta en
@@ -27,6 +27,22 @@
             return l[nombre] || "";
         }
         function txt(v) { return String(v == null ? "" : v).trim(); }
+        /* ---------- NORMALIZACION DEL Id DE SHAREPOINT ----------
+           SharePoint devuelve el identificador del elemento como "Id" o
+           como "ID" segun el verbo REST y el $select, y SOLO lo incluye si
+           se pide explicitamente. Sin el, `f.Id` queda undefined y toda
+           actualizacion posterior falla con "No se puede actualizar un item
+           sin Id".
+           `idDe(fila)` resuelve las dos variantes y devuelve 0 si de verdad
+           no vino. */
+        function idDe(fila) {
+            if (!fila) return 0;
+            var crudo = fila.Id != null ? fila.Id : (fila.ID != null ? fila.ID : 0);
+            var n = Number(crudo);
+            return isFinite(n) && n > 0 ? n : 0;
+        }
+
+
         function esc(v) { return String(v == null ? "" : v).replace(/'/g, "''"); }
         function codigoBomba(v) {
             var s = txt(v);
@@ -83,7 +99,10 @@
            devuelve `lista()`), no la clave de configuracion: aqu? ya no se
            vuelve a traducir. */
         function actualizarItem(nombreLista, id, datos, etagOpcional) {
-            if (!id) return Promise.reject(new Error("No se puede actualizar un item sin Id."));
+            if (!id || !Number(id)) {
+                return Promise.reject(new Error("No se puede actualizar el item de "
+                    + (nombreLista || "la lista") + ": SharePoint no devolvio el Id numerico."));
+            }
             var cuerpo = Object.assign({
                 "__metadata": { "type": "SP.Data." + String(nombreLista).replace(/\s/g, "_") + "ListItem" }
             }, datos);
@@ -125,15 +144,19 @@
             var url = "web/" + refLista(nombreLista) + "/items";
             return fetchJson(url, { method: "POST", headers: headers, body: JSON.stringify(cuerpo) })
                 .then(function (r) {
-                    var d = (r && r.d) || {};
-                    return { Id: d.Id || 0, Title: d.Title || datos.Title || "" };
+                    var d = (r && r.d) || r || {};
+                    /* La respuesta de alta puede traer "Id" o "ID" segun el
+                       verbo. Si no trae ninguno, NO se inventa: se devuelve 0 y
+                       el llamador se detiene con un diagnostico concreto. */
+                    var id = idDe(d);
+                    return { Id: id, Title: d.Title || datos.Title || "" };
                 });
         }
 
         function getMaster(codigo) {
             var activos = lista("activos") || "BomActivos";
             return getListItemsResiliente(activos,
-                ["Title", "Linea", "Posicion", "Referencia", "Bomba",
+                ["Id", "Title", "Linea", "Posicion", "Referencia", "Bomba",
                     "EstadoBomba", "ModeloBomba", "Motor", "Estacion", "Ubicacion",
                     "TipoMotor", "Activo", "TieneEstacion"])
                 .then(function (filas) {
@@ -161,7 +184,7 @@
         function getPosicion(clave) {
             var est = lista("estaciones") || "BomEstaciones";
             return getListItemsResiliente(est,
-                ["Title", "Nombre", "ClavePosicion", "EstacionBombeo", "BombaInstalada",
+                ["Id", "Title", "Nombre", "ClavePosicion", "EstacionBombeo", "BombaInstalada",
                     "Tajo", "LineaId", "Nivel", "Estado", "ReservaOperacionId", "Equipo"])
                 .then(function (filas) {
                     var c = txt(clave);
@@ -178,17 +201,17 @@
         function getAsignacion(bomba) {
             var l = lista("asignacionesBombas") || "BomAsignacionesBombas";
             return getListItemsResiliente(l,
-                ["Title", "Bomba", "PosicionClave", "EstacionBombeo", "CondicionActual",
+                ["Id", "Title", "Bomba", "PosicionClave", "EstacionBombeo", "CondicionActual",
                     "DestinoTipo", "DestinoDetalle", "MovimientoVigenteId", "FechaEfectiva",
                     "Version"])
                 .then(function (filas) {
                     var b = txt(bomba);
                     var f = (filas || []).filter(function (x) {
                         return txt(x.Bomba) === b || txt(x.Title) === b;
-                    }).sort(function (x, y) { return Number(x.Id || 0) - Number(y.Id || 0); })[0];
+                    }).sort(function (x, y) { return idDe(x) - idDe(y); })[0];
                     if (!f) return null;
                     return {
-                        id: f.Id, Bomba: txt(f.Bomba) || txt(f.Title),
+                        id: idDe(f), Bomba: txt(f.Bomba) || txt(f.Title),
                         PosicionClave: txt(f.PosicionClave), EstacionBombeo: txt(f.EstacionBombeo),
                         CondicionActual: txt(f.CondicionActual), DestinoTipo: txt(f.DestinoTipo),
                         DestinoDetalle: txt(f.DestinoDetalle), MovimientoVigenteId: txt(f.MovimientoVigenteId),
@@ -202,7 +225,7 @@
             var l = lista("movimientosBombas") || "BomMovimientosBombas";
             if (!txt(clave)) return Promise.resolve(null);
             return getListItemsResiliente(l,
-                ["Title", "ClaveIdempotencia", "Resultado", "TipoOperacion", "BombaRetirada", "BombaInstalada"])
+                ["Id", "Title", "ClaveIdempotencia", "Resultado", "TipoOperacion", "BombaRetirada", "BombaInstalada"])
                 .then(function (filas) {
                     var f = (filas || []).filter(function (x) {
                         return txt(x.ClaveIdempotencia) === txt(clave);
@@ -214,6 +237,11 @@
         function crearMovimiento(cabecera) {
             var l = lista("movimientosBombas") || "BomMovimientosBombas";
             return crearItem(l, cabecera).then(function (r) {
+                if (!r.Id) {
+                    var e = new Error("La cabecera del movimiento se creo pero SharePoint no "
+                        + "devolvio el Id numerico: no se puede continuar la operacion.");
+                    e.codigo = "SIN_ID"; throw e;
+                }
                 return { Title: r.Title || cabecera.Title, Id: r.Id };
             });
         }
@@ -223,7 +251,10 @@
             return getListItemsResiliente(l, ["Id", "Title"]).then(function (filas) {
                 var f = (filas || []).filter(function (x) { return txt(x.Title) === txt(id); })[0];
                 if (!f) throw new Error("Movimiento no encontrado: " + id);
-                return actualizarItem(l, f.Id, datos);
+                var real = idDe(f);
+                if (!real) throw new Error("El movimiento " + id + " no devolvio su Id numerico: "
+                    + "no se puede actualizar la auditoria.");
+                return actualizarItem(l, real, datos);
             });
         }
 
@@ -245,7 +276,7 @@
         function normalizarFilaPosicion(f) {
             var migrada = esActiva(f);
             return {
-                id: f.Id, titulo: txt(f.Title),
+                id: idDe(f), titulo: txt(f.Title),
                 clavePosicion: claveDeFila(f),
                 claveGuardada: txt(f.ClavePosicion),
                 migrada: migrada,
@@ -270,7 +301,7 @@
         function listarPosiciones() {
             var est = lista("estaciones") || "BomEstaciones";
             return getListItemsResiliente(est,
-                ["Title", "Nombre", "ClavePosicion", "EstacionBombeo", "BombaInstalada",
+                ["Id", "Title", "Nombre", "ClavePosicion", "EstacionBombeo", "BombaInstalada",
                     "Tajo", "LineaId", "Nivel", "Estado", "ReservaOperacionId", "Equipo"])
                 .then(function (filas) {
                     return (filas || []).filter(function (f) {
@@ -285,7 +316,7 @@
         function listarPosicionesTodas() {
             var est = lista("estaciones") || "BomEstaciones";
             return getListItemsResiliente(est,
-                ["Title", "Nombre", "ClavePosicion", "EstacionBombeo", "BombaInstalada",
+                ["Id", "Title", "Nombre", "ClavePosicion", "EstacionBombeo", "BombaInstalada",
                     "Tajo", "LineaId", "Nivel", "Estado", "ReservaOperacionId", "Equipo"])
                 .then(function (filas) {
                     return (filas || []).map(normalizarFilaPosicion);
@@ -295,7 +326,7 @@
         function listarMaestros() {
             var activos = lista("activos") || "BomActivos";
             return getListItemsResiliente(activos,
-                ["Title", "Linea", "Posicion", "Referencia", "Bomba",
+                ["Id", "Title", "Linea", "Posicion", "Referencia", "Bomba",
                     "EstadoBomba", "ModeloBomba", "Motor", "Estacion", "Ubicacion", "TipoMotor",
                     "Activo", "TieneEstacion"])
                 .then(function (filas) { return filas || []; });
@@ -385,8 +416,8 @@
                         .then(function (filas) {
                             var mismas = (filas || []).filter(function (x) {
                                 return txt(x.Bomba) === valor || txt(x.Title) === valor;
-                            }).sort(function (x, y) { return Number(x.Id || 0) - Number(y.Id || 0); });
-                            if (mismas.length && Number(mismas[0].Id) !== Number(nuevo.Id)) {
+                            }).sort(function (x, y) { return idDe(x) - idDe(y); });
+                            if (mismas.length && idDe(mismas[0]) !== Number(nuevo.Id)) {
                                 return eliminarItem(l, nuevo.Id).then(function () {
                                     var v = txt(mismas[0].Version);
                                     return {
@@ -471,10 +502,10 @@
                     BombaInstalada: "", Estado: vacante
                 }, extraCondicion || {})));
             }
-            function ocuparDestino(pos, bombaInstalada) {
+            function ocuparDestino(pos, bombaInstalada, estadoNuevo) {
                 if (!pos || !pos.id) return;
                 tareas.push(actualizarItem(est, pos.id, {
-                    BombaInstalada: bombaInstalada, Estado: "en proceso"
+                    BombaInstalada: bombaInstalada, Estado: estadoNuevo || "en proceso"
                 }));
             }
 
@@ -529,7 +560,11 @@
                         BombaInstalada: "", Estado: vacante
                     }));
                 }
-                ocuparDestino(posOrigen, op.bombaInstalada);
+                /* REGLA v16.46: en un REEMPLAZO la entrante queda OPERATIVA
+                   (Estado "disponible"); en un montaje sigue "en proceso"
+                   porque requiere el comisionamiento de siempre. */
+                ocuparDestino(posOrigen, op.bombaInstalada,
+                    op.tipoOperacion === "Reemplazo" ? "disponible" : "en proceso");
                 if (op.bombaRetirada) {
                     tareas.push(guardarAsignacion(op.bombaRetirada, {
                         PosicionClave: retiradaClave || "",

@@ -1,16 +1,29 @@
-/* ============================================================================
-   PANEL CONTEXTUAL DE MONTAJE / DESMONTAJE
-   ----------------------------------------------------------------------------
-   Se abre EXCLUSIVAMENTE desde Registro-Diario.aspx en modo cambio de estado.
-   No es una vista independiente: reutiliza [data-rd-modal] y los componentes
-   visuales de la captura.
+﻿    /* ============================================================================
+       PANEL CONTEXTUAL DE MONTAJE / DESMONTAJE (COMPACTO)
+       ----------------------------------------------------------------------------
+       Se abre EXCLUSIVAMENTE desde Registro-Diario.aspx en modo cambio de estado.
 
-   Acciones: Reemplazar bomba, Desmontar bomba, Montar bomba en posicion
-   vacante y Traslado explicito cuando la bomba entrante esta montada en otra
-   linea. El selector consume BomActivos real y cruza posiciones locales,
-   asignaciones gestionadas, lineas y tajos.
-   ============================================================================ */
-(function (root) {
+       LO QUE SE PIDE (y nada mas)
+         Reemplazar:  bomba que se instala + destino de la retirada +
+                      ubicacion correspondiente + comentario opcional.
+         Desmontar:   destino + ubicacion + comentario opcional.
+
+       LO QUE NO SE PIDE (se conserva en auditoria, no se inventa)
+         Modelo, motor, ESTA, POS, estado previo, condicion tecnica, motivo
+         del movimiento, aptitud, fecha editable, OT, responsable manual.
+
+       REGLAS
+         · Al elegir la entrante se oculta el buscador y se muestra su codigo
+           con «Cambiar seleccion»; se conservan los demas datos.
+         · Una entrante MONTADA en otra posicion BLOQUEA el reemplazo: hay que
+           registrar antes su desmontaje en el origen.
+         · En un reemplazo la entrante queda OPERATIVA (no «En proceso»).
+         · Los errores se muestran junto al campo concreto.
+
+       Este archivo se publica con BOM: SharePoint sirve los .js sin cabecera
+       `charset` y, sin BOM, los acentos se ven como '?'.
+       ============================================================================ */
+    (function (root) {
     "use strict";
 
     var ui = {
@@ -19,7 +32,6 @@
         bomba: null,
         posicion: null,
         contextoPosicion: null,
-        tajoActual: "",
         datos: null,
         candidatos: [],
         consulta: "",
@@ -27,12 +39,15 @@
         borrador: {},
         resumen: null,
         error: "",
+        errorCampo: "",
         cargando: false,
         guardando: false,
         claveIdempotencia: "",
-        posicionVacante: null
+        posicionVacante: null,
+        mostrarBuscador: true
     };
-    var DESTINOS = ["Otra linea o posicion", "Taller", "Almacen", "Sin asignacion"];
+
+    var DESTINOS = ["Taller", "Almacen", "Otra linea o posicion", "Sin asignacion"];
 
     function txt(v) { return String(v == null ? "" : v).trim(); }
     function esc(v) {
@@ -44,6 +59,11 @@
     function repo() { return api().montajeRepo || null; }
     function core() { return root.MontajeCore || null; }
     function modal() { return document.querySelector("[data-rd-modal]"); }
+    function cfg() { return (root.CONFIG || {}); }
+    function cfgMontaje() {
+        var c = cfg();
+        return c.montaje || (c.sharePoint && c.sharePoint.montaje) || {};
+    }
     function toast(msg, tipo) {
         if (root.RegistroDiario && typeof root.RegistroDiario.toast === "function") {
             root.RegistroDiario.toast(msg, tipo);
@@ -64,88 +84,48 @@
             && p.escrituraGlobal !== false;
     }
     function activo() {
-        var cfg = root.CONFIG || {};
-        var m = cfg.montaje || (cfg.sharePoint && cfg.sharePoint.montaje) || {};
+        var m = cfgMontaje();
         return m.activo === true && m.migracionCompletada === true;
     }
 
+    /* ---------- USUARIO DE SESION ---------- */
+    function usuarioSesion() {
+        var p = permisosVista();
+        var nombre = txt(p.detalle || p.usuario);
+        var identificador = "";
+        try {
+            var u = api().usuarioActual && api().usuarioActual();
+            if (u) {
+                nombre = nombre || txt(u.Title);
+                identificador = txt(u.Email || u.LoginName);
+            }
+        } catch (e) { /* noop */ }
+        return { nombre: nombre || "Usuario de la sesion", identificador: identificador,
+            fecha: new Date().toISOString() };
+    }
+
+    /* ---------- DATOS ---------- */
     function cargarDatos(forzar) {
         if (ui.datos && !forzar) return Promise.resolve(ui.datos);
         var r = repo();
         if (!r) return Promise.reject(new Error("El servicio de movimientos no esta disponible."));
         ui.cargando = true;
-        var todas = (typeof r.listarPosicionesTodas === "function")
-            ? r.listarPosicionesTodas().catch(function () { return []; })
-            : r.listarPosiciones().catch(function () { return []; });
         return Promise.all([
             r.listarMaestros().catch(function () { return []; }),
             r.listarPosiciones().catch(function () { return []; }),
             r.listarAsignaciones().catch(function () { return []; }),
-            r.listarLineas().catch(function () { return []; }),
-            todas
+            r.listarLineas().catch(function () { return []; })
         ]).then(function (res) {
-            ui.datos = {
-                maestros: res[0] || [],
-                posiciones: res[1] || [],
-                asignaciones: res[2] || [],
-                lineas: res[3] || [],
-                posicionesTodas: res[4] || []
-            };
+            ui.datos = { maestros: res[0] || [], posiciones: res[1] || [],
+                asignaciones: res[2] || [], lineas: res[3] || [] };
             ui.cargando = false;
             return ui.datos;
         });
     }
 
-    function filaDePosicion() {
-        if (ui.posicion && ui.posicion._fila) return ui.posicion._fila;
-        if (!ui.bomba) return null;
-        var r = root.RegistroDiario;
-        /* El contexto ya lo resolvio RegistroDiario al abrir el panel. */
-        return null;
-    }
-
-    function posicionDeBomba(codigo) {
-        if (ui.posicion) return ui.posicion;
-        var c = txt(codigo).toUpperCase();
-        if (!c) return null;
-        var pos = (ui.datos && ui.datos.posiciones) || [];
-        var asig = (ui.datos && ui.datos.asignaciones) || [];
-        var a = asig.filter(function (x) {
-            return txt(x.Bomba).toUpperCase() === c && txt(x.PosicionClave);
-        })[0];
-        var clave = a ? txt(a.PosicionClave).toUpperCase() : "";
-        if (clave) {
-            var porClave = pos.filter(function (p) {
-                return txt(p.clavePosicion).toUpperCase() === clave;
-            })[0];
-            if (porClave) return porClave;
-        }
-        return pos.filter(function (p) {
-            return txt(p.bombaInstalada).toUpperCase() === c;
-        })[0] || null;
-    }
-
-    /* Maestro por codigo completo (incluye sufijos -1). */
-    function buscarMaestro(codigo) {
-        var c = txt(codigo).toLowerCase();
-        if (!c) return null;
-        return ((ui.datos && ui.datos.maestros) || []).filter(function (m) {
-            var b = txt(m.Bomba).toLowerCase();
-            var t = txt(m.Title).toLowerCase();
-            return b === c || t === c || t === "bomba-" + c;
-        })[0] || null;
-    }
-    function nombreLinea(lineaId) {
-        var l = ((ui.datos && ui.datos.lineas) || []).filter(function (x) {
-            return txt(x.Title).toUpperCase() === txt(lineaId).toUpperCase();
-        })[0];
-        return l ? (txt(l.Nombre) || txt(l.Title)) : txt(lineaId);
-    }
-
-    function clasificar(posOverride) {
+    function candidatasDe() {
         var c = core();
         if (!c || !c.crearEngine) return [];
-        var pos = posOverride || posicionDeBomba(ui.bomba && ui.bomba.codigo);
         var eng = c.crearEngine(repo());
         return eng.clasificarCandidatos({
             maestros: ui.datos.maestros,
@@ -154,202 +134,328 @@
             lineas: ui.datos.lineas,
             consulta: ui.consulta,
             bombaActual: ui.modo === "montaje" ? "" : (ui.bomba && ui.bomba.codigo),
-            tajoDestino: pos && pos.tajo,
-            lineaDestino: pos && pos.lineaId,
-            posicionDestino: pos && pos.clavePosicion
+            tajoDestino: ui.posicion && ui.posicion.tajo,
+            lineaDestino: ui.posicion && ui.posicion.lineaId,
+            posicionDestino: ui.posicion && ui.posicion.clavePosicion
         });
     }
-
-    function cabecera(titulo) {
-        return '<div class="rd-modal-head">'
-            + '<div class="rd-modal-head-txt"><h2 class="rd-modal-titulo">' + esc(titulo) + "</h2>"
-            + '<p class="rd-modal-meta">'
-            + esc(ui.modo === "montaje" && ui.posicionVacante
-                ? ("Posicion vacante " + (ui.posicionVacante.clavePosicion || ui.posicionVacante.titulo))
-                : (ui.bomba ? ("Bomba " + ui.bomba.codigo + " · " + (nombreLinea(posicionDeBomba(ui.bomba.codigo) && posicionDeBomba(ui.bomba.codigo).lineaId) || "Sin linea")) : "Posicion / bomba"))
-            + "</p></div>"
-            + '<button type="button" class="rd-modal-cerrar" data-rm-cerrar aria-label="Cerrar">'
-            + '<i class="fas fa-times" aria-hidden="true"></i></button></div>';
+    function candidataActual() {
+        if (!ui.seleccion) return null;
+        return (ui.candidatos || []).filter(function (x) {
+            return x.bomba === ui.seleccion;
+        })[0] || null;
     }
 
-    function selectorHtml() {
-        var cands = ui.candidatos || [];
-        if (!cands.length) {
-            return '<div class="rd-montaje-vacio">No se encontraron bombas en el maestro '
-                + "con ese criterio. Solo se listan registros con codigo de bomba identificable; "
-                + "los registros sin codigo o con identificador no numerico sin referencia se excluyen y se informan en el catalogo.</div>";
-        }
-        return '<div class="rd-montaje-lista">' + cands.map(function (x) {
-            var datos = [x.modelo, x.tipoMotor, x.estacion].filter(Boolean).join(" · ");
-            var linea = x.lineaNombre && x.lineaId
-                ? (x.lineaId + " · " + x.lineaNombre)
-                : (x.lineaId || x.lineaNombre || "");
-            var ubic = [x.ubicacionTexto, linea ? "Línea " + linea : ""].filter(Boolean).join(" · ");
-            if (!ubic) ubic = "Ubicación sin verificar";
-            return '<button type="button" class="rd-montaje-cand is-' + esc(x.situacion) + '"'
-                + ' data-rm-cand="' + esc(x.bomba) + '"'
-                + (x.situacion === "bomba_actual" || x.situacion === "ubicacion_sin_verificar"
-                    ? " disabled" : "") + ">"
-                + '<div class="rd-montaje-cand-top"><b>' + esc(x.bomba) + "</b>"
-                + '<span class="rd-montaje-cand-sit">' + esc(x.etiqueta) + "</span></div>"
-                + '<div class="rd-montaje-cand-meta">' + esc(datos || "Sin datos tecnicos") + "</div>"
-                + '<div class="rd-montaje-cand-ubi"><i class="fas fa-map-marker-alt" aria-hidden="true"></i> '
-                + esc(ubic) + (x.fuente ? " · Fuente: " + esc(x.fuente) : "") + "</div>"
-                + (x.discrepancia ? '<div class="rd-montaje-discrepancia">' + esc(x.discrepancia) + "</div>" : "")
-                + "</button>";
-        }).join("") + "</div>";
-    }
-
-    function opcionesHtml(lista, actual) {
-        return lista.map(function (c) {
-            return '<option value="' + esc(c) + '"' + (actual === c ? " selected" : "") + ">"
-                + esc(c) + "</option>";
-        }).join("");
-    }
-
-    function posicionesHtml(actual) {
-        var pos = ((ui.datos && ui.datos.posiciones) || []).filter(function (p) {
-            if (ui.modo === "montaje" && ui.posicionVacante
-                && p.clavePosicion === ui.posicionVacante.clavePosicion) return false;
-            return txt(p.clavePosicion);
-        });
-        return '<option value="">Selecciona posicion...</option>' + pos.map(function (p) {
-            var etq = (p.clavePosicion || "") + " ? " + [p.tajo, p.lineaId, p.nivel].filter(Boolean).join(" / ")
-                + (p.bombaInstalada ? " ? OCUPADA por " + p.bombaInstalada : " ? vacante");
-            return '<option value="' + esc(p.clavePosicion) + '"' + (actual === p.clavePosicion ? " selected" : "") + ">"
-                + esc(etq) + "</option>";
-        }).join("");
-    }
-
-    function camposRetiro() {
-        var cats = (core() && core().CONDICIONES) || ["Operativa", "Con falla", "Pendiente de diagnostico"];
+    /* ---------- LIMPIEZA POR CAMBIO DE ENTRANTE ----------
+       Se borra lo que era especifico de la entrante anterior. Los datos de
+       la bomba RETIRADA y el destino elegido se conservan. */
+    function limpiarEstadoDeEntrante() {
         var b = ui.borrador || {};
-        var dest = txt(b.destinoTipo || "");
-        var html = '<div class="rd-montaje-grid">'
-            + '<label class="rd-montaje-campo"><span>Condicion tecnica al retirar *</span><select data-rm-f="condicionRetiro">'
-            + '<option value="">Selecciona...</option>' + opcionesHtml(cats, b.condicionRetiro) + "</select></label>"
-            + '<label class="rd-montaje-campo"><span>Destino de la retirada *</span><select data-rm-f="destinoTipo">'
-            + '<option value="">Selecciona...</option>' + opcionesHtml(DESTINOS, dest) + "</select></label>";
-        var sel = ui.seleccion;
-        if (sel && ui.modo !== "desmontaje") {
-            var cand = (ui.candidatos || []).filter(function (x) { return x.bomba === sel; })[0];
-            if (cand && cand.situacion === "montada_otra_linea") {
-                html += '<label class="rd-montaje-campo rd-montaje-ancho"><span>Confirmacion de traslado</span>'
-                    + '<label class="rd-montaje-check"><input type="checkbox" data-rm-f="trasladoConfirmado"'
-                    + (b.trasladoConfirmado ? " checked" : "") + '> Confirmo el traslado de ' + esc(cand.bomba)
-                    + ' desde ' + esc(cand.ubicacionTexto || cand.lineaId || "otra posicion")
-                    + '. La posicion de origen quedara vacante.</label></label>';
+        ["tipoOperacion", "bombaInstalada", "posicionOrigenClave", "posicionDestinoClave",
+            "posicionRetiradaDestino", "requiereTraslado", "trasladoConfirmado",
+            "origenExterno", "origenBombaInstalada", "vieneDeTaller",
+            "liberacionConfirmada", "aptitudConfirmada", "condicionEntrante",
+            "ubicacionPendiente", "origenPendienteConfirmado"
+        ].forEach(function (k) { delete b[k]; });
+        ui.borrador = b;
+        ui.resumen = null;
+        ui.error = "";
+        ui.errorCampo = "";
+    }
+
+    /* ---------- SELECTORES DE DESTINO ---------- */
+    function ubicacionesCatalogo() {
+        /* Solo se ofrecen ubicaciones de un CATALOGO VERIFICADO. No hay
+           catalogo de talleres/almacenes: se escribe el nombre. Nunca se
+           inventan nombres ni se convierten textos de prueba en catalogo. */
+        var cfgM = cfgMontaje();
+        var lista = (cfgM.ubicaciones && cfgM.ubicaciones.almacenTaller) || [];
+        return lista.map(function (x) { return txt(x); }).filter(Boolean);
+    }
+    function tajosDisponibles() {
+        var out = [], vistos = {};
+        (ui.datos && ui.datos.posiciones || []).forEach(function (p) {
+            var t = txt(p.tajo);
+            if (!t || vistos[t.toUpperCase()]) return;
+            vistos[t.toUpperCase()] = true;
+            out.push(t);
+        });
+        return out.sort();
+    }
+    function lineasDeTajo(tajo) {
+        var t = txt(tajo).toUpperCase(), out = [], vistos = {};
+        (ui.datos && ui.datos.posiciones || []).forEach(function (p) {
+            if (t && txt(p.tajo).toUpperCase() !== t) return;
+            var l = txt(p.lineaId);
+            if (!l || vistos[l.toUpperCase()]) return;
+            vistos[l.toUpperCase()] = true;
+            out.push(l);
+        });
+        return out.sort();
+    }
+    function posicionesDeLinea(tajo, linea) {
+        var t = txt(tajo).toUpperCase(), l = txt(linea).toUpperCase();
+        return (ui.datos && ui.datos.posiciones || []).filter(function (p) {
+            return (!t || txt(p.tajo).toUpperCase() === t) && (!l || txt(p.lineaId).toUpperCase() === l);
+        });
+    }
+    function etiquetaPosicion(p) {
+        return txt(p.clavePosicion) + " | " + [p.tajo, p.lineaId, p.nivel].filter(Boolean).join(" | ")
+            + (p.bombaInstalada ? " (ocupada por " + p.bombaInstalada + ")" : " (vacante)");
+    }
+
+    /* ---------- CAMPOS ---------- */
+    function campoError(nombre) {
+        return ui.errorCampo === nombre
+            ? '<div class="rd-montaje-error-campo">' + esc(ui.error) + "</div>" : "";
+    }
+
+    function selectorDestino() {
+        var b = ui.borrador || {};
+        var dest = txt(b.destinoTipo);
+        var html = "";
+        if (dest === "Taller" || dest === "Almacen") {
+            var catalogo = ubicacionesCatalogo();
+            /* Si NO hay catalogo verificado, el nombre va DIRECTO en un campo
+               unico: el selector anterior solo ofrecia "Otra ubicacion" y
+               hacia el formulario inestable sin aportar nada. */
+            if (catalogo.length) {
+                html += '<label class="rd-montaje-campo"><span>Ubicacion *</span>'
+                    + '<select data-rm-f="destinoUbicacion"><option value="">Selecciona...</option>'
+                    + catalogo.map(function (u) {
+                        return '<option value="' + esc(u) + '"' + (b.destinoUbicacion === u ? " selected" : "") + ">"
+                            + esc(u) + "</option>";
+                    }).join("")
+                    + '<option value="Otra"' + (b.destinoUbicacion === "Otra" ? " selected" : "") + ">Otra</option>"
+                    + "</select></label>";
             }
-            if (cand && (cand.situacion === "taller" || cand.situacion === "almacen")) {
-                html += '<label class="rd-montaje-campo"><span>Liberacion / aptitud para montaje *</span>'
-                    + '<label class="rd-montaje-check"><input type="checkbox" data-rm-f="liberacionConfirmada"'
-                    + (b.liberacionConfirmada ? " checked" : "") + '> Confirmo que la bomba esta liberada para montaje</label></label>'
-                    + '<label class="rd-montaje-campo"><span>Responsable de la liberacion *</span>'
-                    + '<input type="text" data-rm-f="liberacionResponsable" value="' + esc(b.liberacionResponsable || "") + '"></label>'
-                    + '<label class="rd-montaje-campo"><span>Referencia u observacion de liberacion *</span>'
-                    + '<input type="text" data-rm-f="liberacionReferencia" value="' + esc(b.liberacionReferencia || "") + '"></label>';
+            html += '<label class="rd-montaje-campo"><span>Nombre de '
+                + (dest === "Taller" ? "taller" : "almacen") + " *</span>"
+                + '<input type="text" data-rm-f="destinoDetalle" value="' + esc(b.destinoDetalle || "") + '">'
+                + campoError("destinoDetalle") + "</label>";
+        } else if (dest === "Otra linea o posicion") {
+            html += '<label class="rd-montaje-campo"><span>Tajo de destino *</span>'
+                + '<select data-rm-f="destinoTajo"><option value="">Selecciona...</option>'
+                + tajosDisponibles().map(function (t) {
+                    return '<option value="' + esc(t) + '"' + (b.destinoTajo === t ? " selected" : "") + ">"
+                        + esc(t) + "</option>";
+                }).join("") + "</select>" + campoError("destinoTajo") + "</label>";
+            if (txt(b.destinoTajo)) {
+                html += '<label class="rd-montaje-campo"><span>Linea de destino *</span>'
+                    + '<select data-rm-f="destinoLinea"><option value="">Selecciona...</option>'
+                    + lineasDeTajo(b.destinoTajo).map(function (l) {
+                        return '<option value="' + esc(l) + '"' + (b.destinoLinea === l ? " selected" : "") + ">"
+                            + esc(l) + "</option>";
+                    }).join("") + "</select>" + campoError("destinoLinea") + "</label>";
             }
-        }
-        if (dest === "Otra linea o posicion") {
-            html += '<label class="rd-montaje-campo"><span>Posicion destino</span>'
-                + '<select data-rm-f="posicionDestinoClave">' + posicionesHtml(b.posicionDestinoClave || "") + "</select></label>"
-                + '<label class="rd-montaje-campo"><span>Confirmar montaje en esa posicion</span>'
-                + '<label class="rd-montaje-check"><input type="checkbox" data-rm-f="montajeConfirmado"'
-                + (b.montajeConfirmado ? " checked" : "") + '> Confirmo el montaje en la posicion destino</label></label>';
-        } else if (dest === "Taller") {
-            html += '<label class="rd-montaje-campo"><span>Nombre del taller *</span>'
-                + '<input type="text" data-rm-f="destinoDetalle" value="' + esc(b.destinoDetalle || "") + '"></label>';
-        } else if (dest === "Almacen") {
-            html += '<label class="rd-montaje-campo"><span>Nombre o ubicacion del almacen / reserva *</span>'
-                + '<input type="text" data-rm-f="destinoDetalle" value="' + esc(b.destinoDetalle || "") + '"></label>';
+            if (txt(b.destinoTajo) && txt(b.destinoLinea)) {
+                html += '<label class="rd-montaje-campo"><span>Posicion de destino *</span>'
+                    + '<select data-rm-f="posicionDestinoClave"><option value="">Selecciona...</option>'
+                    + posicionesDeLinea(b.destinoTajo, b.destinoLinea).map(function (p) {
+                        return '<option value="' + esc(p.clavePosicion) + '"'
+                            + (b.posicionDestinoClave === p.clavePosicion ? " selected" : "") + ">"
+                            + esc(etiquetaPosicion(p)) + "</option>";
+                    }).join("") + "</select>" + campoError("posicionDestinoClave") + "</label>";
+            }
+            var sel = (ui.datos && ui.datos.posiciones || []).filter(function (p) {
+                return txt(p.clavePosicion) === txt(b.posicionDestinoClave);
+            })[0];
+            if (sel) {
+                html += '<div class="rd-montaje-nota">Destino previsto: ' + esc(etiquetaPosicion(sel))
+                    + ". Registrar el destino NO es confirmar otro montaje.</div>";
+            }
         } else if (dest === "Sin asignacion") {
-            html += '<label class="rd-montaje-campo"><span>Ubicacion fisica *</span>'
-                + '<input type="text" data-rm-f="destinoDetalle" value="' + esc(b.destinoDetalle || "") + '"></label>'
+            html += '<label class="rd-montaje-campo"><span>Ubicacion conocida</span>'
+                + '<input type="text" data-rm-f="destinoDetalle" value="' + esc(b.destinoDetalle || "")
+                + '" placeholder="Solo si la conoces">' + campoError("destinoDetalle") + "</label>"
                 + '<label class="rd-montaje-campo"><span>Ubicacion pendiente</span>'
                 + '<label class="rd-montaje-check"><input type="checkbox" data-rm-f="ubicacionPendiente"'
-                + (b.ubicacionPendiente ? " checked" : "") + '> Ubicacion pendiente de confirmar (exige observacion)</label></label>';
+                + (b.ubicacionPendiente ? " checked" : "") + '> No se conoce todavia</label></label>';
         }
-        html += '<label class="rd-montaje-campo"><span>Motivo del movimiento *</span>'
-            + '<input type="text" data-rm-f="motivoDescripcion" value="' + esc(b.motivoDescripcion || "") + '"></label>'
-            + '<label class="rd-montaje-campo"><span>Fecha y hora efectiva *</span>'
-            + '<input type="datetime-local" data-rm-f="fechaEfectiva" value="' + esc(b.fechaEfectiva || "") + '"></label>'
-            + '<label class="rd-montaje-campo"><span>Referencia OT o documento</span>'
-            + '<input type="text" data-rm-f="referenciaOT" value="' + esc(b.referenciaOT || "") + '"></label>'
-            + '<label class="rd-montaje-campo rd-montaje-ancho"><span>Observaciones'
-            + (b.condicionRetiro && /falla/i.test(b.condicionRetiro) ? " *" : "") + '</span>'
+        return html;
+    }
+
+    function camposDestino() {
+        var b = ui.borrador || {};
+        var dest = txt(b.destinoTipo);
+        var html = '<div class="rd-montaje-grid">'
+            + '<label class="rd-montaje-campo"><span>¿Donde queda la retirada? *</span>'
+            + '<select data-rm-f="destinoTipo"><option value="">Selecciona...</option>'
+            + DESTINOS.map(function (d) {
+                return '<option value="' + esc(d) + '"' + (dest === d ? " selected" : "") + ">"
+                    + esc(d) + "</option>";
+            }).join("") + "</select>" + campoError("destinoTipo") + "</label>"
+            + selectorDestino()
+            + '<label class="rd-montaje-campo rd-montaje-ancho"><span>Comentario (opcional)</span>'
             + '<textarea rows="2" data-rm-f="observaciones">' + esc(b.observaciones || "") + "</textarea></label>"
             + "</div>";
         return html;
     }
 
-    function contextoHtml() {
-        var pos = ui.modo === "montaje" ? ui.posicionVacante : ui.posicion;
-        var b = ui.bomba || null;
-        var m = b ? buscarMaestro(b.codigoCompleto || b.codigo) : null;
-        var est = pos ? txt(pos.estacionBombeo || pos.estacionBombeo) : "";
-        var html = '<div class="rd-montaje-contexto">';
-        if (ui.modo === "montaje") {
-            html += "<span>Posicion vacante: <b>" + esc(pos ? (pos.clavePosicion || pos.claveGuardada || "") : "") + "</b>"
-                + (pos ? " ? " + esc([pos.tajo, pos.lineaId, pos.nivel].filter(Boolean).join(" / ")) : "") + "</span>";
-        } else if (b) {
-            html += "<span>Bomba actual: <b>" + esc(b.codigoCompleto || b.codigo) + "</b>"
-                + (pos ? " ? " + esc([pos.tajo, pos.lineaId, pos.nivel].filter(Boolean).join(" / ")) : "")
-                + (pos && pos.estacionBombeo ? " ? " + esc(pos.estacionBombeo) : "")
-                + (m ? " ? " + esc([m.ModeloBomba, m.TipoMotor].filter(Boolean).join(" ? ")) : "")
-                + (b.estado ? " ? Estado previo: " + esc(etiquetaEstadoVisible(b.estado)) : "")
-                + "</span>";
-        }
-        if (ui.contextoPosicion && !ui.contextoPosicion.ok) {
-            html += '<div class="rd-montaje-discrepancia">' + esc(ui.contextoPosicion.motivo || "")
-                + "</div>";
-        }
-        html += "</div>";
-        return html;
-    }
-    function etiquetaEstadoVisible(v) {
-        var s = txt(v);
-        return s || "Sin dato";
+    /* ---------- TARJETA DE LA ENTRANTE ---------- */
+    function tarjetaEntrante() {
+        var c = candidataActual();
+        if (!c) return "";
+        return '<div class="rd-montaje-entrante">'
+            + '<div class="rd-montaje-entrante-cab"><span>Bomba que entra</span>'
+            + '<button type="button" class="rd-montaje-btn-cambiar" data-rm-cambiar>'
+            + '<i class="fas fa-undo" aria-hidden="true"></i> Cambiar seleccion</button></div>'
+            + '<div class="rd-montaje-entrante-ficha">'
+            + '<div><span>Codigo</span><b>' + esc(c.bomba) + "</b></div>"
+            + '<div><span>Ubicacion</span><b>' + esc(c.ubicacionTexto || "Sin verificar") + "</b></div>"
+            + "</div></div>";
     }
 
+    /* ---------- AVISO DE ENTRANTE MONTADA ---------- */
+    function avisoEntrante() {
+        var c = candidataActual();
+        if (!c) return "";
+        if (c.situacion === "montada_otra_linea") {
+            var origen = [c.tajo, c.lineaId, c.posicion].filter(Boolean).join(" | ");
+            return '<div class="rd-montaje-aviso rd-montaje-bloqueo">'
+                + '<i class="fas fa-lock" aria-hidden="true"></i><div>'
+                + "<b>Esta bomba esta instalada en " + esc(origen || "otra posicion")
+                + ".</b> Registra primero su desmontaje."
+                + (c.posicion && c.fuente === "local"
+                    ? '<div class="rd-montaje-acciones-origen">'
+                        + '<button type="button" class="rd-montaje-btn" data-rm-ir-origen="'
+                        + esc(c.posicion) + '">'
+                        + '<i class="fas fa-arrow-left" aria-hidden="true"></i> Ir a desmontar en origen</button>'
+                        + "</div>"
+                    : '<div class="rd-montaje-nota">Su ubicacion procede del maestro. Verifica o '
+                        + "regulariza la asignacion por el procedimiento autorizado.</div>")
+                + "</div></div>";
+        }
+        if (c.situacion === "ubicacion_sin_verificar") {
+            return '<div class="rd-montaje-aviso rd-montaje-bloqueo">'
+                + '<i class="fas fa-question-circle" aria-hidden="true"></i><div><b>Asignacion por verificar.</b> '
+                + esc(c.discrepancia || "No se conoce donde esta esta bomba.")
+                + " No se asume que este disponible.</div></div>";
+        }
+        if (c.situacion === "taller" && c.discrepancia) {
+            return '<div class="rd-montaje-aviso rd-montaje-bloqueo">'
+                + '<i class="fas fa-question-circle" aria-hidden="true"></i><div><b>Asignacion por verificar.</b> '
+                + esc(c.discrepancia) + "</div></div>";
+        }
+        return "";
+    }
+
+    /* ---------- LISTADO DE CANDIDATOS ---------- */
+    function selectorHtml() {
+        var cands = ui.candidatos || [];
+        if (!cands.length) {
+            return '<div class="rd-montaje-vacio">No se encontraron bombas en el maestro '
+                + "con ese criterio.</div>";
+        }
+        return '<div class="rd-montaje-lista">' + cands.map(function (x) {
+            var bloqueable = x.situacion === "bomba_actual" || x.situacion === "ubicacion_sin_verificar";
+            return '<button type="button" class="rd-montaje-cand is-' + esc(x.situacion) + '"'
+                + ' data-rm-cand="' + esc(x.bomba) + '"' + (bloqueable ? " disabled" : "") + ">"
+                + '<div class="rd-montaje-cand-top"><b>' + esc(x.bomba) + "</b>"
+                + '<span class="rd-montaje-cand-sit">' + esc(x.etiqueta) + "</span></div>"
+                + '<div class="rd-montaje-cand-ubi">' + esc(x.ubicacionTexto || "Sin verificar") + "</div>"
+                + (x.discrepancia ? '<div class="rd-montaje-discrepancia">' + esc(x.discrepancia) + "</div>" : "")
+                + "</button>";
+        }).join("") + "</div>";
+    }
+
+    /* ---------- ENCABEZADO Y RESUMEN ---------- */
+    function cabecera(titulo) {
+        var pos = ui.posicion || ui.posicionVacante || {};
+        var meta = [pos.tajo, pos.lineaId, pos.nivel].filter(Boolean).join(" | ");
+        var b = ui.borrador || {};
+        var entra = ui.seleccion ? ui.seleccion : "Seleccionar bomba";
+        var sale = ui.bomba ? (ui.bomba.codigoCompleto || ui.bomba.codigo) : "";
+        var linea = "<div class=\"rd-montaje-linea\"><span>Sale: <b>" + esc(sale) + "</b></span>"
+            + "<span>→</span><span>Entra: <b>" + esc(entra) + "</b></span></div>";
+        return '<div class="rd-modal-head">'
+            + '<div class="rd-modal-head-txt"><h2 class="rd-modal-titulo">' + esc(titulo) + "</h2>"
+            + '<p class="rd-modal-meta">' + esc(meta) + "</p>" + linea + "</div>"
+            + '<button type="button" class="rd-modal-cerrar" data-rm-cerrar aria-label="Cerrar">'
+            + '<i class="fas fa-times" aria-hidden="true"></i></button></div>';
+    }
+
+    function resumenHtml() {
+        var r = ui.resumen || {};
+        var d = r.datos || {};
+        var u = usuarioSesion();
+        var pos = r.posicion || {};
+        var destinoTxt = [d.destinoTipo, d.destinoDetalle].filter(Boolean).join(" | ") || "-";
+        var entra = d.bombaInstalada
+            ? "<b>" + esc(d.bombaInstalada) + "</b> → Operativa en "
+                + esc([pos.tajo, pos.lineaId, pos.nivel].filter(Boolean).join(" | "))
+            : "<b>Sin bomba</b>";
+        return '<div class="rd-montaje-flujo">'
+            + '<div class="rd-montaje-caja rd-montaje-retirada"><span>SALE</span>'
+            + "<b>" + esc(d.bombaRetirada || "") + "</b>"
+            + "<small>Destino: " + esc(destinoTxt) + "</small></div>"
+            + '<div class="rd-montaje-flecha"><i class="fas fa-long-arrow-alt-right"></i></div>'
+            + '<div class="rd-montaje-caja rd-montaje-instalada"><span>ENTRA</span>'
+            + entra + "</div></div>"
+            + '<div class="rd-montaje-resumen-lineas">'
+            + '<div><span>Posicion</span><b>' + esc(pos.clavePosicion || d.posicionClave || "") + "</b></div>"
+            + '<div><span>Comentario</span><b>' + esc(d.observaciones || "-") + "</b></div>"
+            + '<div><span>Registrado por</span><b>' + esc(u.nombre) + "</b></div>"
+            + "</div>";
+    }
+
+    /* ---------- PANEL ---------- */
     function htmlPanel() {
         var m = modal();
         if (!m) return;
         var cuerpo = "";
         var pie = "";
-        var titulo = ui.modo === "reemplazo" ? "Reemplazar bomba"
-            : ui.modo === "desmontaje" ? "Desmontar bomba"
-                : ui.modo === "montaje" ? "Montar bomba"
-                    : ui.modo === "traslado" ? "Trasladar bomba"
-                        : ui.modo === "resumen" ? "Resumen del movimiento" : "";
+        /* El tipo de operacion manda: en el RESUMEN el modo ya es
+           "resumen", asi que mirar el modo daria siempre "Desmontar". */
+        /* El tipo de operacion se compara en MINUSCULAS: el modo del panel es
+           "reemplazo"/"desmontaje"/"montaje" y el tipo persistido es
+           "Reemplazo"/"Desmontaje"/"Montaje". Comparar sin normalizar hacia que
+           un reemplazo se pintara como desmontaje. */
+        var tipoOp = String((ui.resumen && ui.resumen.datos && ui.resumen.datos.tipoOperacion)
+            || ui.borrador.tipoOperacion || ui.modo || "").toLowerCase();
+        var esReemplazo = tipoOp === "reemplazo";
+        var esMontaje = tipoOp === "montaje" || ui.modo === "montaje";
+        var titulo = esMontaje ? "Montar bomba"
+            : (esReemplazo ? "Reemplazar bomba" : "Desmontar bomba");
 
-        if (ui.modo === "reemplazo" || ui.modo === "traslado" || ui.modo === "montaje") {
-            cuerpo += contextoHtml()
-                + '<div class="rd-montaje-buscador">'
-                + '<input type="search" data-rm-consulta value="' + esc(ui.consulta)
-                + '" placeholder="Buscar por codigo, parcial, modelo o estacion...">'
-                + "</div>"
-                + selectorHtml()
-                + (ui.seleccion ? camposRetiro() : "");
-            if (ui.seleccion) {
-                pie = '<button type="button" class="rd-btn rd-btn-secundario" data-rm-cerrar>Cancelar</button>'
-                    + '<button type="button" class="rd-btn rd-btn-primario" data-rm-revisar>Revisar movimiento</button>';
-            }
-        } else if (ui.modo === "desmontaje") {
-            cuerpo = contextoHtml() + camposRetiro();
-            pie = '<button type="button" class="rd-btn rd-btn-secundario" data-rm-cerrar>Cancelar</button>'
-                + '<button type="button" class="rd-btn rd-btn-primario" data-rm-revisar>Revisar desmontaje</button>';
-        } else if (ui.modo === "resumen") {
+        if (ui.modo === "resumen") {
             cuerpo = resumenHtml();
             pie = '<button type="button" class="rd-btn rd-btn-secundario" data-rm-atras>Volver</button>'
+                + '<button type="button" class="rd-btn rd-btn-secundario" data-rm-cerrar>Cancelar</button>'
                 + '<button type="button" class="rd-btn rd-btn-primario" data-rm-ejecutar'
                 + (activo() && permitido() && !ui.guardando ? "" : " disabled") + ">"
-                + (ui.guardando ? "Guardando..." : "Confirmar y guardar") + "</button>";
+                + (ui.guardando ? "Guardando..."
+                    : (esReemplazo ? "Confirmar reemplazo" : "Confirmar desmontaje")) + "</button>";
+        } else {
+            if (esReemplazo || esMontaje) {
+                cuerpo += avisoEntrante();
+                if (ui.mostrarBuscador || !ui.seleccion) {
+                    cuerpo += '<div class="rd-montaje-buscador">'
+                        + '<input type="search" data-rm-consulta value="' + esc(ui.consulta)
+                        + '" placeholder="Buscar la bomba que se instalara...">'
+                        + "</div>" + selectorHtml();
+                } else {
+                    cuerpo += tarjetaEntrante();
+                }
+            }
+            if (!esMontaje) cuerpo += camposDestino();
+            else cuerpo += '<div class="rd-montaje-grid">'
+                + '<label class="rd-montaje-campo rd-montaje-ancho"><span>Comentario (opcional)</span>'
+                + '<textarea rows="2" data-rm-f="observaciones">' + esc((ui.borrador || {}).observaciones || "")
+                + "</textarea></label></div>";
+            if ((esReemplazo || esMontaje) && ui.seleccion) {
+                pie = '<button type="button" class="rd-btn rd-btn-secundario" data-rm-cerrar>Cancelar</button>'
+                    + '<button type="button" class="rd-btn rd-btn-primario" data-rm-revisar>Revisar</button>';
+            } else if (!esReemplazo && !esMontaje) {
+                pie = '<button type="button" class="rd-btn rd-btn-secundario" data-rm-cerrar>Cancelar</button>'
+                    + '<button type="button" class="rd-btn rd-btn-primario" data-rm-revisar>Revisar</button>';
+            }
         }
 
         m.innerHTML = '<div class="rd-modal-caja rd-montaje-modal" role="document">'
             + cabecera(titulo)
             + '<div class="rd-modal-cuerpo rd-montaje-cuerpo">'
-            + (ui.error ? '<div class="rd-montaje-error">' + esc(ui.error) + "</div>" : "")
+            + (ui.error && !ui.errorCampo ? '<div class="rd-montaje-error">' + esc(ui.error) + "</div>" : "")
             + (activo() ? "" : '<div class="rd-montaje-aviso"><i class="fas fa-triangle-exclamation"></i> '
                 + "El modulo esta desactivado hasta completar validaciones.</div>")
             + (ui.cargando ? '<div class="rd-montaje-vacio">Cargando catalogo tecnico...</div>' : cuerpo)
@@ -360,92 +466,36 @@
         document.body.classList.add("rd-modal-abierto");
     }
 
-    function resumenHtml() {
-        var r = ui.resumen || {};
-        var d = r.datos || {};
-        var ret = r.retirada, ins = r.instalada;
-        var pos = r.posicion || (ui.posicionVacante || ui.posicion);
-        var extraVacia = "";
-        if (d.tipoOperacion === "Traslado" && d.posicionOrigenClave) {
-            extraVacia = "Origen queda vacante: " + d.posicionOrigenClave;
-        }
-        if (d.tipoOperacion === "Desmontaje" && d.posicionDestinoClave) {
-            extraVacia = "La bomba se envia a " + d.posicionDestinoClave + " (montaje pendiente de confirmar).";
-        }
-        if (d.tipoOperacion === "Reemplazo" && d.posicionDestinoClave) {
-            extraVacia = "La bomba retirada se envia a " + d.posicionClave + ".";
-        }
-        var cajaRet = '<div class="rd-montaje-caja rd-montaje-retirada"><span>BOMBA RETIRADA</span>'
-            + (ret ? "<b>" + esc(ret.bomba) + "</b><small>Modelo: " + esc(ret.modelo || "Sin dato")
-                + "</small><small>Tipo de motor: " + esc(ret.tipoMotor || "Sin dato")
-                + (ret.motor && !/^\d+$/.test(String(ret.motor)) ? " ? " + esc(ret.motor) : "")
-                + "</small><small>Condicion: " + esc(d.condicionRetiro || "-")
-                + "</small><small>Destino: " + esc([d.destinoTipo, d.destinoDetalle || d.destinoEstacion].filter(Boolean).join(" ? ") || "-")
-                + "</small>" : '<b>Sin retirada</b><small>Posicion vacante</small>') + "</div>";
-        var cajaIns = '<div class="rd-montaje-caja rd-montaje-instalada"><span>BOMBA INSTALADA</span>'
-            + (ins ? "<b>" + esc(ins.bomba) + "</b><small>Modelo: " + esc(ins.modelo || "Sin dato")
-                + "</small><small>Tipo de motor: " + esc(ins.tipoMotor || "Sin dato")
-                + (ins.motor && !/^\d+$/.test(String(ins.motor)) ? " ? " + esc(ins.motor) : "")
-                + "</small><small>Estado posterior: En proceso</small>"
-                + (ins.origen ? "<small>Origen: " + esc(ins.origen) + "</small>" : "")
-                : '<b>Sin bomba</b><small>La posicion queda vacante</small>') + "</div>";
-        var lineas = '<div class="rd-montaje-resumen-lineas">'
-            + '<div><span>Operacion</span><b>' + esc(d.tipoOperacion) + "</b></div>"
-            + '<div><span>Posicion</span><b>' + esc(pos ? (pos.clavePosicion || "") : (d.posicionClave || "")) + "</b></div>"
-            + '<div><span>Tajo / Linea / Nivel</span><b>' + esc([pos && pos.tajo || d.tajo, pos && pos.lineaId || d.lineaId, pos && pos.nivel || d.nivel].filter(Boolean).join(" / ") || "-") + "</b></div>"
-            + (d.posicionDestinoClave && d.tipoOperacion === "Traslado"
-                ? '<div><span>Posicion destino</span><b>' + esc(d.posicionDestinoClave) + "</b></div>" : "")
-            + '<div><span>Motivo</span><b>' + esc(d.motivoDescripcion || "-") + "</b></div>"
-            + '<div><span>Observaciones</span><b>' + esc(d.observaciones || "-") + "</b></div>"
-            + '<div><span>Referencia OT</span><b>' + esc(d.referenciaOT || "-") + "</b></div>"
-            + '<div><span>Fecha efectiva</span><b>' + esc(bonitoFecha(d.fechaEfectiva)) + "</b></div>"
-            + '<div><span>Usuario responsable</span><b>' + esc(usuarioVista()) + "</b></div>"
-            + (d.requiereTraslado ? '<div><span>Traslado confirmado</span><b>' + (d.trasladoConfirmado ? "Si" : "No") + "</b></div>" : "")
-            + (d.vieneDeTaller ? '<div><span>Liberacion</span><b>' + (d.liberacionConfirmada ? "Confirmada" : "No") + "</b></div>" : "")
-            + "</div>";
-        return '<div class="rd-montaje-flujo">' + cajaRet
-            + '<div class="rd-montaje-flecha"><i class="fas fa-long-arrow-alt-right"></i></div>'
-            + cajaIns + "</div>" + lineas
-            + (extraVacia ? '<div class="rd-montaje-aviso">' + esc(extraVacia) + "</div>" : "");
-    }
-    function bonitoFecha(v) {
-        var s = txt(v);
-        if (!s) return "-";
-        return s.replace("T", " ");
-    }
-    function usuarioVista() {
-        var p = permisosVista();
-        return txt(p.detalle || p.usuario || (api().usuarioActual && (api().usuarioActual() || {}).Title) || "Sesion actual");
-    }
-
+    /* ---------- ABRIR / CERRAR ---------- */
     function abrir(opcion) {
         if (!permitido()) return;
         opcion = opcion || {};
+        /* Si habia un panel abierto, se cierra antes de abrir otro: si no,
+           el modo anterior ("desmontaje") se colaba en el nuevo formulario. */
+        if (ui.abierto) cerrar();
         ui.modo = opcion.modo || "reemplazo";
         ui.bomba = opcion.bomba || null;
         ui.posicion = opcion.posicion || null;
         ui.contextoPosicion = opcion.contextoPosicion || null;
-        ui.tajoActual = opcion.tajoActual || "";
         ui.posicionVacante = ui.modo === "montaje" ? (opcion.posicion || null) : null;
         ui.seleccion = null;
         ui.borrador = {};
         ui.resumen = null;
         ui.error = "";
+        ui.errorCampo = "";
+        ui.error = "";
+        ui.errorCampo = "";
         ui.consulta = "";
         ui.guardando = false;
+        ui.mostrarBuscador = true;
         ui.claveIdempotencia = "";
         ui.abierto = true;
-        /* Fecha y hora efectiva precargada con el instante actual. */
-        var ahora = new Date();
-        function dos(n) { return (n < 10 ? "0" : "") + n; }
-        ui.borrador.fechaEfectiva = ahora.getFullYear() + "-" + dos(ahora.getMonth() + 1)
-            + "-" + dos(ahora.getDate()) + "T" + dos(ahora.getHours()) + ":" + dos(ahora.getMinutes());
         if (root.RegistroDiario && typeof root.RegistroDiario.prepararModalMontaje === "function") {
             root.RegistroDiario.prepararModalMontaje();
         }
         htmlPanel();
         cargarDatos().then(function () {
-            ui.candidatos = clasificar(ui.modo === "montaje" ? ui.posicionVacante : null);
+            ui.candidatos = candidatasDe();
             htmlPanel();
             enlazar();
         }).catch(function (e) {
@@ -468,139 +518,90 @@
         var m = modal();
         if (!m) return;
         Array.prototype.forEach.call(m.querySelectorAll("[data-rm-f]"), function (el) {
-            ui.borrador[el.getAttribute("data-rm-f")] = el.value;
+            var campo = el.getAttribute("data-rm-f");
+            if (el.type === "checkbox") ui.borrador[campo] = !!el.checked;
+            else ui.borrador[campo] = el.value;
         });
     }
 
-    function problemasDePosicion() {
-        if (ui.modo === "montaje") {
-            if (!ui.posicionVacante) return "No se pudo resolver la posicion vacante seleccionada.";
-            if (!txt(ui.posicionVacante.claveGuardada) && !txt(ui.posicionVacante.clavePosicion)) {
-                return "La posicion no tiene ClavePosicion: no esta migrada y no admite movimientos.";
-            }
-            return "";
-        }
-        if (ui.contextoPosicion && !ui.contextoPosicion.ok) {
-            return (ui.contextoPosicion.motivo || "No se pudo resolver la posicion de la bomba.")
-                + " Revisa BomEstaciones antes de confirmar.";
-        }
-        if (!ui.posicion) return "No se encontro la posicion real en BomEstaciones para esta bomba.";
-        if (!txt(ui.posicion.claveGuardada)) {
-            return "La posicion " + (ui.posicion.titulo || "") + " no tiene ClavePosicion: no esta migrada. No se pueden guardar movimientos sobre ella.";
-        }
-        return "";
-    }
-
+    /* ---------- REVISION ---------- */
     function revisionPrevia() {
         var c = core();
         var d = Object.assign({}, ui.borrador);
-        var p = problemasDePosicion();
-        if (p) throw Object.assign(new Error(p), { ui: true });
         var sel = ui.seleccion;
-        var cand = sel ? ui.candidatos.filter(function (x) { return x.bomba === sel; })[0] : null;
-        var pos = ui.modo === "montaje" ? ui.posicionVacante : ui.posicion;
-        if (ui.modo !== "desmontaje") {
-            if (!cand) throw Object.assign(new Error("Selecciona una bomba del maestro tecnico."), { ui: true });
+        var cand = sel ? (ui.candidatos || []).filter(function (x) { return x.bomba === sel; })[0] : null;
+        var pos = ui.posicion || ui.posicionVacante || {};
+
+        if (ui.modo === "reemplazo" || ui.modo === "montaje") {
+            if (!cand) {
+                throw Object.assign(new Error("Elige la bomba que se instalara."), { campo: "" });
+            }
             if (cand.situacion === "bomba_actual") {
-                throw Object.assign(new Error("No puedes usar la bomba actual como reemplazo."), { ui: true });
+                throw Object.assign(new Error("No puedes reemplazar una bomba por si misma."), { campo: "" });
             }
             if (cand.situacion === "ubicacion_sin_verificar") {
-                throw Object.assign(new Error("La ubicacion de esta bomba no esta verificada. No se puede usar como candidata hasta confirmar donde esta instalada."), { ui: true });
+                throw Object.assign(new Error("Asignacion por verificar: no se conoce donde esta esta bomba. "
+                    + "Verifica o regulariza la asignacion antes de instalarla."), { campo: "" });
+            }
+            if (cand.situacion === "montada_otra_linea") {
+                var origen = [cand.tajo, cand.lineaId, cand.posicion].filter(Boolean).join(" | ");
+                throw Object.assign(new Error("Esta bomba esta instalada en " + (origen || "otra posicion")
+                    + ". Registra primero su desmontaje."), { campo: "" });
             }
             if (cand.situacion === "montada_misma_linea") {
-                throw Object.assign(new Error("La bomba ya esta montada en esta linea. No se permite duplicar el montaje."), { ui: true });
-            }
-            if (cand.situacion === "montada_otra_linea" && ui.modo !== "traslado") {
-                ui.modo = "traslado";
+                throw Object.assign(new Error("Esta bomba ya esta montada en esta posicion."), { campo: "" });
             }
         }
-        var clavePos = pos.clavePosicion || pos.clavePosicion;
-        d.posicionClave = txt(clavePos);
+
+        d.posicionClave = txt(pos.clavePosicion);
         d.posicionOrigenClave = d.posicionClave;
         d.tajo = pos.tajo || d.tajo;
         d.lineaId = pos.lineaId || d.lineaId;
         d.nivel = pos.nivel != null ? String(pos.nivel) : "";
         d.estacionBombeo = pos.estacionBombeo || "";
+        /* Datos TECNICOS que ya se conocen: se conservan para la auditoria
+           sin pedirlos al usuario. */
         d.estadoOperativoPrevio = ui.bomba && ui.bomba.estado ? String(ui.bomba.estado) : "";
         d.estadoOperativoFecha = (ui.bomba && ui.bomba.estadoFecha) || "";
-        if (ui.modo === "montaje") {
-            d.tipoOperacion = "Montaje";
-            d.bombaInstalada = sel;
-            d.bombaRetirada = "";
-        } else if (ui.modo === "desmontaje") {
-            d.tipoOperacion = "Desmontaje";
-            d.bombaRetirada = ui.bomba.codigo;
-            d.bombaInstalada = "";
-        } else if (ui.modo === "traslado") {
-            d.tipoOperacion = "Traslado";
-            d.bombaInstalada = sel;
-            d.bombaRetirada = pos ? (pos.bombaInstalada || "") : (ui.bomba.codigo || "");
-            var posOrigenClave = cand && cand.posicion ? cand.posicion : "";
-            d.posicionOrigenClave = posOrigenClave || "EXTERNA";
-            d.posicionDestinoClave = txt(clavePos);
-            d.origenExterno = !posOrigenClave;
-            d.requiereTraslado = true;
-            d.trasladoConfirmado = d.trasladoConfirmado === true;
-            if (!posOrigenClave) {
-                /* Si viene del maestro pero no hay posicion gestionada, el
-                   origen es externo: debe confirmarlo el responsable. */
-                d.origenExterno = true;
-            }
-            if (cand && cand.fuente === "maestro") d.origenExterno = true;
-            d.origenBombaInstalada = cand ? (cand.ubicacionTexto || cand.ubicacionMaestro || "") : "";
-            if (!pos.bombaInstalada) {
-                d.bombaRetirada = "";
-            }
-        } else {
+
+        if (ui.modo === "reemplazo") {
             d.tipoOperacion = "Reemplazo";
             d.bombaRetirada = ui.bomba.codigo;
             d.bombaInstalada = sel;
-            if (cand && cand.situacion === "montada_otra_linea") {
-                d.requiereTraslado = true;
-                d.posicionOrigenClave = cand.posicion || "";
-                d.origenExterno = !cand.posicion;
-            }
+        } else if (ui.modo === "montaje") {
+            d.tipoOperacion = "Montaje";
+            d.bombaRetirada = "";
+            d.bombaInstalada = sel;
+            d.posicionClave = txt(pos.clavePosicion);
+            d.posicionOrigenClave = d.posicionClave;
+            ui.borrador = Object.assign({}, ui.borrador, d);
+            ui.resumen = { datos: d, posicion: pos };
+            ui.modo = "resumen";
+            ui.error = ""; ui.errorCampo = "";
+            return;
+        } else {
+            d.tipoOperacion = "Desmontaje";
+            d.bombaRetirada = ui.bomba.codigo;
+            d.bombaInstalada = "";
         }
         if (cand) {
             d.condicionEntrante = cand.condicion || "";
-            d.vieneDeTaller = cand.situacion === "taller" || cand.situacion === "almacen";
             d.origenBombaInstalada = cand.ubicacionTexto || "";
+            d.origenEnDesarrollo = cand.fuente === "local";
         }
-        if (d.destinoTipo === "Otra linea o posicion" && d.posicionDestinoClave) {
-            d.montajeConfirmado = d.montajeConfirmado === true;
-        }
-        if (c && typeof c.validarRetiro === "function"
-            && (d.tipoOperacion === "Desmontaje" || d.tipoOperacion === "Reemplazo"
-                || (d.tipoOperacion === "Traslado" && d.bombaRetirada))) {
-            try { c.validarRetiro(d); } catch (err) { throw Object.assign(err, { ui: true }); }
-        }
-        if (d.tipoOperacion === "Traslado" || d.tipoOperacion === "Reemplazo") {
-            if (d.requiereTraslado && d.trasladoConfirmado !== true) {
-                throw Object.assign(new Error("Confirma explicitamente el traslado de la bomba desde su posicion de origen."), { ui: true });
+        if (c && typeof c.validarRetiro === "function" && ui.modo !== "montaje") {
+            try {
+                c.validarRetiro(d);
+            } catch (err) {
+                /* El error se muestra junto al campo concreto. */
+                throw Object.assign(err, { campo: err.campo || "" });
             }
         }
-        /* Merge: lo digitado se conserva; solo se sobrescribe lo que el
-           calculo de la operacion determina. Asi "Volver" no pierde datos. */
         ui.borrador = Object.assign({}, ui.borrador, d);
-        var ret = d.bombaRetirada ? buscarMaestro(d.bombaRetirada) : null;
-        var ins = d.bombaInstalada ? buscarMaestro(d.bombaInstalada) : null;
-        var extra = {};
-        try { extra = JSON.parse((pos && pos.__extra) || "{}"); } catch (e) { extra = {}; }
-        ui.resumen = {
-            datos: d,
-            posicion: pos,
-            retirada: ret ? { bomba: d.bombaRetirada, modelo: ret.ModeloBomba, motor: ret.Motor,
-                tipoMotor: ret.TipoMotor, condicion: d.condicionRetiro || "",
-                destino: d.destinoTipo || "", detalle: d.destinoDetalle || d.destinoEstacion || "" }
-                : (d.bombaRetirada ? { bomba: d.bombaRetirada, modelo: "", motor: "",
-                    condicion: d.condicionRetiro || "", destino: d.destinoTipo || "", detalle: "" } : null),
-            instalada: ins ? { bomba: d.bombaInstalada, modelo: ins.ModeloBomba, motor: ins.Motor,
-                tipoMotor: ins.TipoMotor, origen: cand ? (cand.ubicacionTexto || "") : (d.origenBombaInstalada || "") } : null,
-            avisoTraslado: (cand && cand.requiereTraslado)
-                ? (cand.lineaId + (cand.lineaNombre ? " ? " + cand.lineaNombre : "")) : ""
-        };
+        ui.resumen = { datos: d, posicion: pos };
         ui.modo = "resumen";
         ui.error = "";
+        ui.errorCampo = "";
     }
 
     function revisar() {
@@ -610,25 +611,35 @@
             htmlPanel();
         } catch (e) {
             ui.error = (e && e.message) || String(e);
+            ui.errorCampo = (e && e.campo) || "";
+            if (ui.errorCampo) {
+                /* Volver al formulario para que el error vea el campo. */
+                ui.modo = ui.borrador.tipoOperacion === "Desmontaje" ? "desmontaje" : "reemplazo";
+                ui.resumen = null;
+            }
             htmlPanel();
         }
     }
 
+    /* ---------- GUARDADO ---------- */
     function ejecutar() {
         if (ui.guardando) return;
-        if (!permitido()) { ui.error = "Tu rol ya no tiene permiso para gestionar montaje y desmontaje."; htmlPanel(); return; }
-        if (!activo()) { ui.error = "El modulo de movimientos esta desactivado en configuracion."; htmlPanel(); return; }
-        if (navigator.onLine === false) { ui.error = "Sin conexion: los movimientos solo se ejecutan en linea."; htmlPanel(); return; }
+        if (!permitido()) { ui.error = "Tu rol ya no tiene permiso para gestionar montaje y desmontaje."; ui.errorCampo = ""; htmlPanel(); return; }
+        if (!activo()) { ui.error = "El modulo de movimientos esta desactivado en configuracion."; ui.errorCampo = ""; htmlPanel(); return; }
+        if (navigator.onLine === false) { ui.error = "Sin conexion: los movimientos solo se ejecutan en linea."; ui.errorCampo = ""; htmlPanel(); return; }
         var c = core(), r = repo();
         var datos = Object.assign({}, ui.resumen && ui.resumen.datos ? ui.resumen.datos : ui.borrador);
         if (!ui.claveIdempotencia) {
             ui.claveIdempotencia = "UI-" + Date.now() + "-" + Math.floor(Math.random() * 9000 + 1000);
         }
         datos.claveIdempotencia = ui.claveIdempotencia;
+        var u = usuarioSesion();
+        datos.usuarioRegistro = u.nombre;
+        datos.usuarioRegistroId = u.identificador || "";
         var p = permisosVista();
         var ctx = {
             enLinea: navigator.onLine !== false,
-            usuario: p.detalle || (api().usuarioActual && (api().usuarioActual() || {}).Title) || "",
+            usuario: u.nombre,
             migracionCompletada: true,
             permisos: {
                 disponible: p.disponible !== false,
@@ -639,6 +650,7 @@
         };
         var engine = c.crearEngine(r);
         ui.error = "";
+        ui.errorCampo = "";
         ui.guardando = true;
         var btn = modal() ? modal().querySelector("[data-rm-ejecutar]") : null;
         if (btn) { btn.disabled = true; btn.textContent = "Guardando..."; }
@@ -656,19 +668,70 @@
             }
             if (root.RegistroDiario && typeof root.RegistroDiario.refrescarAsignaciones === "function") {
                 root.RegistroDiario.refrescarAsignaciones();
-            } else if (root.RegistroDiario && typeof root.RegistroDiario.recargar === "function") {
-                root.RegistroDiario.recargar();
             }
         }).catch(function (err) {
             ui.guardando = false;
-            if (btn) { btn.disabled = false; btn.textContent = "Confirmar y guardar"; }
+            if (btn) { btn.disabled = false; btn.textContent = "Confirmar"; }
             ui.error = "No se completo el movimiento: " + ((err && err.message) || err)
                 + (err && err.operacionId ? " (#" + err.operacionId + ")" : "")
                 + (err && err.recuperable ? " Puedes reintentar la misma operacion sin duplicarla." : "");
+            ui.errorCampo = "";
+            /* Se conserva el formulario: no se anuncia exito parcial. */
+            ui.modo = ui.borrador.tipoOperacion === "Desmontaje" ? "desmontaje" : "reemplazo";
+            ui.resumen = null;
             htmlPanel();
         });
     }
 
+    /* ---------- IR A DESMONTAR EN EL ORIGEN ---------- */
+    function codigoDe(b) {
+        return String((b && (b.codigoCompleto || b.codigo)) || "").replace(/\D/g, "").slice(-7);
+    }
+    function estadoBombas() {
+        try {
+            var st = root.RegistroDiario && root.RegistroDiario.estado();
+            return (st && st.bombas) || [];
+        } catch (e) { return []; }
+    }
+    function irAlOrigen(clavePosicion) {
+        var clave = txt(clavePosicion);
+        if (!clave) return;
+        var pos = (ui.datos && ui.datos.posiciones || []).filter(function (p) {
+            return txt(p.clavePosicion) === clave;
+        })[0];
+        if (!pos) {
+            ui.error = "La posicion de origen " + clave + " no esta disponible en BomEstaciones.";
+            ui.errorCampo = ""; htmlPanel(); return;
+        }
+        var bomba = txt(pos.bombaInstalada);
+        if (!bomba) {
+            ui.error = "La posicion de origen " + clave + " ya no tiene ninguna bomba instalada.";
+            ui.errorCampo = "";
+            ui.seleccion = null;
+            ui.mostrarBuscador = true;
+            limpiarEstadoDeEntrante();
+            htmlPanel(); return;
+        }
+        var selBomba = null;
+        (estadoBombas() || []).forEach(function (b) { if (codigoDe(b) === bomba) selBomba = b; });
+        if (!selBomba) {
+            ui.error = "La bomba " + bomba + " de la posicion de origen no esta en este tajo.";
+            ui.errorCampo = ""; htmlPanel(); return;
+        }
+        /* Se conserva el borrador del reemplazo (destino, comentario) y se
+           marca el origen pendiente: al volver se relee la asignacion y solo
+           se continua si el desmontaje quedo confirmado. */
+        ui.borrador = Object.assign({}, ui.borrador, { _origenPendiente: clave });
+        ui.error = ""; ui.errorCampo = "";
+        ui.modo = "desmontaje";
+        ui.bomba = selBomba;
+        ui.posicion = pos;
+        ui.mostrarBuscador = true;
+        htmlPanel();
+        enlazar();
+    }
+
+    /* ---------- EVENTOS ---------- */
     function enlazar() {
         var m = modal();
         if (!m || m.__rmEnlazado) return;
@@ -677,73 +740,91 @@
             var t = ev.target;
             if (!t.closest) return;
             if (t.closest("[data-rm-cerrar]")) { cerrar(); return; }
+            if (t.closest("[data-rm-cambiar]")) {
+                ui.seleccion = null;
+                ui.mostrarBuscador = true;
+                ui.error = ""; ui.errorCampo = "";
+                limpiarEstadoDeEntrante();
+                htmlPanel();
+                return;
+            }
+            var irOrigen = t.closest("[data-rm-ir-origen]");
+            if (irOrigen) { irAlOrigen(irOrigen.getAttribute("data-rm-ir-origen")); return; }
             var cand = t.closest("[data-rm-cand]");
             if (cand) {
                 var cod = cand.getAttribute("data-rm-cand");
-                var obj = ui.candidatos.filter(function (x) { return x.bomba === cod; })[0];
+                var obj = (ui.candidatos || []).filter(function (x) { return x.bomba === cod; })[0];
                 if (obj && obj.situacion === "bomba_actual") {
-                    ui.error = "No puedes seleccionar la bomba actual como bomba entrante.";
-                    htmlPanel(); return;
+                    ui.error = "No puedes reemplazar una bomba por si misma.";
+                    ui.errorCampo = ""; htmlPanel(); return;
                 }
                 if (obj && obj.situacion === "ubicacion_sin_verificar") {
-                    ui.error = "La ubicación de la bomba " + cod + " no está verificada; no se ofrece como disponible.";
-                    htmlPanel();
-                    return;
+                    ui.error = "Asignacion por verificar: no se conoce donde esta esta bomba.";
+                    ui.errorCampo = ""; htmlPanel(); return;
                 }
-                if (obj && obj.situacion === "montada_otra_linea") {
-                    ui.seleccion = cod;
-                    if (ui.modo !== "montaje" && ui.modo !== "traslado") ui.modo = "traslado";
-                    ui.error = "La bomba " + cod + " se encuentra montada en "
-                        + (obj.ubicacionLocal || obj.lineaId || "otra posición")
-                        + ". Para instalarla aqui es necesario gestionar su traslado.";
-                    htmlPanel();
-                    return;
-                }
+                /* Cambio de entrante: se limpia lo especifico de la anterior
+                   y se recalcula con la nueva. */
+                if (ui.seleccion && ui.seleccion !== cod) limpiarEstadoDeEntrante();
                 ui.seleccion = cod;
-                ui.error = "";
+                ui.mostrarBuscador = false;
+                ui.error = ""; ui.errorCampo = "";
+                htmlPanel();
+                return;
+            }
+            if (t.closest("[data-rm-atras]")) {
+                /* Volver al formulario: se conserva todo lo digitado. */
+                ui.modo = (ui.borrador.tipoOperacion === "Desmontaje") ? "desmontaje" : "reemplazo";
+                ui.resumen = null;
+                ui.error = ""; ui.errorCampo = "";
                 htmlPanel();
                 return;
             }
             if (t.closest("[data-rm-revisar]")) { revisar(); return; }
-            if (t.closest("[data-rm-atras]")) {
-                ui.modo = ui.borrador.tipoOperacion === "Desmontaje" ? "desmontaje"
-                    : (ui.borrador.tipoOperacion === "Montaje" ? "montaje"
-                        : (ui.borrador.tipoOperacion === "Traslado" ? "traslado" : "reemplazo"));
-                ui.resumen = null; htmlPanel(); return;
-            }
             if (t.closest("[data-rm-ejecutar]")) { ejecutar(); return; }
         });
         m.addEventListener("input", function (ev) {
             var t = ev.target;
-            if (t && t.getAttribute && t.getAttribute("data-rm-consulta") !== null) {
+            if (!t || !t.getAttribute) return;
+            if (t.getAttribute("data-rm-consulta") !== null) {
                 ui.consulta = t.value;
-                ui.candidatos = clasificar(ui.modo === "montaje" ? ui.posicionVacante : null);
+                ui.candidatos = candidatasDe();
                 var cont = m.querySelector(".rd-montaje-lista");
                 if (cont) cont.outerHTML = selectorHtml();
+                return;
             }
-            var campoInput = t && t.getAttribute && t.getAttribute("data-rm-f");
-            if (campoInput) ui.borrador[campoInput] = t.value;
+            var campo = t.getAttribute("data-rm-f");
+            if (campo) ui.borrador[campo] = t.value;
         });
         m.addEventListener("change", function (ev) {
             var t = ev.target;
             if (!t || !t.getAttribute) return;
             var campo = t.getAttribute("data-rm-f");
             if (!campo) return;
-            if (t.type === "checkbox") {
-                ui.borrador[campo] = !!t.checked;
-            } else {
-                ui.borrador[campo] = t.value;
-            }
+            if (t.type === "checkbox") ui.borrador[campo] = !!t.checked;
+            else ui.borrador[campo] = t.value;
             if (campo === "destinoTipo") {
-                /* Limpiar valores ocultos de una seleccion anterior. */
-                ui.borrador.posicionDestinoClave = "";
+                /* Cambiar de destino limpia SOLO los valores del destino
+                   anterior: el comentario y la entrante se conservan. */
                 ui.borrador.destinoDetalle = "";
-                ui.borrador.destinoEstacion = "";
-                ui.borrador.montajeConfirmado = false;
+                ui.borrador.destinoUbicacion = "";
+                ui.borrador.destinoTajo = "";
+                ui.borrador.destinoLinea = "";
+                ui.borrador.posicionDestinoClave = "";
                 ui.borrador.ubicacionPendiente = false;
+                ui.error = ""; ui.errorCampo = "";
                 htmlPanel();
-            } else if (campo === "condicionRetiro" || campo === "trasladoConfirmado"
-                || campo === "liberacionConfirmada" || campo === "ubicacionPendiente") {
+            } else if (campo === "destinoTajo") {
+                ui.borrador.destinoLinea = "";
+                ui.borrador.posicionDestinoClave = "";
+                htmlPanel();
+            } else if (campo === "destinoLinea") {
+                ui.borrador.posicionDestinoClave = "";
+                htmlPanel();
+            } else if (campo === "destinoUbicacion") {
+                /* El selector es solo una ayuda: el nombre se escribe en el
+                   campo unico, que no se limpia al cambiar. */
+                htmlPanel();
+            } else if (campo === "ubicacionPendiente") {
                 htmlPanel();
             }
         });
@@ -756,4 +837,5 @@
         activo: activo,
         __ui: ui
     };
-})(typeof window !== "undefined" ? window : this);
+    })(typeof window !== "undefined" ? window : this);
+

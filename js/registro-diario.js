@@ -3629,7 +3629,7 @@
             ["Bomba que entra", mov.BombaInstalada],
             ["Origen de la entrante", mov.OrigenBombaInstalada],
             ["Condicion al retirar", mov.CondicionRetiro],
-            ["Destino", [mov.DestinoTipo, mov.DestinoDetalle || mov.DestinoEstacion].filter(Boolean).join(" ? ")],
+            ["Destino", [mov.DestinoTipo, mov.DestinoDetalle || mov.DestinoEstacion].filter(Boolean).join(" | ")],
             ["Motivo", mov.MotivoDescripcion],
             ["Observaciones", mov.Observaciones],
             ["Referencia OT", mov.ReferenciaOT],

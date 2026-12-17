@@ -195,6 +195,8 @@ const CONFIG = {
            Control de despliegue (no seguridad). `activo` se activa cuando
            migracion, consumidores, permisos y pruebas estan completos.
            El valor efectivo tambien se lee de BomConfig.ControlMontajeActivo. */
+        /* Motivos de movimiento (catalogo propio, independiente de BomCod). */
+        motivosDeMovimiento: function () { return MOTIVOS_MOVIMIENTO.slice(); },
         montaje: {
             /* Control de despliegue (no seguridad). La migracion de las 32
                posiciones inequivocas esta aplicada y verificada por
@@ -2635,3 +2637,21 @@ const CONFIG = {
 
 /* Exponer globalmente */
 window.CONFIG = CONFIG;
+
+/* ---------- CATALOGO DE MOTIVOS DE MOVIMIENTO ----------
+   Es INDEPENDIENTE de `BomCod` (que es el catalogo de motivos de estado
+   Down/Standby). Propuesta inicial de trabajo, sin codigos oficiales: la app
+   los muestra por texto y "Otro" exige descripcion. */
+var MOTIVOS_MOVIMIENTO = [
+    "Falla del equipo",
+    "Mantenimiento programado",
+    "Reubicaci\u00f3n operativa",
+    "Cambio de capacidad o configuraci\u00f3n",
+    "Retiro a reserva",
+    "Otro"
+];
+
+function motivosDeMovimiento() {
+    return MOTIVOS_MOVIMIENTO.slice();
+}
+

@@ -48,9 +48,13 @@ function crearRepoSimulado(opciones) {
             const items = listaItems(listaTitulo).map(f => {
                 const o = {};
                 columnas.forEach(c => { if (c in f) o[c] = f[c]; });
-                /* SharePoint devuelve SIEMPRE Id y __metadata, esten o no
-                   pedidos en $select. El simulador debe imitarlo. */
-                if (f.Id != null) o.Id = f.Id;
+                /* SharePoint devuelve el identificador como "Id" cuando se
+                   pide en el $select, y tambien acepta "ID" como alias. El
+                   simulador entrega la variante que exista en el dato. */
+                if (columnas.indexOf("Id") !== -1) {
+                    if (f.Id != null) o.Id = f.Id;
+                    else if (f.ID != null) o.Id = f.ID;
+                }
                 o.__metadata = { etag: '"' + (etagSeq++) + '"' };
                 return o;
             });
@@ -67,7 +71,10 @@ function crearRepoSimulado(opciones) {
             if (opciones.fallarEn && endpoint.indexOf(opciones.fallarEn) !== -1) {
                 return Promise.reject(new Error("HTTP 500: fallo simulado"));
             }
-            return Promise.resolve({ d: { Id: 999, Title: (opts && opts.body) ? (JSON.parse(opts.body).Title || "") : "" } });
+            const titulo = (opts && opts.body) ? (JSON.parse(opts.body).Title || "") : "";
+            /* Opcion de prueba: simular una respuesta de alta SIN Id. */
+            if (opciones.altaSinId) return Promise.resolve({ d: { Title: titulo } });
+            return Promise.resolve({ d: { Id: 999, Title: titulo } });
         },
         permisosFrescos: () => Promise.resolve({ puedeGestionarMontajeYDesmontaje: true, escrituraGlobal: true, soloVista: false })
     };
@@ -172,6 +179,34 @@ async function main() {
     const ver2 = await sim.repo.verificarOperacion({ operacion: { tipoOperacion: "Montaje", posicionClave: "POS-2", bombaInstalada: "5000333", bombaRetirada: "" }, plan: {} });
     assert.equal(ver2.ok, false);
     pass("Si la relectura no coincide, la operacion queda sin verificar");
+
+    // 11 - ALTA SIN Id: si SharePoint no devuelve Id numerico, la operacion se
+    //      detiene con un diagnostico concreto: no se anuncia exito ni se
+    //      intenta actualizar un item sin Id.
+    const simSinId = crearRepoSimulado({ itemsPorLista: {}, altaSinId: true });
+    await assert.rejects(() => simSinId.repo.crearMovimiento({
+        Title: "MOV-X", ClaveIdempotencia: "K11", TipoOperacion: "Desmontaje", Resultado: "Pendiente"
+    }), /Id/i);
+    pass("Si el alta no devuelve Id, la operacion se detiene con diagnostico");
+
+    // 12 - Id y ID: SharePoint puede devolver cualquiera de las dos variantes.
+    const simId = crearRepoSimulado({ itemsPorLista: { BomAsignacionesBombas: [{ ID: 42, Title: "5000299", Bomba: "5000299", PosicionClave: "POS-18", Version: "" }] } });
+    const asigId = await simId.repo.getAsignacion("5000299");
+    assert.equal(asigId.id, 42);
+    pass("El Id se normaliza tanto desde 'Id' como desde 'ID'");
+
+    // 13 - Una peticion que NO pide Id no lo trae: por eso se pide siempre.
+    const simSinCampo = crearRepoSimulado({ itemsPorLista: { BomAsignacionesBombas: [{ Title: "5000299", Bomba: "5000299", PosicionClave: "POS-18" }] } });
+    await simSinCampo.repo.getAsignacion("5000299");
+    const lecturas = simSinCampo.llamadas.filter(c => c.tipo === "lectura" && c.lista === "BomAsignacionesBombas");
+    assert.ok(lecturas.length >= 1, "getAsignacion debe leer la lista");
+    const columnasPedidas = lecturas[0].columnas;
+    assert.ok(columnasPedidas.indexOf("Id") !== -1, "getAsignacion debe pedir 'Id' explicitamente");
+    pass("getAsignacion pide 'Id' explicitamente en el $select");
+
+    // 14 - actualizarItem sin Id numerico falla con un mensaje claro.
+    await assert.rejects(() => sim.repo.actualizarMovimiento("MOV-NO-EXISTE", { Resultado: "X" }), /no encontrado/i);
+    pass("Actualizar un movimiento inexistente falla con diagnostico");
 
     console.log("\nTOTAL PRUEBAS OK: " + n);
 }
