@@ -10666,6 +10666,23 @@ body.reporte-abierto { overflow: hidden; }
 .rep-pct.is-neutro .rep-pct-n { color: #7A8696; }
 .rep-pct.is-neutro { opacity: .8; }
 
+/* --- Aclaracion de criterios temporales sobre la tabla --- */
+.rep-tabla-aclaracion {
+    margin: 2px 0 8px;
+    font-size: .64rem;
+    line-height: 1.45;
+    color: #64748b;
+}
+.rep-tabla-periodo { color: #0B5C8F; font-weight: 600; }
+
+/* --- Corte del que salen los estados en la tarjeta de lineas --- */
+.rep-kpi-corte {
+    margin: 2px 0 6px;
+    font-size: .62rem;
+    color: #7A8696;
+    font-variant-numeric: tabular-nums;
+}
+
 /* --- Tendencia (reutiliza .reporte-grafica) --- */
 .reporte-grafica {
     background: #fff; border: 1px solid #E3E8EF; border-radius: 10px;
@@ -10795,10 +10812,54 @@ body.reporte-abierto { overflow: hidden; }
 .rep-secado-select:focus-visible { outline: 2px solid #00649E; outline-offset: 1px; }
 
 /* --- Una sola curva a ancho completo --- */
-.rep-secado-single { display: block; width: 100%; min-width: 0; }
-.rep-secado-single .curva-wrap { width: 100%; }
-/* Alto orientativo por breakpoint (8.4 / 8.5 / 8.6 del prompt). */
-.rep-secado-single .curva-canvas-caja { height: 280px; }
+/* --- Rejilla de curvas simultaneas (una tarjeta por tajo) ---
+   Las columnas se fijan desde JS segun el ANCHO REAL del contenedor
+   (`data-cols`); aqui solo se da la base de 1 columna y el alto de cada
+   grafica. */
+.rep-secado-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+    width: 100%;
+    min-width: 0;
+}
+.rep-secado-card {
+    border: 1px solid #E3E8EF;
+    border-radius: 10px;
+    padding: 10px 12px 8px;
+    background: #fff;
+    min-width: 0;
+}
+.rep-secado-card-head {
+    display: flex; align-items: baseline; justify-content: space-between;
+    gap: 8px; flex-wrap: wrap; margin-bottom: 6px;
+}
+.rep-secado-card-head h4 {
+    margin: 0; font-size: .72rem; font-weight: 700; color: #0F1B2D;
+}
+.rep-secado-cuerpo { min-width: 0; }
+.rep-secado-cuerpo .curva-wrap { width: 100%; }
+.rep-secado-cuerpo .curva-canvas-caja { height: 210px; }
+/* Sin controles de escala en el reporte: el plano es solo el lienzo. */
+.rep-secado-cuerpo .curva-plano { display: block; }
+/* El pie queda solo con el conteo de meses con lectura. */
+.rep-secado-cuerpo .curva-pie { justify-content: center; }
+
+/* --- Leyenda COMPARTIDA de las curvas de secado --- */
+.rep-secado-leyenda {
+    list-style: none;
+    margin: 10px 0 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 4px 18px;
+    font-size: .68rem;
+    color: #5B6675;
+}
+.rep-secado-leyenda[hidden] { display: none; }
+.rep-secado-leyenda > li { display: inline-flex; align-items: center; }
 
 /* --- Detalle de lecturas, colapsado --- */
 .rep-secado-detalle { margin-top: 12px; }
@@ -10811,25 +10872,25 @@ body.reporte-abierto { overflow: hidden; }
 [data-reporte-areas] { display: inline-flex; flex-wrap: nowrap; gap: 4px; }
 
 @media (max-width: 1099px) {
-    .rep-secado-single .curva-canvas-caja { height: 240px; }
+    .rep-secado-cuerpo .curva-canvas-caja { height: 240px; }
 }
 
 /* Tabletas y moviles: controles de escala DEBAJO de la grafica. */
 @media (max-width: 899px) {
-    .rep-secado-single .curva-plano { flex-direction: column; align-items: stretch; }
-    .rep-secado-single .curva-escala {
+    .rep-secado-cuerpo .curva-plano { flex-direction: column; align-items: stretch; }
+    .rep-secado-cuerpo .curva-escala {
         width: 100%; flex-direction: row; align-items: center;
         justify-content: space-between; gap: 8px; flex-wrap: wrap;
     }
-    .rep-secado-single .curva-escala-riel {
+    .rep-secado-cuerpo .curva-escala-riel {
         flex: 1 1 120px; width: auto; height: 22px; min-height: 22px; min-width: 90px;
     }
-    .rep-secado-single .curva-escala-campos { flex-direction: row; width: auto; }
-    .rep-secado-single .curva-escala-campo input { width: 64px; }
+    .rep-secado-cuerpo .curva-escala-campos { flex-direction: row; width: auto; }
+    .rep-secado-cuerpo .curva-escala-campo input { width: 64px; }
 }
 
 @media (max-width: 699px) {
-    .rep-secado-single .curva-canvas-caja { height: 220px; }
+    .rep-secado-cuerpo .curva-canvas-caja { height: 220px; }
     .rep-secado-head { align-items: stretch; }
     .rep-secado-selector { width: 100%; flex-direction: column; align-items: stretch; gap: 4px; }
     .rep-secado-select { width: 100%; max-width: none; min-height: 44px; }
@@ -10837,10 +10898,10 @@ body.reporte-abierto { overflow: hidden; }
     [data-reporte-areas] { display: flex; width: 100%; gap: 6px; }
     [data-reporte-areas] .reporte-chip { flex: 1 1 0; min-height: 44px; justify-content: center; }
     /* Leyenda en varias lineas sin cortar palabras. */
-    .rep-secado-single .curva-pie { flex-wrap: wrap; row-gap: 4px; }
-    .rep-secado-single .curva-leyenda-texto { white-space: normal; }
+    .rep-secado-cuerpo .curva-pie { flex-wrap: wrap; row-gap: 4px; }
+    .rep-secado-cuerpo .curva-leyenda-texto { white-space: normal; }
     /* Ejes legibles: no se reduce el texto por debajo de 11 px reales. */
-    .rep-secado-single .curva-canvas-caja { font-size: 11px; }
+    .rep-secado-cuerpo .curva-canvas-caja { font-size: 11px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -10876,14 +10937,14 @@ body.reporte-abierto { overflow: hidden; }
    `container-type: inline-size` habilita la consulta `@container`.
    Las reglas van acotadas a `.rep-secado-single` para NO tocar la ficha
    del tajo del mapa, que comparte las clases `.curva-*`. */
-.rep-secado-single { container-type: inline-size; }
+.rep-secado-card { container-type: inline-size; }
 
-@container (max-width: 900px) {
-    .rep-secado-single .curva-plano {
+@container (max-width: 560px) {
+    .rep-secado-cuerpo .curva-plano {
         flex-direction: column;
         align-items: stretch;
     }
-    .rep-secado-single .curva-escala {
+    .rep-secado-cuerpo .curva-escala {
         width: 100%;
         flex-direction: row;
         align-items: center;
@@ -10891,15 +10952,15 @@ body.reporte-abierto { overflow: hidden; }
         gap: 8px;
         flex-wrap: wrap;
     }
-    .rep-secado-single .curva-escala-riel {
+    .rep-secado-cuerpo .curva-escala-riel {
         flex: 1 1 120px;
         width: auto;
         height: 22px;
         min-height: 22px;
         min-width: 90px;
     }
-    .rep-secado-single .curva-escala-pista,
-    .rep-secado-single .curva-escala-rango {
+    .rep-secado-cuerpo .curva-escala-pista,
+    .rep-secado-cuerpo .curva-escala-rango {
         top: 50%;
         bottom: auto;
         left: 0;
@@ -10909,7 +10970,7 @@ body.reporte-abierto { overflow: hidden; }
         margin: 0;
         margin-top: -2px;
     }
-    .rep-secado-single .curva-escala-tirador {
+    .rep-secado-cuerpo .curva-escala-tirador {
         left: auto;
         top: 50% !important;
         width: 10px;
@@ -10917,16 +10978,16 @@ body.reporte-abierto { overflow: hidden; }
         margin-top: -9px;
         margin-left: -5px;
     }
-    .rep-secado-single .curva-escala-campos { flex-direction: row; width: auto; }
-    .rep-secado-single .curva-escala-campo input { width: 64px; }
+    .rep-secado-cuerpo .curva-escala-campos { flex-direction: row; width: auto; }
+    .rep-secado-cuerpo .curva-escala-campo input { width: 64px; }
 }
 
-@container (max-width: 900px) {
-    .rep-secado-single .curva-canvas-caja { height: 240px; }
+@container (max-width: 560px) {
+    .rep-secado-cuerpo .curva-canvas-caja { height: 240px; }
 }
 
-@container (max-width: 699px) {
-    .rep-secado-single .curva-canvas-caja { height: 220px; }
+@container (max-width: 420px) {
+    .rep-secado-cuerpo .curva-canvas-caja { height: 220px; }
 }
 
 /* =====================================================================

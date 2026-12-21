@@ -4949,6 +4949,15 @@
            con normalidad entre grupos y el color pastel sigue comparando
            cada promedio con la cota. */
         const gran = op.granularidad || "dia";
+        /* Opciones de composicion para el reporte ejecutivo:
+             mostrarEscala: false  -> oculta Auto/Manual, riel y campos Max/Min
+                                      (solo se dibuja el grafico).
+             mostrarLeyenda: false -> oculta el pie de leyenda de la grafica
+                                      (la leyenda pasa a ser COMPARTIDA en el
+                                      reporte). El conteo de meses con lectura
+                                      sigue visible porque es propio de cada tajo. */
+        const mostrarEscala = op.mostrarEscala !== false;
+        const mostrarLeyenda = op.mostrarLeyenda !== false;
         const esDia = gran === "dia";
         const pluralGrupo = gran === "mes" ? "meses" : (gran === "semana" ? "semanas" : "días");
 
@@ -5237,8 +5246,8 @@
                     data-curva-canvas="${escaparAtributo(JSON.stringify(Object.assign({}, serie, { aplicarCota: aplicaCota })))}"></canvas></div>
                 <!-- CONTROL DE ESCALA VERTICAL. Va al costado del lienzo y
                      solo actúa sobre el eje Y: el eje X y sus fechas siguen
-                     gobernados por Desde/Hasta. -->
-                <div class="curva-escala" data-curva-escala>
+                     gobernados por Desde/Hasta. Se omite en el reporte. -->
+                ${mostrarEscala ? `<div class="curva-escala" data-curva-escala>
                     <div class="curva-escala-modo" role="group" aria-label="Modo de escala vertical">
                         <button type="button" class="curva-escala-btn is-active"
                                 data-curva-escala-modo="auto" aria-pressed="true">Auto</button>
@@ -5263,10 +5272,10 @@
                             <input type="number" step="0.1" data-curva-escala-valor="min" aria-label="Límite inferior en msnm">
                         </label>
                     </div>
-                </div>
+                </div>` : ""}
             </div>
             <figcaption class="curva-pie">
-                <span class="curva-leyenda curva-leyenda-nivel">
+                ${mostrarLeyenda ? `<span class="curva-leyenda curva-leyenda-nivel">
                     <svg class="curva-muestra" viewBox="0 0 22 12" aria-hidden="true" focusable="false">
                         <line x1="1" y1="6" x2="21" y2="6" stroke="#00649E" stroke-width="2" stroke-linecap="round"/>
                         <circle cx="11" cy="6" r="2.7" fill="#fff" stroke="#00649E" stroke-width="1.7"/>
@@ -5289,10 +5298,9 @@
                     </svg>
                     <span class="curva-leyenda-texto">Sin medición</span>
                 </span>
-                <span class="curva-sep" aria-hidden="true">·</span>` : ""}
-                <!-- El conteo viaja como UN solo bloque: en pantallas
-                     angostas se va entero a la segunda fila en vez de
-                     partir "71 lecturas" y "22 dias" en dos lineas. -->
+                <span class="curva-sep" aria-hidden="true">·</span>` : ""}` : ""}
+                <!-- El conteo de meses con lectura es propio de cada tajo:
+                     se conserva aunque la leyenda sea compartida. -->
                 <span class="curva-conteo">${conteoTexto}</span>
                 ${avisoEscala}
                 ${avisoRevision}
