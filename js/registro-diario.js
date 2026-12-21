@@ -7083,13 +7083,109 @@
        Se valida por RELOJ en cada punto de reanudación (abrir, recargar,
        foco, visibilityState, online, suspensión) para no depender de
        temporizadores que el navegador suspende en segundo plano. */
+    /* ------------------------------------------------------------
+       ¿ES UNA TABLET OPERATIVA? El cierre por cambio de turno aplica SOLO a
+       tablets. En ordenadores corporativos la sesion depende del usuario del
+       equipo y no se interrumpe.
+
+       NO se decide por el ancho de la ventana: una ventana pequena en un
+       portatil NO es una tablet. Senales reales:
+         - iPadOS 13+ se anuncia como MacIntel; se detecta por
+           `maxTouchPoints > 1` (Mac con pantalla tactil no existe).
+         - iPad clasico: /iPad/ en el userAgent.
+         - Android tablet: /Android/ sin /Mobile/ (los telefonos llevan Mobile).
+         - Windows/Linux tactiles: `navigator.maxTouchPoints > 1` + tipo de
+           puntero grueso y ausencia de teclado fisico detectable -> NO se
+           asume tablet (podria ser un portatil tactil corporativo); se exige
+           la marca explicita de plataforma.
+       `esTabletOperativa()` devuelve true/false; `dispositivoTablet()` expone
+       el motivo para diagnostico. */
+    function dispositivoTablet() {
+        try {
+            var nav = window.navigator || {};
+            var ua = String(nav.userAgent || "");
+            var plat = String(nav.platform || "");
+            var touch = Number(nav.maxTouchPoints || nav.msMaxTouchPoints || 0);
+            /* iPadOS 13+ (Safari de iPad se presenta como Mac). */
+            if (/Macintosh/i.test(ua) && touch > 1) {
+                return { tablet: true, motivo: "ipados-macintel-touch" };
+            }
+            if (/iPad/i.test(ua) || /iPad/i.test(plat)) {
+                return { tablet: true, motivo: "ipad-ua" };
+            }
+            /* Android tablet: sin "Mobile" en el UA. */
+            if (/Android/i.test(ua) && !/Mobile/i.test(ua)) {
+                return { tablet: true, motivo: "android-tablet" };
+            }
+            if (/Android/i.test(ua) && touch > 1 && /Tablet/i.test(ua)) {
+                return { tablet: true, motivo: "android-tablet-ua" };
+            }
+            /* Kindle / Silk / PlayBook (tablets no Android/iPad). */
+            if (/Silk|Kindle|PlayBook/i.test(ua)) {
+                return { tablet: true, motivo: "tablet-otra" };
+            }
+            return { tablet: false, motivo: "escritorio" };
+        } catch (e) {
+            return { tablet: false, motivo: "error" };
+        }
+    }
+
+    /* Override manual para pruebas y para configuracion explicita del
+       dispositivo. No hay control visible para operadores: solo el arnes de
+       pruebas lo fija (`RegistroDiario.__tabletPrueba(true|false|null)`). */
+    var tabletPrueba = null;
+
+    function esTabletOperativa() {
+        if (tabletPrueba != null) return tabletPrueba;
+        return dispositivoTablet().tablet;
+    }
+
     var cierre = {
         avisoVisible: false,
         minimizado: false,
         timer: 0,
         ultimoMinuto: -1,
-        vencido: false
+        vencido: false,
+        /* Operador que inicio la sesion operativa vigente (nombre mostrado). */
+        operadorSesion: ""
     };
+
+    /* ------------------------------------------------------------
+       INVALIDACION PERSISTENTE DE LA SESION OPERATIVA
+       ------------------------------------------------------------
+       Antes el cierre llamaba `location.reload()`: al recargar se perdia el
+       estado en memoria (`cierre.vencido`) y la app volvia a entrar con el
+       MISMO usuario. Ahora la invalidacion se persiste en localStorage y se
+       comprueba al arrancar: la sesion sigue invalidada tras recargar hasta
+       que un operador entrante se identifique.
+
+       Se guarda: { ms, login, operador, motivo }.
+       `rd_sesion_inicio_v1` marca el arranque de la sesion operativa; al
+       identificarse el entrante se re-estampa y se borra la invalidacion. */
+    var CLAVE_INVALIDADA = "rd_sesion_invalidada_v1";
+
+    function leerInvalidacion() {
+        try {
+            var bruto = window.localStorage.getItem(CLAVE_INVALIDADA);
+            if (!bruto) return null;
+            var d = JSON.parse(bruto);
+            return (d && d.ms) ? d : null;
+        } catch (e) { return null; }
+    }
+
+    function escribirInvalidacion(datos) {
+        try {
+            window.localStorage.setItem(CLAVE_INVALIDADA, JSON.stringify(datos || {}));
+        } catch (e) { /* sin almacenamiento la invalidacion dura la pestana */ }
+    }
+
+    function limpiarInvalidacion() {
+        try { window.localStorage.removeItem(CLAVE_INVALIDADA); } catch (e) { }
+    }
+
+    function sesionOperativaInvalida() {
+        return !!leerInvalidacion();
+    }
 
     /* Configuración de cierre VIGENTE.
        ------------------------------------------------------------
@@ -7318,6 +7414,8 @@
     function estadoCierre() {
         var cfg = cfgSesion();
         if (!cfg.activo) return null;
+        /* El cierre por cambio de turno es SOLO para tablets operativas. */
+        if (!esTabletOperativa()) return null;
         var b = ahoraBogota();
         var marcas = cfg.horas.map(minutosDeHora)
             .filter(function (v) { return v != null; })
@@ -7375,8 +7473,11 @@
         try { window.localStorage.removeItem(CLAVE_SESION); } catch (e) { }
     }
 
-    /* ¿La sesión actual es anterior al último cierre? Entonces está vencida. */
+    /* ¿La sesión actual está vencida? Dos vías:
+       - Invalidación persistente (ya se cerró y no se ha identificado nadie).
+       - Reloj: la sesión se inició antes del último cierre. */
     function sesionVencidaPorTurno() {
+        if (sesionOperativaInvalida()) return true;
         var st = estadoCierre();
         if (!st) return false;
         var inicio = leerInicioSesion();
@@ -7456,7 +7557,10 @@
         if (rel) rel.textContent = relojTexto(st.restanteMs);
     }
 
-    /* Cierre EFECTIVO: invalida la sesión interna y bloquea escrituras. */
+    /* Cierre EFECTIVO: invalida la sesion operativa de forma PERSISTENTE,
+       bloquea escrituras y exige la identificacion del operador entrante.
+       NO recarga la pagina: recargar devolvia al mismo usuario con la sesion
+       activa porque el estado en memoria se perdia. */
     function ejecutarCierreTurno() {
         if (cierre.vencido) return;
         cierre.vencido = true;
@@ -7465,7 +7569,16 @@
         var capa = document.getElementById("rd-cierre");
         if (capa) capa.hidden = true;
 
-        /* 1) Invalidar la sesión interna de la APP. NO toca M365. */
+        /* 1) Persistir la invalidacion ANTES de cualquier otra cosa: es la
+           que sobrevive a una recarga y a un reinicio de la app. */
+        escribirInvalidacion({
+            ms: Date.now(),
+            login: estado.loginName || "",
+            operador: nombreUsuarioCierre(),
+            motivo: "cambio-de-turno"
+        });
+
+        /* 2) Invalidar la sesion interna de la APP. NO toca M365. */
         try { permisos.puedeEscribir = false; } catch (e) { }
         try { permisos.registrar = false; } catch (e) { }
         try { permisos.cargado = false; } catch (e) { }
@@ -7481,19 +7594,18 @@
         } catch (e) { /* la invalidación nunca debe romper */ }
         limpiarInicioSesion();
 
-        /* 2) Detener la compuerta y los refrescos (no escribir más). */
+        /* 3) Detener la compuerta y los refrescos (no escribir mas). */
         try { detenerGate(); } catch (e) { }
 
-        /* 3) Bloquear escrituras en la UI. */
+        /* 4) Bloquear escrituras en la UI. */
         try { pintarPermisos(); } catch (e) { }
         try { pintarDiagrama(); } catch (e) { }
         try { pintarAvance(); } catch (e) { }
 
-        /* 4) Mostrar el bloqueo y exigir nueva autenticación. */
-        var bloq = document.getElementById("rd-bloqueo");
-        if (bloq) bloq.hidden = false;
+        /* 5) Mostrar el gate de identificacion. */
+        abrirGateOperador();
 
-        /* 5) Sincronizar el cierre con las demás pestañas. */
+        /* 6) Sincronizar el cierre con las demas pestanas. */
         try {
             window.localStorage.setItem("rd_cierre_turno_v1", String(Date.now()));
             if (typeof BroadcastChannel === "function") {
@@ -7502,6 +7614,145 @@
                 canal.close();
             }
         } catch (e) { /* sin almacenamiento/canal no pasa nada */ }
+    }
+
+    /* ------------------------------------------------------------
+       GATE DE IDENTIFICACION DEL OPERADOR ENTRANTE
+       ------------------------------------------------------------
+       La autenticacion real de esta intranet es la de Microsoft 365/Entra ID:
+       SharePoint no expone un cierre de sesion por aplicacion y la app NO
+       puede pedir credenciales corporativas (politica + no se capturan
+       secretos aqui). Lo que SI puede hacer la app es invalidar su sesion
+       OPERATIVA y exigir que el operador entrante se identifique contra la
+       lista de usuarios autorizados (`BomUsers`) antes de volver a escribir.
+
+       Se selecciona la persona del listado y se confirma. Si el nombre
+       seleccionado coincide con una fila ACTIVA de BomUsers se limpia la
+       invalidacion, se re-estampa el inicio de sesion y se revalida contra
+       SharePoint. Si no hay coincidencia, no se habilita la escritura.
+       NO se guardan credenciales ni tokens. */
+    function abrirGateOperador() {
+        var bloq = document.getElementById("rd-bloqueo");
+        if (!bloq) return;
+        bloq.hidden = false;
+
+        var inv = leerInvalidacion() || {};
+        var saliente = inv.operador || nombreUsuarioCierre() || "";
+        var tit = bloq.querySelector("[data-rd-bloqueo-tit]");
+        if (tit) tit.textContent = "Sesión finalizada por cambio de turno";
+        var msg = bloq.querySelector("[data-rd-bloqueo-msg]");
+        if (msg) {
+            msg.textContent = "El operador saliente debe cerrar su sesión operativa. "
+                + "Identifícate para continuar operando.";
+        }
+        var quien = bloq.querySelector("[data-rd-bloqueo-saliente]");
+        if (quien) quien.textContent = saliente || "—";
+
+        pintarGateOperadores(bloq);
+    }
+
+    function operadoresGate(bloq) {
+        var sel = bloq.querySelector("[data-rd-bloqueo-sel]");
+        if (!sel) return;
+        var lista = (window.__rdUsuariosGate || []);
+        if (!lista.length) {
+            sel.innerHTML = '<option value="">Cargando operadores…</option>';
+            return;
+        }
+        sel.innerHTML = '<option value="">Selecciona tu nombre…</option>'
+            + lista.map(function (u) {
+                var etq = (u.Persona || u.Title || u.LoginName || "")
+                    + (u.Rol ? " · " + u.Rol : "");
+                return '<option value="' + escapar(u.LoginName || u.Id) + '">'
+                    + escapar(etq) + "</option>";
+            }).join("");
+    }
+
+    function pintarGateOperadores(bloq) {
+        var sel = bloq.querySelector("[data-rd-bloqueo-sel]");
+        if (!sel) return;
+        var lista = window.__rdUsuariosGate || [];
+        if (lista.length) { operadoresGate(bloq); return; }
+        sel.innerHTML = '<option value="">Cargando operadores…</option>';
+        var api = window.SPApi;
+        if (!api || typeof api.leerUsuariosBombeo !== "function") {
+            sel.innerHTML = '<option value="">No hay listado de operadores</option>';
+            return;
+        }
+        /* Se listan las personas AUTORIZADAS en BomUsers (activas). La
+           validación real contra la sesión de Microsoft 365 se hace al
+           confirmar. */
+        api.leerUsuariosBombeo().then(function (filas) {
+            var arr = (filas || []).filter(function (u) {
+                return String(u.Activo || "").toLowerCase() !== "no"
+                    && (u.LoginName || u.Persona || u.Title);
+            }).map(function (u) {
+                return {
+                    LoginName: u.LoginName || "",
+                    Persona: u.Persona || u.Title || u.LoginName || "",
+                    Title: u.Title || "", Rol: u.Rol || ""
+                };
+            });
+            window.__rdUsuariosGate = arr;
+            operadoresGate(bloq);
+        }).catch(function () {
+            sel.innerHTML = '<option value="">No se pudo cargar la lista de operadores</option>';
+        });
+    }
+
+    /* Confirma la identificacion del operador entrante. */
+    function confirmarOperadorEntrante() {
+        var bloq = document.getElementById("rd-bloqueo");
+        if (!bloq) return;
+        var sel = bloq.querySelector("[data-rd-bloqueo-sel]");
+        var err = bloq.querySelector("[data-rd-bloqueo-err]");
+        if (err) { err.hidden = true; err.textContent = ""; }
+        var login = sel ? String(sel.value || "").trim() : "";
+        if (!login) {
+            if (err) { err.hidden = false; err.textContent = "Selecciona tu nombre para continuar."; }
+            return;
+        }
+        var btn = bloq.querySelector("[data-rd-bloqueo-btn]");
+        if (btn) { btn.disabled = true; btn.classList.add("is-cargando"); }
+
+        var api = window.SPApi;
+        var promesa = (api && typeof api.getPermisosBombeo === "function")
+            ? api.getPermisosBombeo() : Promise.resolve(null);
+
+        promesa.then(function (p) {
+            if (btn) { btn.disabled = false; btn.classList.remove("is-cargando"); }
+            var loginReal = String((p && p.usuario && p.usuario.LoginName) || "").toLowerCase();
+            var coincide = loginReal && (loginReal === login.toLowerCase()
+                || loginReal.indexOf(login.toLowerCase()) !== -1);
+            /* El LoginName de la sesion M365 actual DEBE corresponder al
+               operador seleccionado: si la sesion de Entra sigue siendo la del
+               saliente, no se puede atribuir la operacion al entrante. */
+            if (!coincide) {
+                if (err) {
+                    err.hidden = false;
+                    err.textContent = "La sesión de Microsoft 365 sigue siendo de otro usuario. "
+                        + "Cierra sesión en el equipo e inicia con tu cuenta, o selecciona "
+                        + "el operador que realmente tiene la sesión abierta.";
+                }
+                return;
+            }
+            /* Identificacion valida: se levanta la invalidacion. */
+            limpiarInvalidacion();
+            escribirInicioSesion(Date.now());
+            cierre.vencido = false;
+            cierre.operadorSesion = String(login);
+            if (bloq) bloq.hidden = true;
+            try { if (api && typeof api.invalidarPermisos === "function") api.invalidarPermisos(); } catch (e) { }
+            cargarPermisos();
+            revisarCierreTurno();
+        }).catch(function () {
+            if (btn) { btn.disabled = false; btn.classList.remove("is-cargando"); }
+            if (err) {
+                err.hidden = false;
+                err.textContent = "No se pudo verificar tu identidad con SharePoint. "
+                    + "Revisa la conexión e inténtalo de nuevo.";
+            }
+        });
     }
 
     /* Verifica el reloj y actúa: aviso, cierre o nada. */
@@ -7549,9 +7800,10 @@
         if (btnBloq && !btnBloq.__rdCierre) {
             btnBloq.__rdCierre = true;
             btnBloq.addEventListener("click", function () {
-                /* Reautenticación: recarga manual de la página. Es el único
-                   camino para que SharePoint vuelva a pedir credenciales. */
-                try { window.location.reload(); } catch (e) { /* nada */ }
+                /* NO se recarga la pagina: se valida la identificacion del
+                   operador entrante contra la sesion de Microsoft 365 activa
+                   y contra BomUsers. */
+                confirmarOperadorEntrante();
             });
         }
         /* Revalidación por reloj en los puntos de reanudación. */
@@ -7964,7 +8216,7 @@
             if (tarjeta) {
                 var cod = tarjeta.querySelector(".rd-alerta-eq");
                 var texto = cod ? String(cod.textContent || "").replace(/^Bomba\s+/i, "") : "";
-                if (texto) enfocarBombaDeAlerta(texto);
+                if (texto && typeof abrirModal === "function") abrirModal(texto);
             }
         });
 
@@ -14603,6 +14855,13 @@
         cierreEstado: function () { return estadoCierre(); },
         cierreRecargarConfig: leerConfigCierreRemota,
         cierreAplicarConfig: aplicarConfigCierre,
+        /* Diagnóstico del dispositivo y override para pruebas. */
+        dispositivoTablet: dispositivoTablet,
+        __tabletPrueba: function (v) {
+            tabletPrueba = (v == null) ? null : !!v;
+            return tabletPrueba;
+        },
+        sesionInvalida: sesionOperativaInvalida,
         __relojPrueba: relojPrueba,
         normalizarTurno: normalizarTurno,
         etiquetaTurno: etiquetaTurno,

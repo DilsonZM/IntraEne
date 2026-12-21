@@ -1,4 +1,4 @@
-/* ============================================================================
+﻿/* ============================================================================
    PANEL DE ADMINISTRACIÓN — Sistema de bombeo
    Dos columnas (lista de roles | permisos del rol) como en la referencia.
    Solo se carga en Registro-Diario.aspx.
@@ -7,9 +7,12 @@
 .rd-admin-modal {
     position: fixed;
     inset: 0;
-    /* Por encima de la pila flotante de notificaciones (z-index 9999): si no,
-       las tarjetas tapan los controles del panel y los clics no llegan. */
-    z-index: 10000;
+    /* Escala centralizada (ver el bloque al final de este archivo):
+       --rd-z-notif 9999 < --rd-z-admin 10000 < --rd-z-cierre 10001
+       < --rd-z-bloqueo 10002 < --rd-z-swal 10100. Asi las tarjetas de
+       notificacion no tapan los controles y una confirmacion siempre queda
+       delante del panel que la abrio. */
+    z-index: var(--rd-z-admin, 10000);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1267,3 +1270,313 @@
 
 /* El texto de la vista previa se lee como «Aviso · Cierre de sesion». */
 .rd-admin-cierre-aviso { line-height: 1.35; }
+
+
+/* ============================================================================
+   CENTRO DE ADMINISTRACION — navegacion lateral vertical (rediseno)
+   ----------------------------------------------------------------------------
+   Estructura: encabezado fijo + [nav lateral | contenido]. El modal mantiene
+   dimensiones estables (no cambia de tamano al navegar). Reemplaza las
+   pestanas horizontales en todas las resoluciones.
+   ============================================================================ */
+
+.rd-admin-modal { padding: 20px; }
+
+.rd-admin-caja {
+    width: min(1200px, 100%);
+    height: min(85vh, 100%);
+    max-height: calc(100dvh - 40px);
+    display: flex;
+    flex-direction: column;
+}
+
+/* ---------- Encabezado ---------- */
+.rd-admin-head {
+    flex: 0 0 auto;
+    padding: 14px 18px 12px;
+}
+.rd-admin-head-txt {
+    display: flex; align-items: center; gap: 11px; min-width: 0;
+}
+.rd-admin-head-ico {
+    flex: 0 0 auto;
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 36px; height: 36px; border-radius: 10px;
+    background: #E6F7F7; color: #007F7B;
+    font-size: 1rem;
+}
+.rd-admin-head h2 { font-size: 1.06rem; }
+
+/* ---------- Contenedor de dos columnas ---------- */
+.rd-admin-shell {
+    display: grid;
+    grid-template-columns: 232px minmax(0, 1fr);
+    flex: 1 1 auto;
+    min-height: 0;                 /* permite el scroll interno del contenido */
+}
+
+/* ---------- Navegacion lateral ---------- */
+.rd-admin-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+    padding: 12px 10px 14px 12px;
+    border-right: 1px solid #E2E8EC;
+    background: #F8FAFB;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+}
+.rd-admin-nav-grupo { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rd-admin-nav-grupo-tit {
+    margin: 0 0 4px 8px;
+    font-size: .64rem; font-weight: 800;
+    letter-spacing: .07em; text-transform: uppercase;
+    color: #8A99A6;
+}
+.rd-admin-nav-item {
+    position: relative;
+    display: flex; align-items: center; gap: 9px;
+    width: 100%; min-width: 0;
+    min-height: 40px;
+    padding: 8px 10px 8px 12px;
+    border: 0; border-radius: 9px;
+    background: transparent;
+    color: #3E4C59;
+    font-family: inherit; font-size: .82rem; font-weight: 600;
+    text-align: left; line-height: 1.25;
+    cursor: pointer;
+    appearance: none;
+    transition: background .14s ease, color .14s ease;
+}
+.rd-admin-nav-item i {
+    flex: 0 0 auto;
+    width: 16px; text-align: center;
+    font-size: .78rem; color: #7A8B99;
+    transition: color .14s ease;
+}
+.rd-admin-nav-item span {
+    min-width: 0; overflow: hidden; text-overflow: ellipsis;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+.rd-admin-nav-item:hover { background: #EEF3F6; color: #0F1B2D; }
+.rd-admin-nav-item:focus-visible {
+    outline: 2px solid #00649E; outline-offset: 1px;
+}
+.rd-admin-nav-item.is-activa {
+    background: #E6F7F7;
+    color: #00716D;
+    font-weight: 700;
+}
+.rd-admin-nav-item.is-activa i { color: #00716D; }
+/* Indicador lateral de seleccion. */
+.rd-admin-nav-item.is-activa::before {
+    content: "";
+    position: absolute; left: 0; top: 7px; bottom: 7px;
+    width: 3px; border-radius: 0 3px 3px 0;
+    background: #00AFAA;
+}
+
+/* ---------- Area de contenido ---------- */
+.rd-admin-cuerpo {
+    min-width: 0;
+    padding: 16px 20px 22px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+}
+.rd-admin-seccion-head {
+    margin: 0 0 14px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #EDF1F4;
+}
+.rd-admin-seccion-head h3 {
+    margin: 0;
+    font-size: 1rem; font-weight: 800; color: #0F1B2D;
+    letter-spacing: -.01em;
+}
+.rd-admin-seccion-head p {
+    margin: 3px 0 0;
+    font-size: .78rem; line-height: 1.4; color: #64748b;
+}
+
+/* ---------- Boton de colapsar nav (solo tablet vertical y movil) ---------- */
+.rd-admin-nav-toggle {
+    display: none;
+    align-items: center; gap: 8px;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid #DCE4EA;
+    border-radius: 9px;
+    background: #ffffff;
+    color: #0F1B2D;
+    font-family: inherit; font-size: .82rem; font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+    appearance: none;
+}
+.rd-admin-nav-toggle i { color: #00716D; }
+.rd-admin-nav-toggle-txt {
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.rd-admin-nav-toggle:focus-visible { outline: 2px solid #00649E; outline-offset: 1px; }
+
+/* Tablas: el contenedor gestiona el desplazamiento horizontal, no la pagina. */
+.rd-admin-cuerpo table {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+/* ============================================================================
+   RESPONSIVE DEL CENTRO DE ADMINISTRACION
+   ============================================================================ */
+
+/* Tablet horizontal (900 a 1099 px): nav algo mas estrecha. */
+@media (max-width: 1099px) and (min-width: 900px) {
+    .rd-admin-shell { grid-template-columns: 208px minmax(0, 1fr); }
+    .rd-admin-nav-item { font-size: .79rem; }
+}
+
+/* Tablet vertical (700 a 899 px) y movil: nav colapsable. */
+@media (max-width: 899px) {
+    .rd-admin-modal { padding: 12px; }
+    .rd-admin-caja {
+        width: 100%;
+        height: min(88vh, 100%);
+        max-height: calc(100dvh - 24px);
+    }
+    /* El shell tiene TRES hijos (toggle + nav + cuerpo) y la nav se pliega:
+       con grid de filas fijas, al ocultar la nav el navegador colapsaba su
+       fila a 0 px y el contenido se le montaba encima. En columna con flex
+       cada hijo ocupa lo suyo y el cuerpo absorbe el resto. */
+    .rd-admin-shell {
+        display: flex;
+        flex-direction: column;
+        grid-template-columns: none;
+        grid-template-rows: none;
+        min-height: 0;
+    }
+    .rd-admin-nav-toggle { display: inline-flex; margin: 10px 12px 0; width: auto; }
+    .rd-admin-nav {
+        border-right: 0;
+        border-bottom: 1px solid #E2E8EC;
+        padding: 8px 10px 10px;
+        max-height: 44vh;
+    }
+    .rd-admin-nav.is-plegado { display: none; }
+    .rd-admin-cuerpo { padding: 14px 14px 18px; }
+    .rd-admin-caja { height: auto; }
+    .rd-admin-shell { min-height: 0; }
+}
+
+/* Movil (< 700 px): modal a pantalla completa, una sola columna. */
+@media (max-width: 699px) {
+    .rd-admin-modal { padding: 0; }
+    .rd-admin-caja {
+        width: 100%;
+        height: 100%;
+        max-height: 100dvh;
+        border-radius: 0;
+    }
+    .rd-admin-head { padding: 12px 14px 10px; }
+    .rd-admin-head h2 { font-size: .98rem; }
+    .rd-admin-head p { font-size: .7rem; }
+    .rd-admin-nav-toggle { margin: 8px 12px 0; }
+    .rd-admin-cuerpo { padding: 12px 12px 20px; }
+    .rd-admin-cierre-grid { grid-template-columns: minmax(0, 1fr); }
+    .rd-admin-cierre-acciones button { min-height: 44px; }
+    .rd-admin-nav-item { min-height: 44px; }
+}
+
+/* Tactil: area minima de 44 px en la navegacion. */
+@media (pointer: coarse) {
+    .rd-admin-nav-item { min-height: 44px; }
+}
+
+/* Safari iPadOS: alto de viewport dinamico con respaldo. */
+@supports (height: 100dvh) {
+    .rd-admin-caja { max-height: calc(100dvh - 40px); }
+}
+
+
+/* --- Neutraliza las pestanas horizontales heredadas --- */
+.rd-admin-tabs {
+    display: flex; flex-direction: column;
+    gap: 14px;
+    padding: 12px 10px 14px 12px;
+    border-bottom: 0;
+    overflow-x: visible;
+    scrollbar-width: auto;
+}
+.rd-admin-tab { display: none; }
+
+/* --- La seccion de cierre ya trae encabezado de seccion: no duplicar --- */
+.rd-admin-cierre-head { display: none; }
+.rd-admin-cierre { max-width: 100%; }
+
+
+/* --- Separador discreto entre grupos de la navegacion --- */
+.rd-admin-nav-grupo + .rd-admin-nav-grupo {
+    padding-top: 12px;
+    border-top: 1px solid #E6ECF1;
+}
+.rd-admin-nav-grupo-tit {
+    padding-left: 2px;
+}
+/* El item activo no debe verse como tarjeta: pildora suave + barra lateral. */
+.rd-admin-nav-item.is-activa { box-shadow: none; }
+
+
+/* ============================================================================
+   ESCALA DE CAPAS (z-index) — fuente unica
+   ----------------------------------------------------------------------------
+   Los valores estaban dispersos y el modal de Administracion (10000) quedaba
+   por encima de SweetAlert2 (1100 por defecto), asi que las confirmaciones
+   salian DETRAS del panel. Aqui se define la escala completa y se eleva el
+   contenedor de SweetAlert2 por encima de todas las capas de la app.
+   ============================================================================ */
+
+:root {
+    --rd-z-toast: 1200;      /* avisos efimeros de la vista */
+    --rd-z-modal: 1080;      /* modal de captura de horas */
+    --rd-z-notif: 9999;      /* pila flotante de notificaciones */
+    --rd-z-admin: 10000;     /* panel de Administracion */
+    --rd-z-cierre: 10001;    /* aviso de cierre de turno */
+    --rd-z-bloqueo: 10002;   /* bloqueo tras el cierre */
+    --rd-z-swal: 10100;      /* confirmaciones y alertas SweetAlert2 */
+}
+
+.rd-admin-modal { z-index: var(--rd-z-admin); }
+
+/* SweetAlert2 vive en un contenedor propio pegado a <body>. Se eleva SIEMPRE
+   por encima del panel de Administracion, del aviso de cierre y del bloqueo:
+   una confirmacion nunca puede quedar detras de la capa que la abrio.
+   El fondo oscuro (backdrop) del propio contenedor oscurece el modal de
+   abajo y absorbe los clics, de modo que el panel inferior queda inerte
+   mientras la confirmacion esta abierta. */
+.swal2-container {
+    z-index: var(--rd-z-swal) !important;
+}
+
+/* El dialogo de SweetAlert2 ocupa su propio apilamiento; el foco lo gestiona
+   la libreria (focusCancel/focusConfirm) y Escape cierra solo el superior. */
+.swal2-container.swal2-backdrop-show {
+    background: rgba(16, 28, 38, .62);
+}
+
+
+/* --- Nota de alcance del cierre (solo tablets) --- */
+.rd-admin-nota-tablet {
+    display: flex; align-items: flex-start; gap: 7px;
+    padding: 9px 11px;
+    border: 1px solid #CFE6EA;
+    border-radius: 9px;
+    background: #F2FAFB;
+    color: #0B4F5A;
+}
+.rd-admin-nota-tablet i { color: #00716D; margin-top: 2px; }

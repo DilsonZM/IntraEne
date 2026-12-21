@@ -5499,7 +5499,8 @@ html:not([data-rd-cargando-listo]) [data-rd-error] { display: none; }
     position: fixed;
     right: 16px;
     bottom: calc(16px + env(safe-area-inset-bottom));
-    z-index: 10000;
+    /* Escala centralizada en panel-admin.css (--rd-z-cierre). */
+    z-index: var(--rd-z-cierre, 10001);
     width: min(360px, calc(100vw - 32px));
     pointer-events: none;
 }
@@ -5555,7 +5556,8 @@ html:not([data-rd-cargando-listo]) [data-rd-error] { display: none; }
 .rd-bloqueo {
     position: fixed;
     inset: 0;
-    z-index: 10001;
+    /* Escala centralizada en panel-admin.css (--rd-z-bloqueo). */
+    z-index: var(--rd-z-bloqueo, 10002);
     display: flex; align-items: center; justify-content: center;
     padding: 18px;
     background: rgba(15, 23, 42, .55);
@@ -6335,3 +6337,35 @@ html:not([data-rd-cargando-listo]) [data-rd-error] { display: none; }
     animation: rdNotifSale var(--rd-notif-sale-ms, 180ms) ease-in both;
     pointer-events: none;
 }
+
+
+/* --- Gate de identificacion del operador entrante (cierre de turno) --- */
+.rd-bloqueo-saliente {
+    margin: 8px 0 0; font-size: .74rem; color: #5B6675;
+}
+.rd-bloqueo-saliente strong { color: #0F1B2D; }
+.rd-bloqueo-campo {
+    margin-top: 14px; text-align: left;
+}
+.rd-bloqueo-campo label {
+    display: block; margin-bottom: 5px;
+    font-size: .72rem; font-weight: 700; color: #334155;
+}
+.rd-bloqueo-campo select {
+    width: 100%; min-width: 0;
+    min-height: 44px;
+    padding: 0 10px;
+    border: 1px solid #CBD5E1; border-radius: 9px;
+    background: #ffffff; color: #0F1B2D;
+    font: inherit; font-size: .8rem;
+}
+.rd-bloqueo-campo select:focus-visible {
+    outline: 2px solid #00649E; outline-offset: 1px;
+}
+.rd-bloqueo-err {
+    margin: 10px 0 0; padding: 8px 10px;
+    border-radius: 8px;
+    background: #FEF2F2; border: 1px solid #F5C2C0;
+    font-size: .74rem; color: #8A2A12; text-align: left;
+}
+.rd-bloqueo-btn.is-cargando { opacity: .6; cursor: progress; }

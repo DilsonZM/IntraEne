@@ -172,11 +172,14 @@
 }
 /* ---------- Ajustes finos ---------- */
 
-/* El contenedor de SweetAlert debe quedar por encima del modal de
-   administración (z-index 90) y por debajo del toast (1200), para que los
-   mensajes de resultado sigan siendo visibles. */
+/* El contenedor de SweetAlert debe quedar por encima de TODAS las capas de la
+   app: panel de administración (10000), aviso de cierre (10001) y bloqueo
+   (10002). La escala se define una sola vez en panel-admin.css
+   (--rd-z-swal = 10100) para no tener valores dispersos que se pisen entre sí.
+   Este archivo se carga después de panel-admin.css, por eso usa la variable en
+   lugar de un valor fijo. */
 .swal2-container {
-    z-index: 1100 !important;
+    z-index: var(--rd-z-swal, 10100) !important;
 }
 
 .rd-swal-popup .swal2-close {

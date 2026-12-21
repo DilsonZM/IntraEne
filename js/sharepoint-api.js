@@ -6590,6 +6590,9 @@ const SPApi = (function () {
         invalidarRoles,
         /* Sincronización con los grupos nativos de SharePoint (130/131/132). */
         sincronizarGruposPorRol,
+        /* Listado de usuarios autorizados (BomUsers). Lo usa el gate de
+           identificación del operador entrante tras el cierre de turno. */
+        leerUsuariosBombeo,
         sincronizarDesdeFila,
         resincronizarUsuarioBombeo,
         getGruposBombeo,

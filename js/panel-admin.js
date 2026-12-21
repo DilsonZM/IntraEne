@@ -114,23 +114,29 @@
     function pintar() {
         var cont = document.getElementById("rd-admin-cuerpo");
         if (!cont) return;
+        var nav = document.getElementById("rd-admin-tabs");
+        if (nav) nav.innerHTML = navHtml();
         if (ui.cargando && !ui.datos) {
-            cont.innerHTML = '<div class="rd-admin-cargando">'
+            cont.innerHTML = cabeceraSeccionHtml()
+                + '<div class="rd-admin-cargando">'
                 + '<i class="fas fa-circle-notch fa-spin" aria-hidden="true"></i>'
                 + "<span>Cargando configuración…</span></div>";
             return;
         }
         if (!ui.datos) {
-            cont.innerHTML = '<div class="rd-admin-cargando"><span>Sin datos. '
+            cont.innerHTML = cabeceraSeccionHtml()
+                + '<div class="rd-admin-cargando"><span>Sin datos. '
                 + 'Cierra y vuelve a abrir el panel.</span></div>';
             return;
         }
-        if (ui.pestana === "global") cont.innerHTML = vistaGlobal();
-        else if (ui.pestana === "roles") cont.innerHTML = vistaRoles();
-        else if (ui.pestana === "codigos") cont.innerHTML = vistaCodigos();
-        else if (ui.pestana === "bombas") cont.innerHTML = vistaBombas();
-        else if (ui.pestana === "cierre") cont.innerHTML = vistaCierre();
-        else cont.innerHTML = vistaUsuarios();
+        var cuerpoHtml = "";
+        if (ui.pestana === "global") cuerpoHtml = vistaGlobal();
+        else if (ui.pestana === "roles") cuerpoHtml = vistaRoles();
+        else if (ui.pestana === "codigos") cuerpoHtml = vistaCodigos();
+        else if (ui.pestana === "bombas") cuerpoHtml = vistaBombas();
+        else if (ui.pestana === "cierre") cuerpoHtml = vistaCierre();
+        else cuerpoHtml = vistaUsuarios();
+        cont.innerHTML = cabeceraSeccionHtml() + cuerpoHtml;
         /* Los avatares necesitan el DOM ya insertado para medir la imagen. */
         hidratarAvatares(cont);
         if (ui.pestana === "usuarios") enlazarAgregar();
@@ -152,22 +158,76 @@
         }
     }
 
-    function pestanasHtml() {
+    /* Secciones del centro de administración, agrupadas por propósito.
+       Estructura preparada para añadir secciones nuevas sin tocar el layout:
+       basta agregar una entrada a un grupo y su `vista*()`. */
+    var GRUPOS_ADMIN = [
+        {
+            titulo: "Control de acceso",
+            secciones: [
+                ["global", "Acceso global", "fa-toggle-on"],
+                ["roles", "Roles y permisos", "fa-user-shield"],
+                ["usuarios", "Usuarios", "fa-users"]
+            ]
+        },
+        {
+            titulo: "Operación",
+            secciones: [
+                ["codigos", "Códigos Down y Standby", "fa-tags"],
+                ["bombas", "Bombas", "fa-water"]
+            ]
+        },
+        {
+            titulo: "Configuración",
+            secciones: [
+                ["cierre", "Cambio de turno", "fa-clock"]
+            ]
+        }
+    ];
+
+    function seccionActual() {
         var p = ui.pestana;
-        var defs = [
-            ["global", "Acceso global", "fa-toggle-on"],
-            ["roles", "Roles y permisos", "fa-user-shield"],
-            ["usuarios", "Usuarios", "fa-users"],
-            ["codigos", "Códigos Down y Standby", "fa-tags"],
-            ["bombas", "Bombas", "fa-water"],
-            ["cierre", "Cierre de sesión", "fa-clock"]
-        ];
-        return defs.map(function (d) {
-            return '<button type="button" class="rd-admin-tab'
-                + (p === d[0] ? " is-activa" : "") + '" data-admin-tab="' + d[0] + '">'
-                + '<i class="fas ' + d[2] + '" aria-hidden="true"></i>'
-                + "<span>" + d[1] + "</span></button>";
+        var out = null;
+        GRUPOS_ADMIN.forEach(function (g) {
+            g.secciones.forEach(function (s) { if (s[0] === p) out = s; });
+        });
+        return out || GRUPOS_ADMIN[0].secciones[0];
+    }
+
+    function navHtml() {
+        var p = ui.pestana;
+        return GRUPOS_ADMIN.map(function (g) {
+            var items = g.secciones.map(function (s) {
+                var activo = p === s[0];
+                return '<button type="button" class="rd-admin-nav-item'
+                    + (activo ? " is-activa" : "") + '"'
+                    + ' data-admin-tab="' + s[0] + '"'
+                    + (activo ? ' aria-current="page"' : "")
+                    + ' role="tab" aria-selected="' + (activo ? "true" : "false") + '">'
+                    + '<i class="fas ' + s[2] + '" aria-hidden="true"></i>'
+                    + "<span>" + s[1] + "</span></button>";
+            }).join("");
+            return '<div class="rd-admin-nav-grupo">'
+                + '<p class="rd-admin-nav-grupo-tit">' + g.titulo + "</p>"
+                + items + "</div>";
         }).join("");
+    }
+
+    /* El área de contenido arranca con el encabezado de la sección activa. */
+    function cabeceraSeccionHtml() {
+        var s = seccionActual();
+        var desc = {
+            global: "Controla la disponibilidad general del sistema para todos los usuarios",
+            roles: "Define qué puede hacer cada rol en la aplicación",
+            usuarios: "Personas con acceso al sistema y el rol que tienen asignado",
+            codigos: "Catálogo de motivos de Down y Standby",
+            bombas: "Alta de bombas y tipo de accionamiento",
+            cierre: "Cierre automático de sesión por cambio de turno"
+        }[s[0]] || "";
+        return '<div class="rd-admin-seccion-head">'
+            + "<h3>" + esc(s[1]) + "</h3>"
+            + (desc ? "<p>" + esc(desc) + "</p>" : "")
+            + "</div>";
     }
 
     /* ------------------------------------------------------------------
@@ -286,14 +346,14 @@
             + "  </div>"
             + '  <div class="rd-admin-acciones">'
             + '    <button type="button" class="rd-admin-btn" id="rd-admin-b-guardar">'
-            + '      <i class="fas fa-floppy-disk" aria-hidden="true"></i> Crear bomba</button>'
+            + '      <i class="fas fa-save" aria-hidden="true"></i> Crear bomba</button>'
             + '    <button type="button" class="rd-admin-btn-sec" id="rd-admin-b-limpiar">'
             + "Cancelar</button>"
             + "  </div>"
             + "</section>"
 
             + '<section class="rd-admin-bloque">'
-            + '  <h3 class="rd-admin-h3"><i class="fas fa-sliders" aria-hidden="true"></i>'
+            + '  <h3 class="rd-admin-h3"><i class="fas fa-sliders-h" aria-hidden="true"></i>'
             + " Tipo de motor (BomActivos.TipoMotor)</h3>"
             + '  <div class="rd-admin-usuarios-top">'
             + '    <span class="rd-admin-contador">' + filtradas.length
@@ -526,7 +586,7 @@
               + "válida conocida. No se puede modificar hasta recuperar la conexión.</p>"
             : (c.respaldo
                 ? '<p class="rd-admin-nota rd-admin-nota-aviso">'
-                  + '<i class="fas fa-circle-info" aria-hidden="true"></i>'
+                  + '<i class="fas fa-info-circle" aria-hidden="true"></i>'
                   + " Se está usando el respaldo de CONFIG.sesion: todavía no se obtuvo "
                   + "una configuración válida de SharePoint.</p>"
                 : "");
@@ -610,7 +670,11 @@
             + esc(avisoNocturno || "--:--") + " · Cierre de sesión: "
             + esc(textoHoraCierre(cierreNocturno)) + "</div>"
             + '    </div>'
-            + '    <p class="rd-admin-nota"><i class="fas fa-circle-info" aria-hidden="true"></i>'
+            + '    <p class="rd-admin-nota rd-admin-nota-tablet">'
+            + '<i class="fas fa-tablet-alt" aria-hidden="true"></i>'
+            + " El cierre automático de sesión se aplica únicamente a las tablets "
+            + "operativas. Los ordenadores corporativos no se ven afectados.</p>"
+            + '    <p class="rd-admin-nota"><i class="fas fa-info-circle" aria-hidden="true"></i>'
             + " Los cambios se aplicarán a todos los operadores y dispositivos.</p>"
             + (ultima ? '<p class="rd-admin-cierre-ultima">' + ultima + "</p>" : "")
             + '    <div class="rd-admin-cierre-acciones">'
@@ -809,7 +873,7 @@
                 + "toda la app pasa a solo lectura aunque el rol diga lo contrario.",
                 "escritura", esc_)
             + "</div>"
-            + '<p class="rd-admin-nota"><i class="fas fa-circle-info" aria-hidden="true"></i>'
+            + '<p class="rd-admin-nota"><i class="fas fa-info-circle" aria-hidden="true"></i>'
             + " «Escritura global» es el botón de pánico: apágalo para congelar la captura "
             + "en una contingencia y vuelve a encenderlo cuando termine.</p>";
     }
@@ -910,7 +974,7 @@
             + "</div>"
             + '<div class="rd-admin-acciones">'
             + '<button type="button" class="rd-btn rd-btn-primario" data-admin-rol-guardar>'
-            + '<i class="fas fa-floppy-disk" aria-hidden="true"></i> '
+            + '<i class="fas fa-save" aria-hidden="true"></i> '
             + (esNuevo ? "Crear rol" : "Guardar cambios") + "</button>"
             + (esNuevo ? "" : '<button type="button" class="rd-btn rd-btn-secundario" data-admin-rol-eliminar>'
                 + '<i class="fas fa-trash" aria-hidden="true"></i> Eliminar</button>')
@@ -1023,7 +1087,7 @@
         if (!u.rolValido) {
             html += '<span class="rd-admin-alerta rd-admin-alerta-rol" title="'
                 + esc(u.rolMotivo || "Rol no válido") + '">'
-                + '<i class="fas fa-triangle-exclamation" aria-hidden="true"></i> Rol no válido</span>';
+                + '<i class="fas fa-exclamation-triangle" aria-hidden="true"></i> Rol no válido</span>';
         }
         if (!u.grupoOk) {
             var real = u.grupoReal;
@@ -1035,7 +1099,7 @@
                     : (nombreGrupo(real) || "ningún grupo"));
             html += '<button type="button" class="rd-admin-alerta rd-admin-alerta-grupo"'
                 + ' data-admin-user-resync="' + esc(u.Id) + '" title="' + esc(detalle) + '">'
-                + '<i class="fas fa-arrows-rotate" aria-hidden="true"></i> Resincronizar</button>';
+                + '<i class="fas fa-sync" aria-hidden="true"></i> Resincronizar</button>';
         }
         return html;
     }
@@ -1163,7 +1227,7 @@
             + "<thead><tr><th>Código</th><th>Descripción</th><th>Tipo</th>"
             + "<th>Estado</th><th>Acciones</th></tr></thead>"
             + "<tbody>" + filas + sinFilas + "</tbody></table></div>"
-            + '<p class="rd-admin-nota"><i class="fas fa-circle-info" aria-hidden="true"></i>'
+            + '<p class="rd-admin-nota"><i class="fas fa-info-circle" aria-hidden="true"></i>'
             + " Los códigos inactivos no aparecen en los formularios nuevos, pero se"
             + " conservan para interpretar los registros históricos. No se eliminan.</p>";
     }
@@ -1339,7 +1403,7 @@
             var t = ev.target;
 
             var tab = t.closest("[data-admin-tab]");
-            if (tab) { ui.pestana = tab.getAttribute("data-admin-tab"); pintar(); return; }
+            if (tab) { seleccionarSeccion(tab.getAttribute("data-admin-tab")); return; }
 
             var sw = t.closest("[data-admin-switch]");
             if (sw) { alternarGlobal(sw.getAttribute("data-admin-switch")); return; }
@@ -2312,9 +2376,14 @@
     function abrir() {
         var modal = document.getElementById("rd-admin-modal");
         if (!modal) return;
+        ui.disparador = document.activeElement;
         modal.hidden = false;
         document.body.style.overflow = "hidden";
         ui.abierto = true;
+        /* En tablet vertical y móvil el menú arranca plegado. */
+        var nav = document.getElementById("rd-admin-tabs");
+        if (nav) nav.classList.toggle("is-plegado", !!ui.navPlegadaInicial());
+        sincronizarNavToggle();
         cargar();
     }
 
@@ -2324,6 +2393,40 @@
         modal.hidden = true;
         document.body.style.overflow = "";
         ui.abierto = false;
+        var nav = document.getElementById("rd-admin-tabs");
+        if (nav) nav.classList.remove("is-plegado");
+        /* Restaurar el foco al elemento que abrió el modal. */
+        try {
+            if (ui.disparador && ui.disparador.focus) ui.disparador.focus();
+        } catch (e) { /* nada */ }
+    }
+
+    /* ¿El menú lateral arranca plegado? Solo en pantallas angostas. */
+    ui.navPlegadaInicial = function () {
+        try {
+            if (window.matchMedia && window.matchMedia("(max-width: 899px)").matches) return true;
+        } catch (e) { /* nada */ }
+        return false;
+    };
+
+    function sincronizarNavToggle() {
+        var nav = document.getElementById("rd-admin-tabs");
+        var btn = document.getElementById("rd-admin-nav-toggle");
+        var txt = document.getElementById("rd-admin-nav-toggle-txt");
+        if (!nav || !btn) return;
+        var plegado = nav.classList.contains("is-plegado");
+        btn.setAttribute("aria-expanded", plegado ? "false" : "true");
+        if (txt) txt.textContent = plegado ? seccionActual()[1] : "Secciones";
+    }
+
+    /* En móvil/tablet, tras elegir sección el menú se pliega. */
+    function seleccionarSeccion(clave) {
+        if (!clave) return;
+        ui.pestana = clave;
+        var nav = document.getElementById("rd-admin-tabs");
+        if (nav && ui.navPlegadaInicial()) nav.classList.add("is-plegado");
+        sincronizarNavToggle();
+        pintar();
     }
 
     function montar() {
@@ -2338,17 +2441,31 @@
             if (ev.key === "Escape" && ui.abierto) cerrar();
         });
 
-        var tabs = document.getElementById("rd-admin-tabs");
-        if (tabs) {
-            tabs.innerHTML = pestanasHtml();
-            tabs.addEventListener("click", function (ev) {
+        var nav = document.getElementById("rd-admin-tabs");
+        if (nav) {
+            nav.innerHTML = navHtml();
+            nav.addEventListener("click", function (ev) {
                 var b = ev.target.closest("[data-admin-tab]");
                 if (!b) return;
-                ui.pestana = b.getAttribute("data-admin-tab");
-                Array.prototype.forEach.call(tabs.querySelectorAll("[data-admin-tab]"), function (x) {
-                    x.classList.toggle("is-activa", x === b);
-                });
-                pintar();
+                seleccionarSeccion(b.getAttribute("data-admin-tab"));
+            });
+        }
+
+        var toggle = document.getElementById("rd-admin-nav-toggle");
+        if (toggle) {
+            toggle.addEventListener("click", function () {
+                var n = document.getElementById("rd-admin-tabs");
+                if (!n) return;
+                n.classList.toggle("is-plegado");
+                sincronizarNavToggle();
+                /* Al desplegar en tablet/movil la lista puede superar su carril
+                   y dejar la seccion activa fuera de vista: se lleva a la vista. */
+                if (!n.classList.contains("is-plegado")) {
+                    var act = n.querySelector(".is-activa");
+                    if (act && act.scrollIntoView) {
+                        try { act.scrollIntoView({ block: "nearest" }); } catch (e) { act.scrollIntoView(false); }
+                    }
+                }
             });
         }
 
