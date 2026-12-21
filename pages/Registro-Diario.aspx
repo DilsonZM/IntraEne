@@ -31,15 +31,15 @@
     <link href="../lib/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
     <link href="../lib/sweetalert2/sweetalert2.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=16.93" rel="stylesheet">
+    <link href="../css/energia.css?v=16.99" rel="stylesheet">
     <!-- Estilos EXCLUSIVOS de esta vista. Se cargan solo aqui y todas las
          reglas van prefijadas con .rd- para que no alcancen al mapa, a los
          reportes ni a las demas paginas. -->
-    <link href="../css/registro-diario.css?v=16.93" rel="stylesheet">
+    <link href="../css/registro-diario.css?v=16.99" rel="stylesheet">
     <!-- Panel de administración. Solo esta vista lo carga. -->
-    <link href="../css/panel-admin.css?v=16.93" rel="stylesheet">
-    <link href="../css/panel-montaje.css?v=16.93" rel="stylesheet">
-    <link href="../css/confirmar.css?v=16.93" rel="stylesheet">
+    <link href="../css/panel-admin.css?v=16.99" rel="stylesheet">
+    <link href="../css/panel-montaje.css?v=16.99" rel="stylesheet">
+    <link href="../css/confirmar.css?v=16.99" rel="stylesheet">
 
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
     <link rel="alternate icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
@@ -48,7 +48,7 @@
          negro, por eso se usa un archivo RGB dedicado y no el favicon.
          Ruta relativa directa, sin redirecciones. El `?v=` lo versiona
          tools\subir-version.ps1 junto con el resto de los assets. -->
-    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=16.93">
+    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=16.99">
 
     <!-- ============================================================
          PWA — Sistema de Bombeo (instalable en tablet, celular y PC).
@@ -60,7 +60,7 @@
          al login, con lo que el manifiesto se ignora y la app se instala como
          un marcador sin ícono ni nombre.
          ============================================================ -->
-    <link rel="manifest" href="manifest-registro-diario.json?v=16.93" crossorigin="use-credentials">
+    <link rel="manifest" href="manifest-registro-diario.json?v=16.99" crossorigin="use-credentials">
     <meta name="theme-color" content="#00649E">
     <meta name="application-name" content="Sistema de Bombeo">
 
@@ -869,26 +869,6 @@
                      Se rellena en JS con `refrescarBitacora()`. -->
                 <aside class="rd-bit" data-rd-bitacora
                        aria-label="Historial de estados">
-                    <!-- ==========================================================
-                         NOTIFICACIONES PENDIENTES (seccion A del panel derecho)
-                         Forma parte del FLUJO NORMAL del panel lateral: no es
-                         flotante. Cuando hay pendientes, el historial de abajo
-                         se desplaza; cuando no hay, el historial recupera el
-                         espacio. El alto se limita al ~40 % del panel.
-                         ========================================================== -->
-                    <section class="rd-alerta" id="rd-alerta" hidden
-                             aria-label="Notificaciones pendientes">
-                        <header class="rd-alerta-head">
-                            <span class="rd-alerta-contador" data-rd-alerta-contador></span>
-                            <button type="button" class="rd-alerta-min" data-rd-alerta-min
-                                    aria-label="Minimizar notificaciones" aria-expanded="true"
-                                    title="Minimizar">
-                                <i class="fas fa-chevron-up" aria-hidden="true"></i>
-                            </button>
-                        </header>
-                        <div class="rd-alerta-lista" data-rd-alerta-lista></div>
-                    </section>
-
                     <header class="rd-bit-head">
                         <h3 class="rd-bit-titulo">Historial de estados</h3>
                         <span class="rd-bit-cuenta" data-rd-bit-cuenta></span>
@@ -946,6 +926,29 @@
                 <div class="rd-matriz-pop-caja" data-rd-matriz-pop-caja></div>
             </div>
         </section>
+    <!-- ================================================================
+         NOTIFICACIONES OPERATIVAS FLOTANTES (estilo SweetAlert2)
+         -----------------------------------------------------------------
+         Contenedor INDEPENDIENTE del historial: aparece por encima de la
+         interfaz, arriba a la derecha, debajo del encabezado y los filtros.
+         No bloquea la interacción (pointer-events solo en las tarjetas) ni
+         oscurece la pantalla. La más reciente va ARRIBA. Solo se cierran
+         con «Entendido»: no hay autocierre.
+         ================================================================ -->
+    <aside class="rd-alerta" id="rd-alerta" hidden
+           aria-label="Notificaciones pendientes">
+        <header class="rd-alerta-head">
+            <i class="fas fa-bell rd-alerta-campana" aria-hidden="true"></i>
+            <span class="rd-alerta-contador" data-rd-alerta-contador>Notificaciones pendientes</span>
+            <button type="button" class="rd-alerta-min" data-rd-alerta-min
+                    aria-label="Minimizar notificaciones" aria-expanded="true"
+                    title="Minimizar">
+                <i class="fas fa-chevron-up" aria-hidden="true"></i>
+            </button>
+        </header>
+        <div class="rd-alerta-lista" data-rd-alerta-lista></div>
+    </aside>
+
     </main>
 
     <!-- Ventana emergente de registro por bomba.
@@ -1065,20 +1068,20 @@
     <script src="../lib/jquery/jquery.min.js"></script>
     <script src="../lib/bootstrap/bootstrap.bundle.min.js"></script>
     <script src="../lib/sweetalert2/sweetalert2.all.min.js"></script>
-    <script src="../js/confirmar.js?v=16.93"></script>
+    <script src="../js/confirmar.js?v=16.99"></script>
     <!-- Three.js LOCAL. Se usa solo en el visor 3D de esta vista; ninguna
          otra pagina lo carga. Sin CDN: el sitio debe funcionar en la red
          corporativa sin salida a Internet. -->
     <script src="../lib/three/three.min.js"></script>
-    <script src="../js/config.js?v=16.93"></script>
-    <script src="../js/env.js?v=16.93"></script>
-    <script src="../js/montaje-core.js?v=16.93"></script>
-    <script src="../js/montaje-repo.js?v=16.93"></script>
-    <script src="../js/sharepoint-api.js?v=16.93"></script>
-    <script src="../js/panel-montaje.js?v=16.93"></script>
+    <script src="../js/config.js?v=16.99"></script>
+    <script src="../js/env.js?v=16.99"></script>
+    <script src="../js/montaje-core.js?v=16.99"></script>
+    <script src="../js/montaje-repo.js?v=16.99"></script>
+    <script src="../js/sharepoint-api.js?v=16.99"></script>
+    <script src="../js/panel-montaje.js?v=16.99"></script>
     <!-- Script EXCLUSIVO de esta vista. No lo carga ninguna otra página. -->
-    <script src="../js/registro-diario.js?v=16.93"></script>
+    <script src="../js/registro-diario.js?v=16.99"></script>
     <!-- Panel de administración. Depende de SPApi y de la vista. -->
-    <script src="../js/panel-admin.js?v=16.93"></script>
+    <script src="../js/panel-admin.js?v=16.99"></script>
 </body>
 </html>

@@ -7523,19 +7523,23 @@
         } catch (e) { return String(iso || ""); }
     }
 
-    /* Tarjeta HTML de UNA notificacion. */
+    /* Tarjeta HTML de UNA notificacion (flotante, estilo SweetAlert2).
+       Blanca y elevada: el color vive en el icono, el titulo y los detalles. */
     function notifTarjetaHtml(n) {
         var clase = n.clase === "down" ? "down"
             : n.clase === "standby" ? "standby"
                 : n.clase === "operativo" ? "operativo" : "otro";
         var estadoNuevo = etiquetaEstado(n.estado || "");
+        var titulo = clase === "down" ? "Bomba en Down"
+            : clase === "standby" ? "Bomba en Standby"
+                : clase === "operativo" ? "Bomba operativa"
+                    : "Cambio de estado";
         var ubi = [];
         if (n.tajo) ubi.push(nombreTajo(n.tajo));
         if (n.linea) ubi.push(n.linea);
         var motivo = String(n.motivo || "").trim();
         var usuario = String(n.usuario || "").split("(")[0].trim();
 
-        /* Transicion: estado anterior -> nuevo. */
         var trans = "";
         if (n.previo) {
             trans = '<span class="rd-alerta-prev">' + escapar(etiquetaEstado(n.previo))
@@ -7550,26 +7554,26 @@
             + '<article class="rd-alerta-caja' + (n.__nueva ? " is-nueva" : "") + '"'
             + '         data-notif-id="' + escapar(n.id) + '"'
             + '         data-estado="' + clase + '" role="group"'
-            + '         aria-label="' + escapar(estadoNuevo + " " + n.bomba) + '">'
-            /* Fila 1: icono, codigo, estado nuevo y hora a la derecha. */
+            + '         aria-label="' + escapar(titulo + " " + n.bomba) + '">'
+            /* Fila 1: icono circular, titulo del estado y hora del evento. */
             + '  <div class="rd-alerta-f1">'
             + '    <span class="rd-alerta-ico" aria-hidden="true">' + icoAlerta(clase) + '</span>'
-            + '    <span class="rd-alerta-eq">' + escapar(n.bomba) + '</span>'
-            + '    <span class="rd-alerta-pill">' + escapar(estadoNuevo) + '</span>'
+            + '    <span class="rd-alerta-tit">' + escapar(titulo) + '</span>'
             + '    <span class="rd-alerta-hora">' + escapar(notifFechaCorta(n.cuando)) + '</span>'
             + '  </div>'
-            /* Fila 2: tajo, linea y transicion. */
-            + '  <div class="rd-alerta-f2">'
-            + (ubi.length ? '<span class="rd-alerta-ubi">' + escapar(ubi.join(" · ")) + '</span>' : '')
-            + (trans ? '<span class="rd-alerta-det">' + trans + '</span>' : '')
-            + '  </div>'
-            /* Fila 3: motivo, cuando existe. */
+            /* Codigo de bomba: protagonista. */
+            + '  <p class="rd-alerta-eq">' + escapar(n.bomba) + '</p>'
+            /* Tajo y linea. */
+            + (ubi.length ? '  <p class="rd-alerta-ubi">' + escapar(ubi.join(" · ")) + '</p>' : '')
+            /* Transicion de estado. */
+            + (trans ? '  <div class="rd-alerta-det">' + trans + '</div>' : '')
+            /* Motivo, cuando existe. */
             + (motivo ? '  <p class="rd-alerta-motivo">' + escapar(motivo) + '</p>' : '')
-            /* Fila 4: usuario + boton compacto «Entendido». */
+            /* Usuario + boton Entendido en la misma fila. */
             + '  <div class="rd-alerta-f4">'
             + '    <span class="rd-alerta-meta">' + escapar(usuario) + '</span>'
             + '    <button type="button" class="rd-alerta-entendido" data-notif-entendido'
-            + '            aria-label="Entendido: ' + escapar(estadoNuevo + " " + n.bomba) + '">'
+            + '            aria-label="Entendido: ' + escapar(titulo + " " + n.bomba) + '">'
             + '      <i class="fas fa-check" aria-hidden="true"></i><span>Entendido</span>'
             + '    </button>'
             + '  </div>'
@@ -7592,12 +7596,23 @@
        refresco de datos. */
     var notifPintados = Object.create(null);
 
-    /* El panel ya NO es flotante: vive en el flujo del panel derecho, debajo
-       de la matriz. No hace falta recolocarlo al redimensionar. */
+    /* El panel flota arriba a la derecha, DEBAJO del encabezado y los filtros
+       del monitoreo, para no tapar «Actualizado» ni los chips de estado. */
     function notifAjustarTop() {
         var panel = document.getElementById("rd-alerta");
         if (!panel) return;
-        panel.style.top = "";
+        var base = 64;
+        try {
+            var cab = document.querySelector(".rd-matriz-head");
+            if (cab) {
+                var r = cab.getBoundingClientRect();
+                if (r.height > 0) base = Math.max(base, Math.round(r.bottom) + 8);
+            }
+        } catch (e) { /* sin cabecera se queda la posicion base */ }
+        panel.style.top = base + "px";
+        /* Alto disponible real: nunca debe quedar nada fuera del viewport. */
+        var alto = Math.max(220, Math.floor(window.innerHeight - base - 16));
+        panel.style.maxHeight = alto + "px";
     }
 
     /* Repinta la pila: contador, tarjetas y visibilidad.
@@ -7711,6 +7726,7 @@
                 if (ico) {
                     ico.className = min ? "fas fa-chevron-down" : "fas fa-chevron-up";
                 }
+                notifAjustarTop();
             });
         }
 
@@ -7721,6 +7737,14 @@
             window.addEventListener("orientationchange", function () {
                 setTimeout(notifAjustarTop, 260);
             });
+            /* La cabecera del monitoreo cambia de alto al cargar y al filtrar:
+               el panel debe seguir quedando justo debajo. */
+            try {
+                var cab = document.querySelector(".rd-matriz-head");
+                if (cab && typeof ResizeObserver === "function") {
+                    new ResizeObserver(notifAjustarTop).observe(cab);
+                }
+            } catch (e) { /* sin ResizeObserver queda el ajuste por resize */ }
         }
     }
 

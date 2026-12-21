@@ -6048,3 +6048,281 @@ html:not([data-rd-cargando-listo]) [data-rd-error] { display: none; }
     .rd-alerta-lista,
     .rd-alerta-min i { animation: none; transition: none; }
 }
+
+/* =====================================================================
+   NOTIFICACIONES FLOTANTES (estilo SweetAlert2) — Base Monitoreo
+   ---------------------------------------------------------------------
+   Contenedor INDEPENDIENTE del historial. Flota arriba a la derecha,
+   debajo del encabezado y los filtros; no oscurece ni bloquea la interfaz.
+   La tarjeta es blanca con sombra suave y el color vive en el icono, el
+   titulo y los detalles. La mas reciente va ARRIBA.
+   ===================================================================== */
+
+.rd-alerta {
+    position: fixed;
+    top: calc(64px + env(safe-area-inset-top));
+    right: 16px;
+    z-index: 9999;
+    width: min(360px, calc(100vw - 32px));
+    max-height: calc(100vh - 96px);
+    max-height: calc(100dvh - 96px);
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    pointer-events: none;
+    background: transparent;
+    border: 0;
+    margin: 0;
+    padding: 0;
+}
+.rd-alerta[hidden] { display: none; }
+
+/* --- Encabezado compacto: campana + contador + minimizar --- */
+.rd-alerta-head {
+    display: flex; align-items: center; gap: 7px;
+    padding: 0 0 8px 2px;
+    flex: 0 0 auto;
+    pointer-events: auto;
+}
+.rd-alerta-campana {
+    font-size: .68rem; color: #0F1B2D;
+    text-shadow: 0 1px 3px rgba(255, 255, 255, .95);
+}
+.rd-alerta-contador {
+    flex: 1 1 auto; min-width: 0;
+    font-size: .7rem; font-weight: 800; color: #0F1B2D;
+    letter-spacing: .01em;
+    text-shadow: 0 1px 3px rgba(255, 255, 255, .95);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.rd-alerta-min {
+    flex: 0 0 auto;
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 30px; height: 30px; min-width: 30px; min-height: 30px;
+    border: 1px solid #D6DEE4; border-radius: 9px;
+    background: #fff; color: #334155; cursor: pointer; padding: 0;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, .12);
+    transition: background .16s ease;
+}
+.rd-alerta-min:hover { background: #F4F7F9; }
+.rd-alerta-min:focus-visible { outline: 2px solid #00649E; outline-offset: 1px; }
+.rd-alerta-min i { transition: transform .2s ease; }
+.rd-alerta.is-min .rd-alerta-min i { transform: rotate(180deg); }
+
+/* --- Lista: scroll interno, tarjetas sin comprimir --- */
+.rd-alerta-lista {
+    display: flex; flex-direction: column; gap: 9px;
+    overflow-y: auto; overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    min-height: 0;
+    flex: 0 1 auto;
+    padding: 2px 2px 4px;
+    transition: max-height .22s ease, opacity .18s ease;
+    max-height: 3000px;
+    opacity: 1;
+}
+.rd-alerta.is-min .rd-alerta-lista {
+    max-height: 0; opacity: 0; overflow: hidden;
+    padding-top: 0; padding-bottom: 0;
+    pointer-events: none;
+}
+
+/* --- Tarjeta: blanca, elevada, sin recortes --- */
+.rd-alerta-caja {
+    position: relative;
+    flex: 0 0 auto;                 /* NUNCA se comprime */
+    display: block;
+    padding: 12px 14px;
+    border: 1px solid #E6ECF1;
+    border-left: 4px solid #30903A;
+    border-radius: 11px;
+    background: #ffffff;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, .13), 0 1px 3px rgba(15, 23, 42, .07);
+    overflow: visible;              /* nada de recortes */
+    pointer-events: auto;
+    transition: opacity .18s ease, transform .18s ease;
+}
+.rd-alerta-caja[data-estado="down"] { border-left-color: #BC3D17; }
+.rd-alerta-caja[data-estado="standby"] { border-left-color: #E8B900; }
+.rd-alerta-caja[data-estado="operativo"] { border-left-color: #30903A; }
+.rd-alerta-caja[data-estado="otro"] { border-left-color: #7A8696; }
+
+/* Fila 1: icono circular + titulo + hora */
+.rd-alerta-f1 {
+    display: flex; align-items: center; gap: 8px; min-width: 0;
+}
+.rd-alerta-ico {
+    flex: 0 0 auto;
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 26px; height: 26px; border-radius: 50%;
+    font-size: .78rem; font-weight: 800; line-height: 1;
+    background: #DCFCE7; color: #166534;
+}
+.rd-alerta-caja[data-estado="down"] .rd-alerta-ico { background: #FEE2E2; color: #B91C1C; }
+.rd-alerta-caja[data-estado="standby"] .rd-alerta-ico { background: #FEF3C7; color: #854D0E; }
+.rd-alerta-caja[data-estado="otro"] .rd-alerta-ico { background: #E2E8F0; color: #334155; }
+
+.rd-alerta-tit {
+    flex: 1 1 auto; min-width: 0;
+    font-size: .78rem; font-weight: 800; color: #0F1B2D;
+    line-height: 1.2;
+}
+.rd-alerta-caja[data-estado="down"] .rd-alerta-tit { color: #B91C1C; }
+.rd-alerta-caja[data-estado="standby"] .rd-alerta-tit { color: #8A6D00; }
+.rd-alerta-caja[data-estado="operativo"] .rd-alerta-tit { color: #166534; }
+
+.rd-alerta-hora {
+    flex: 0 0 auto;
+    font-size: .6rem; color: #7A8696;
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+
+/* Codigo de bomba: protagonista */
+.rd-alerta-eq {
+    margin: 8px 0 0;
+    font-size: 1.02rem; font-weight: 800; color: #0F1B2D;
+    font-variant-numeric: tabular-nums; letter-spacing: .01em;
+    line-height: 1.15;
+}
+.rd-alerta-ubi {
+    margin: 2px 0 0;
+    font-size: .68rem; color: #5B6675;
+}
+
+/* Transicion de estado */
+.rd-alerta-det {
+    margin: 8px 0 0;
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: .72rem; font-weight: 700; color: #334155;
+    padding: 3px 8px; border-radius: 999px;
+    background: #F1F5F9;
+}
+.rd-alerta-det .rd-alerta-prev { color: #64748B; font-weight: 600; }
+.rd-alerta-det .rd-alerta-arrow { color: #94A3B8; }
+.rd-alerta-caja[data-estado="down"] .rd-alerta-det { background: #FEF2F2; }
+.rd-alerta-caja[data-estado="standby"] .rd-alerta-det { background: #FFFBEB; }
+.rd-alerta-caja[data-estado="operativo"] .rd-alerta-det { background: #F0FDF4; }
+
+/* Motivo */
+.rd-alerta-motivo {
+    margin: 7px 0 0;
+    font-size: .7rem; font-weight: 700; color: #BC3D17;
+    overflow-wrap: anywhere; line-height: 1.35;
+}
+.rd-alerta-caja[data-estado="standby"] .rd-alerta-motivo { color: #8A6D00; }
+.rd-alerta-caja[data-estado="operativo"] .rd-alerta-motivo { color: #276B30; }
+
+/* Fila final: usuario + Entendido (en la misma linea) */
+.rd-alerta-f4 {
+    margin: 10px 0 0;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.rd-alerta-meta {
+    margin: 0; min-width: 0;
+    font-size: .62rem; color: #7A8696;
+    overflow-wrap: anywhere;
+}
+.rd-alerta-entendido {
+    flex: 0 0 auto;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    min-height: 30px; min-width: 30px;
+    padding: 0 11px;
+    border: 1px solid #CBD5E1; border-radius: 9px;
+    background: #fff; color: #0F1B2D;
+    font: inherit; font-size: .66rem; font-weight: 700; cursor: pointer;
+    transition: background .16s ease, border-color .16s ease;
+}
+.rd-alerta-entendido i { font-size: .6rem; color: #276B30; }
+.rd-alerta-entendido:hover { background: #F4F7F9; border-color: #94A3B8; }
+.rd-alerta-entendido:focus-visible { outline: 2px solid #00649E; outline-offset: 1px; }
+
+/* --- Animaciones --- */
+.rd-alerta-caja.is-nueva { animation: rdNotifEntra .25s cubic-bezier(.22,1,.36,1) both; }
+.rd-alerta-caja.is-saliendo { animation: rdNotifSale .18s ease-in both; pointer-events: none; }
+@keyframes rdNotifEntra {
+    from { opacity: 0; transform: translateX(16px); }
+    to   { opacity: 1; transform: translateX(0); }
+}
+@keyframes rdNotifSale {
+    from { opacity: 1; transform: translateX(0); }
+    to   { opacity: 0; transform: translateX(10px); }
+}
+
+/* --- Tablet: se adapta al ancho disponible --- */
+@media (max-width: 1024px) {
+    .rd-alerta {
+        right: 12px;
+        width: min(350px, calc(100vw - 24px));
+        max-height: calc(100vh - 88px);
+        max-height: calc(100dvh - 88px);
+    }
+}
+
+/* --- Tactil: areas de 44 px, sin desbordes --- */
+@media (pointer: coarse) {
+    .rd-alerta-min { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
+    .rd-alerta-entendido { min-height: 44px; min-width: 44px; padding: 0 14px; }
+}
+
+/* --- Movil: ancho menos margenes, safe-area, scroll interno --- */
+@media (max-width: 640px) {
+    .rd-alerta {
+        left: 10px; right: 10px;
+        top: calc(58px + env(safe-area-inset-top));
+        width: auto;
+        max-height: calc(100vh - 76px);
+        max-height: calc(100dvh - 76px);
+    }
+    .rd-alerta-caja { padding: 11px 12px; }
+    .rd-alerta-eq { font-size: .96rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rd-alerta-caja.is-nueva,
+    .rd-alerta-caja.is-saliendo,
+    .rd-alerta-lista,
+    .rd-alerta-min i { animation: none; transition: none; }
+}
+
+/* --- La tarjeta flotante es BLANCA: anula el fondo tintado anterior --- */
+.rd-alerta-caja[data-estado="down"],
+.rd-alerta-caja[data-estado="standby"],
+.rd-alerta-caja[data-estado="operativo"],
+.rd-alerta-caja[data-estado="otro"] { background: #ffffff; }
+
+/* El contador del encabezado va en minusculas: «Notificaciones pendientes (4)» */
+.rd-alerta-contador { text-transform: none; letter-spacing: 0; }
+
+/* Sin restos del diseno compacto anterior */
+.rd-alerta-pill { display: none; }
+.rd-alerta-f2 { display: none; }
+
+/* --- Encabezado flotante: pildora opaca, legible sobre la matriz --- */
+.rd-alerta-head {
+    align-self: flex-end;
+    gap: 8px;
+    padding: 6px 8px 6px 12px;
+    margin-bottom: 8px;
+    border: 1px solid #E6ECF1;
+    border-radius: 999px;
+    background: #ffffff;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, .10);
+}
+.rd-alerta-campana,
+.rd-alerta-contador { text-shadow: none; }
+.rd-alerta-contador { font-size: .74rem; font-weight: 700; color: #0F1B2D; }
+.rd-alerta-campana { color: #00649E; }
+.rd-alerta-min {
+    width: 26px; height: 26px; min-width: 26px; min-height: 26px;
+    border: 0; border-radius: 999px;
+    background: #F1F5F9; box-shadow: none;
+}
+
+/* --- Compactacion de la tarjeta flotante --- */
+.rd-alerta-f1 { line-height: 1.25; }
+.rd-alerta-tit { font-size: .8rem; }
+.rd-alerta-eq { margin-top: 4px; }
+.rd-alerta-det { margin-top: 5px; }
+.rd-alerta-motivo { margin-top: 4px; }
+.rd-alerta-f4 { margin-top: 6px; }
