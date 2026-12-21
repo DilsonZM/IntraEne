@@ -6369,3 +6369,4 @@ html:not([data-rd-cargando-listo]) [data-rd-error] { display: none; }
     font-size: .74rem; color: #8A2A12; text-align: left;
 }
 .rd-bloqueo-btn.is-cargando { opacity: .6; cursor: progress; }
+.rd-bloqueo-btn[hidden] { display: none; }

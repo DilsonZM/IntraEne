@@ -674,6 +674,12 @@
             + '<i class="fas fa-tablet-alt" aria-hidden="true"></i>'
             + " El cierre automático de sesión se aplica únicamente a las tablets "
             + "operativas. Los ordenadores corporativos no se ven afectados.</p>"
+            + '    <p class="rd-admin-nota rd-admin-nota-tablet">'
+            + '<i class="fas fa-sign-out-alt" aria-hidden="true"></i>'
+            + " Al vencer el turno en una tablet se ejecuta el cierre de sesión "
+            + "nativo de SharePoint Online, que termina la sesión de Microsoft 365 "
+            + "en el navegador de la tablet para que el operador entrante inicie "
+            + "con su cuenta corporativa.</p>"
             + '    <p class="rd-admin-nota"><i class="fas fa-info-circle" aria-hidden="true"></i>'
             + " Los cambios se aplicarán a todos los operadores y dispositivos.</p>"
             + (ultima ? '<p class="rd-admin-cierre-ultima">' + ultima + "</p>" : "")

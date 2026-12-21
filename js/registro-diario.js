@@ -7570,12 +7570,19 @@
         if (capa) capa.hidden = true;
 
         /* 1) Persistir la invalidacion ANTES de cualquier otra cosa: es la
-           que sobrevive a una recarga y a un reinicio de la app. */
+           que sobrevive a una recarga y a un reinicio de la app.
+           Si YA existe una invalidacion (por ejemplo al recargar despues del
+           cierre), se CONSERVA su `login` y su `operador`: en un arranque en
+           frio `estado.loginName` todavia no se ha resuelto y sobrescribirlo
+           con vacio haria que la revalidacion no reconociera al saliente y
+           desbloqueara la sesion. */
+        var invPrevia = leerInvalidacion();
         escribirInvalidacion({
-            ms: Date.now(),
-            login: estado.loginName || "",
-            operador: nombreUsuarioCierre(),
-            motivo: "cambio-de-turno"
+            ms: (invPrevia && invPrevia.ms) || Date.now(),
+            login: (invPrevia && invPrevia.login) || estado.loginName || "",
+            operador: (invPrevia && invPrevia.operador) || nombreUsuarioCierre(),
+            motivo: (invPrevia && invPrevia.motivo) || "cambio-de-turno",
+            cierreCorporativo: !!(invPrevia && invPrevia.cierreCorporativo)
         });
 
         /* 2) Invalidar la sesion interna de la APP. NO toca M365. */
@@ -7631,6 +7638,56 @@
        invalidacion, se re-estampa el inicio de sesion y se revalida contra
        SharePoint. Si no hay coincidencia, no se habilita la escritura.
        NO se guardan credenciales ni tokens. */
+    /* URL del cierre de sesion NATIVO de SharePoint Online.
+       `_layouts/15/SignOut.aspx` es la pagina oficial del producto: borra las
+       cookies de SharePoint (FedAuth / rtFA) y redirige al endpoint de logout
+       de Microsoft Entra ID con el client_id publico de SharePoint
+       (00000003-0000-0ff1-ce00-000000000000), que es el mecanismo soportado
+       para terminar la sesion de Microsoft 365 en este navegador. No se
+       inventan endpoints ni identificadores: es el flujo que usa SharePoint.
+       Ese logout es GLOBAL para el navegador (afecta a las demas apps web de
+       M365 abiertas en el), por eso solo se usa en tablets operativas y con
+       autorizacion expresa. */
+    function urlCierreSesionSharePoint() {
+        try {
+            var origen = String(window.location.origin || "");
+            if (!/\.sharepoint\.(com|us|de|cn)$/i.test(String(window.location.hostname || ""))) {
+                return "";
+            }
+            /* Raiz del host: SignOut.aspx es de la aplicacion web, no del sitio. */
+            return origen + "/_layouts/15/SignOut.aspx";
+        } catch (e) { return ""; }
+    }
+
+    /* Ejecuta el cierre de sesion corporativo (solo tablet operativa).
+       La invalidacion operativa ya quedo persistida por `ejecutarCierreTurno`,
+       de modo que si el navegador vuelve atras o se cancela el login la app
+       sigue bloqueada. */
+    function iniciarCierreSesionCorporativo() {
+        if (!esTabletOperativa()) return false;
+        var url = urlCierreSesionSharePoint();
+        if (!url) return false;
+        /* Se marca que el bloqueo viene de un cierre de turno con salida al
+           logout de Microsoft 365, CONSERVANDO el login y el operador que ya
+           habia registrado `ejecutarCierreTurno`. Si se sobrescribieran con
+           `estado.loginName` (ya vacio tras invalidar), al volver desde el
+           login la revalidacion no reconoceria al saliente y desbloquearia la
+           sesion con la misma cuenta. */
+        try {
+            var invCierre = leerInvalidacion() || {};
+            escribirInvalidacion({
+                ms: invCierre.ms || Date.now(),
+                login: invCierre.login || estado.loginName || "",
+                operador: invCierre.operador || nombreUsuarioCierre(),
+                motivo: invCierre.motivo || "cambio-de-turno",
+                cierreCorporativo: true
+            });
+        } catch (e) { /* la invalidacion ya estaba escrita */ }
+        window.location.assign(url);
+        return true;
+    }
+
+    /* Muestra el bloqueo tras el cierre de turno. */
     function abrirGateOperador() {
         var bloq = document.getElementById("rd-bloqueo");
         if (!bloq) return;
@@ -7639,119 +7696,92 @@
         var inv = leerInvalidacion() || {};
         var saliente = inv.operador || nombreUsuarioCierre() || "";
         var tit = bloq.querySelector("[data-rd-bloqueo-tit]");
-        if (tit) tit.textContent = "Sesión finalizada por cambio de turno";
+        if (tit) tit.textContent = "Tu turno ha finalizado";
         var msg = bloq.querySelector("[data-rd-bloqueo-msg]");
         if (msg) {
-            msg.textContent = "El operador saliente debe cerrar su sesión operativa. "
-                + "Identifícate para continuar operando.";
+            msg.textContent = "La sesión operativa ha terminado. El operador entrante "
+                + "debe iniciar sesión con su cuenta corporativa para continuar.";
         }
         var quien = bloq.querySelector("[data-rd-bloqueo-saliente]");
         if (quien) quien.textContent = saliente || "—";
 
-        pintarGateOperadores(bloq);
-    }
-
-    function operadoresGate(bloq) {
-        var sel = bloq.querySelector("[data-rd-bloqueo-sel]");
-        if (!sel) return;
-        var lista = (window.__rdUsuariosGate || []);
-        if (!lista.length) {
-            sel.innerHTML = '<option value="">Cargando operadores…</option>';
-            return;
-        }
-        sel.innerHTML = '<option value="">Selecciona tu nombre…</option>'
-            + lista.map(function (u) {
-                var etq = (u.Persona || u.Title || u.LoginName || "")
-                    + (u.Rol ? " · " + u.Rol : "");
-                return '<option value="' + escapar(u.LoginName || u.Id) + '">'
-                    + escapar(etq) + "</option>";
-            }).join("");
-    }
-
-    function pintarGateOperadores(bloq) {
-        var sel = bloq.querySelector("[data-rd-bloqueo-sel]");
-        if (!sel) return;
-        var lista = window.__rdUsuariosGate || [];
-        if (lista.length) { operadoresGate(bloq); return; }
-        sel.innerHTML = '<option value="">Cargando operadores…</option>';
-        var api = window.SPApi;
-        if (!api || typeof api.leerUsuariosBombeo !== "function") {
-            sel.innerHTML = '<option value="">No hay listado de operadores</option>';
-            return;
-        }
-        /* Se listan las personas AUTORIZADAS en BomUsers (activas). La
-           validación real contra la sesión de Microsoft 365 se hace al
-           confirmar. */
-        api.leerUsuariosBombeo().then(function (filas) {
-            var arr = (filas || []).filter(function (u) {
-                return String(u.Activo || "").toLowerCase() !== "no"
-                    && (u.LoginName || u.Persona || u.Title);
-            }).map(function (u) {
-                return {
-                    LoginName: u.LoginName || "",
-                    Persona: u.Persona || u.Title || u.LoginName || "",
-                    Title: u.Title || "", Rol: u.Rol || ""
-                };
-            });
-            window.__rdUsuariosGate = arr;
-            operadoresGate(bloq);
-        }).catch(function () {
-            sel.innerHTML = '<option value="">No se pudo cargar la lista de operadores</option>';
-        });
-    }
-
-    /* Confirma la identificacion del operador entrante. */
-    function confirmarOperadorEntrante() {
-        var bloq = document.getElementById("rd-bloqueo");
-        if (!bloq) return;
-        var sel = bloq.querySelector("[data-rd-bloqueo-sel]");
         var err = bloq.querySelector("[data-rd-bloqueo-err]");
         if (err) { err.hidden = true; err.textContent = ""; }
-        var login = sel ? String(sel.value || "").trim() : "";
-        if (!login) {
-            if (err) { err.hidden = false; err.textContent = "Selecciona tu nombre para continuar."; }
-            return;
-        }
+
         var btn = bloq.querySelector("[data-rd-bloqueo-btn]");
-        if (btn) { btn.disabled = true; btn.classList.add("is-cargando"); }
+        if (btn) {
+            btn.disabled = false;
+            btn.classList.remove("is-cargando");
+            /* El boton solo tiene sentido si hay un mecanismo oficial al que
+               llevar. En escritorio (o si la pagina no esta en SharePoint) se
+               deja el aviso sin accion de cierre global. */
+            var url = urlCierreSesionSharePoint();
+            btn.hidden = !(esTabletOperativa() && url);
+        }
+    }
 
+    /* Identidad autenticada real de la sesion de Microsoft 365.
+       Se consulta a SharePoint (`getPermisosBombeo` trae el LoginName que
+       resuelve el servidor). No se selecciona ni se simula: es la que manda. */
+    function identidadAutenticada() {
         var api = window.SPApi;
-        var promesa = (api && typeof api.getPermisosBombeo === "function")
-            ? api.getPermisosBombeo() : Promise.resolve(null);
+        if (!api || typeof api.getPermisosBombeo !== "function") {
+            return Promise.resolve(null);
+        }
+        return api.getPermisosBombeo().then(function (p) {
+            var login = String((p && p.usuario && p.usuario.LoginName)
+                || (p && p.fila && p.fila.LoginName) || "").toLowerCase();
+            var nombre = String((p && p.usuario && p.usuario.Title)
+                || (p && p.fila && (p.fila.Persona || p.fila.Title)) || "");
+            return { login: login, nombre: nombre, permisos: p };
+        }).catch(function () { return null; });
+    }
 
-        promesa.then(function (p) {
-            if (btn) { btn.disabled = false; btn.classList.remove("is-cargando"); }
-            var loginReal = String((p && p.usuario && p.usuario.LoginName) || "").toLowerCase();
-            var coincide = loginReal && (loginReal === login.toLowerCase()
-                || loginReal.indexOf(login.toLowerCase()) !== -1);
-            /* El LoginName de la sesion M365 actual DEBE corresponder al
-               operador seleccionado: si la sesion de Entra sigue siendo la del
-               saliente, no se puede atribuir la operacion al entrante. */
-            if (!coincide) {
+    /* Comprueba si la sesion operativa ya puede habilitarse tras el cierre.
+       Unica senal valida: la IDENTIDAD REAL que responde SharePoint. El
+       bloqueo se levanta solo cuando el LoginName autenticado es DISTINTO del
+       operador saliente; asi una recarga o un login cancelado (que devuelven
+       la misma sesion de Microsoft 365) NO desbloquean. Al habilitar se
+       recargan los permisos del operador que realmente entro. */
+    function revalidarSesionTrasAutenticacion() {
+        return identidadAutenticada().then(function (id) {
+            if (!id || !id.login) return false;
+            var inv = leerInvalidacion() || {};
+            var saliente = String(inv.login || "").toLowerCase();
+            /* Si el bloqueo se produjo DESPUES de ejecutar el cierre de sesion
+               corporativo (`cierreCorporativo`), que SharePoint responda con
+               una identidad autenticada significa que la persona volvio a
+               pasar por el inicio de sesion de Microsoft 365: la sesion
+               operativa puede habilitarse aunque sea la misma cuenta (p. ej.
+               un operador que se queda en el turno). Sin ese cierre previo,
+               una simple recarga no puede desbloquear. */
+            if (!inv.cierreCorporativo && saliente && id.login === saliente) {
+                /* Misma sesion de Microsoft 365: sigue bloqueado. */
+                var err = document.querySelector("[data-rd-bloqueo-err]");
                 if (err) {
                     err.hidden = false;
-                    err.textContent = "La sesión de Microsoft 365 sigue siendo de otro usuario. "
-                        + "Cierra sesión en el equipo e inicia con tu cuenta, o selecciona "
-                        + "el operador que realmente tiene la sesión abierta.";
+                    err.textContent = "La sesión de Microsoft 365 sigue siendo la del "
+                        + "operador saliente. Usa «Iniciar sesión» para cerrarla e "
+                        + "iniciar con tu cuenta corporativa.";
                 }
-                return;
+                return false;
             }
-            /* Identificacion valida: se levanta la invalidacion. */
-            limpiarInvalidacion();
+            estado.loginName = id.login;
+            if (!estado.tecnico && id.nombre) estado.tecnico = id.nombre;
             escribirInicioSesion(Date.now());
+            limpiarInvalidacion();
             cierre.vencido = false;
-            cierre.operadorSesion = String(login);
+            cierre.operadorSesion = id.login;
+            var bloq = document.getElementById("rd-bloqueo");
             if (bloq) bloq.hidden = true;
-            try { if (api && typeof api.invalidarPermisos === "function") api.invalidarPermisos(); } catch (e) { }
+            try {
+                if (window.SPApi && typeof window.SPApi.invalidarPermisos === "function") {
+                    window.SPApi.invalidarPermisos();
+                }
+            } catch (e) { }
             cargarPermisos();
             revisarCierreTurno();
-        }).catch(function () {
-            if (btn) { btn.disabled = false; btn.classList.remove("is-cargando"); }
-            if (err) {
-                err.hidden = false;
-                err.textContent = "No se pudo verificar tu identidad con SharePoint. "
-                    + "Revisa la conexión e inténtalo de nuevo.";
-            }
+            return true;
         });
     }
 
@@ -7800,10 +7830,19 @@
         if (btnBloq && !btnBloq.__rdCierre) {
             btnBloq.__rdCierre = true;
             btnBloq.addEventListener("click", function () {
-                /* NO se recarga la pagina: se valida la identificacion del
-                   operador entrante contra la sesion de Microsoft 365 activa
-                   y contra BomUsers. */
-                confirmarOperadorEntrante();
+                /* Lleva al cierre de sesion nativo de SharePoint Online:
+                   es el mecanismo oficial que permite que el operador entrante
+                   se autentique con SU cuenta corporativa. No recarga la app
+                   ni desbloquea por seleccionar un nombre. */
+                if (!iniciarCierreSesionCorporativo()) {
+                    var err = document.querySelector("[data-rd-bloqueo-err]");
+                    if (err) {
+                        err.hidden = false;
+                        err.textContent = "No se pudo iniciar el cierre de sesión de "
+                            + "Microsoft 365 en este dispositivo. Cierra sesión en el "
+                            + "equipo e inicia con tu cuenta corporativa.";
+                    }
+                }
             });
         }
         /* Revalidación por reloj en los puntos de reanudación. */
@@ -13376,6 +13415,13 @@
         notifIniciar();
         enlazarCierreTurno();
         revisarCierreTurno();
+        /* Si el arranque encuentra una invalidacion activa (por ejemplo
+           despues del cierre de sesion de Microsoft 365 y un nuevo inicio de
+           sesion con otra cuenta), se comprueba la identidad REAL del
+           servidor y, si ya es otro operador, se habilita la operacion. */
+        if (sesionOperativaInvalida()) {
+            revalidarSesionTrasAutenticacion();
+        }
         cargarColaGuardada();
 
         /* CATÁLOGO DE MOTIVOS (`BomCod`, v15.70).
