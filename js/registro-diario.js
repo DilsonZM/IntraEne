@@ -7114,11 +7114,18 @@
             ? c.horariosCierre : ["06:15", "18:15"];
         var minutos = Number(c.minutosAviso);
         if (!Number.isFinite(minutos) || minutos < 1) minutos = 5;
+        /* `manana`/`tarde` son los nombres HISTORICOS de las columnas de
+           SharePoint y NO cambian: `manana` = 06:15 y `tarde` = 18:15.
+           Semantica correcta de los turnos (ver `turnoDeCierre`):
+             - Turno DIURNO   (jornada 06:00-18:00) cierra a las 18:15 -> `tarde`
+             - Turno NOCTURNO (jornada 18:00-06:00) cierra a las 06:15 -> `manana` */
         return {
             zona: c.zonaHoraria || "America/Bogota",
             activo: true,
             manana: minutosDeHora(horas[0]) != null ? horas[0] : "06:15",
             tarde: minutosDeHora(horas[1]) != null ? horas[1] : "18:15",
+            diurno: minutosDeHora(horas[1]) != null ? horas[1] : "18:15",
+            nocturno: minutosDeHora(horas[0]) != null ? horas[0] : "06:15",
             horas: horas,
             minutosAviso: minutos,
             respaldo: true,
@@ -7140,13 +7147,40 @@
         return {
             zona: "America/Bogota",
             activo: d.activo !== false,
+            /* Nombres historicos de columna: manana = 06:15, tarde = 18:15. */
             manana: d.manana || "",
             tarde: d.tarde || "",
+            /* Identidad operativa de cada cierre. */
+            diurno: d.tarde || "",
+            nocturno: d.manana || "",
             horas: horas,
             minutosAviso: minutos,
             respaldo: false,
             sinSincronizar: !!cierreRemoto.fallo
         };
+    }
+
+    /* ¿A que turno corresponde un cierre? El cierre de las 18:15 es el del
+       TURNO DIURNO y el de las 06:15 el del TURNO NOCTURNO: los 15 minutos
+       posteriores al fin de jornada son el margen de cambio de turno. */
+    function turnoDeCierre(ms) {
+        if (!ms) return "";
+        try {
+            var h = new Date(ms).toLocaleTimeString("en-GB", {
+                hour: "2-digit", minute: "2-digit", hour12: false,
+                timeZone: "America/Bogota"
+            });
+            var cfg = cfgSesion();
+            if (cfg.tarde && h === cfg.tarde) return "diurno";
+            if (cfg.manana && h === cfg.manana) return "nocturno";
+        } catch (e) { /* sin Intl se queda sin turno */ }
+        return "";
+    }
+
+    function etiquetaTurnoCierre(ms) {
+        var t = turnoDeCierre(ms);
+        return t === "diurno" ? "turno diurno"
+            : t === "nocturno" ? "turno nocturno" : "";
     }
 
     /* Aplica una configuración leída de SharePoint y recalcula el aviso.
@@ -7409,11 +7443,13 @@
         if (msg) {
             var cfg = cfgSesion();
             var cierreMs = estadoCierre();
-            var horaCierre = horaTextoDeMs(cierreMs ? cierreMs.proximoCierreMs : null);
+            var msCierre = cierreMs ? cierreMs.proximoCierreMs : null;
+            var horaCierre = horaTextoDeMs(msCierre);
+            var turno = etiquetaTurnoCierre(msCierre);
             msg.textContent = "Tu sesión finalizará automáticamente en "
                 + cfg.minutosAviso + (cfg.minutosAviso === 1 ? " minuto" : " minutos")
-                + " por cambio de turno. "
-                + "Guarda los cambios pendientes antes de las "
+                + " por cambio de " + (turno || "turno")
+                + ". Guarda los cambios pendientes antes de las "
                 + horaCierre;
         }
         var rel = capa.querySelector("[data-rd-cierre-reloj]");

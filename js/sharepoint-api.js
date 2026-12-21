@@ -2868,12 +2868,18 @@ const SPApi = (function () {
 
     /* ---------- Cierre de sesión por cambio de turno (BomConfig) ----------
        La configuración de horarios es GLOBAL y vive en la fila única de
-       `BomConfig` (no en localStorage). Columnas nuevas:
+       `BomConfig` (no en localStorage). Columnas:
 
          CierreSesionActivo    Choice  "Si" | "No"
-         CierreSesionManana    Text    "HH:mm"
-         CierreSesionTarde     Text    "HH:mm"
+         CierreSesionManana    Text    "HH:mm"  -> cierre del TURNO NOCTURNO (06:15)
+         CierreSesionTarde     Text    "HH:mm"  -> cierre del TURNO DIURNO  (18:15)
          AvisoCierreMinutos    Text    "1".."60"
+
+       Los nombres internos `Manana`/`Tarde` son HISTORICOS y se conservan
+       para no romper los datos ya guardados; su significado operativo es
+       nocturno (06:15) y diurno (18:15) respectivamente. NO intercambiar
+       valores: 06:15 sigue siendo el cierre de la madrugada y 18:15 el de la
+       tarde.
 
        El usuario y la fecha de la última modificación son los campos nativos
        `Editor` y `Modified` de SharePoint: no se duplican en columnas propias.

@@ -450,14 +450,14 @@
         var err = {};
         if (c.activo) {
             if (!/^\d{2}:\d{2}$/.test(String(c.manana || ""))) {
-                err.manana = "Indica una hora válida en formato 24 horas (HH:mm).";
+                err.manana = "Indica una hora válida en formato HH:mm.";
             }
             if (!/^\d{2}:\d{2}$/.test(String(c.tarde || ""))) {
-                err.tarde = "Indica una hora válida en formato 24 horas (HH:mm).";
+                err.tarde = "Indica una hora válida en formato HH:mm.";
             }
             if (err.manana || err.tarde) { c.errores = err; return false; }
             if (c.manana === c.tarde) {
-                err.tarde = "El cierre del turno tarde no puede ser igual al de la mañana.";
+                err.tarde = "El cierre del turno nocturno no puede ser igual al del turno diurno.";
             }
         }
         var n = Number(c.minutos);
@@ -476,6 +476,28 @@
         return Object.keys(err).length === 0;
     }
 
+    /* Hora de cierre en texto de 24 h (18:15 / 06:15). El control nativo
+       `input type=time` pinta AM/PM segun la configuracion regional del
+       dispositivo, lo que chocaba con el resto de la interfaz (24 h). Se usa
+       un campo de texto HH:mm para que la presentacion sea coherente; el
+       valor interno y el guardado siguen siendo HH:mm. */
+    function textoHoraCierre(hhmm) {
+        var m = String(hhmm || "").match(/^(\d{1,2}):(\d{2})$/);
+        if (!m) return "--:--";
+        var h = Number(m[1]), mi = Number(m[2]);
+        return (h < 10 ? "0" : "") + h + ":" + (mi < 10 ? "0" : "") + mi;
+    }
+
+    /* Normaliza lo que escribe el usuario a HH:mm. Acepta 6:5, 06:05, 1805. */
+    function normalizarHoraInput(valor) {
+        var s = String(valor == null ? "" : valor).trim();
+        var m = s.match(/^(\d{1,2})[:.]?(\d{2})$/);
+        if (!m) return "";
+        var h = Number(m[1]), mi = Number(m[2]);
+        if (h < 0 || h > 23 || mi < 0 || mi > 59) return "";
+        return (h < 10 ? "0" : "") + h + ":" + (mi < 10 ? "0" : "") + mi;
+    }
+
     function vistaCierre() {
         var c = cierreAdmin();
         var p = (window.RegistroDiario && window.RegistroDiario.permisos)
@@ -483,8 +505,13 @@
         var esAdmin = !!p && String(p.rol || "").toLowerCase() === "administrador"
             && !p.soloVista;
         var errores = c.errores || {};
-        var avisoManana = horaMenosMinutos(c.manana, c.minutos);
-        var avisoTarde = horaMenosMinutos(c.tarde, c.minutos);
+        /* `tarde` (columna de SharePoint) = cierre del TURNO DIURNO (18:15).
+           `manana` (columna de SharePoint) = cierre del TURNO NOCTURNO (06:15).
+           Se muestran diurno primero y nocturno despues. */
+        var cierreDiurno = c.tarde || "";
+        var cierreNocturno = c.manana || "";
+        var avisoDiurno = horaMenosMinutos(cierreDiurno, c.minutos);
+        var avisoNocturno = horaMenosMinutos(cierreNocturno, c.minutos);
 
         if (c.cargando) {
             return '<div class="rd-admin-cargando">'
@@ -525,22 +552,30 @@
             + '    </label>'
             + '    <div class="rd-admin-cierre-grid">'
             + '      <div class="rd-admin-campo">'
-            + '        <label for="rd-cierre-manana">Cierre turno mañana</label>'
-            + '        <input id="rd-cierre-manana" type="time" step="60"'
-            + '          value="' + esc(c.manana || "") + '"'
-            + '          aria-invalid="' + (errores.manana ? "true" : "false") + '">'
-            + '        <span class="rd-admin-hint">Formato 24 horas</span>'
-            + (errores.manana ? '<span class="rd-admin-campo-err" role="alert">'
-                + esc(errores.manana) + "</span>" : "")
-            + '      </div>'
-            + '      <div class="rd-admin-campo">'
-            + '        <label for="rd-cierre-tarde">Cierre turno tarde</label>'
-            + '        <input id="rd-cierre-tarde" type="time" step="60"'
-            + '          value="' + esc(c.tarde || "") + '"'
+            + '        <label for="rd-cierre-tarde">'
+            + '          <i class="fas fa-sun rd-admin-cierre-ico-sol" aria-hidden="true"></i>'
+            + '          Cierre turno diurno</label>'
+            + '        <input id="rd-cierre-tarde" type="text" inputmode="numeric"'
+            + '          maxlength="5" placeholder="18:15" autocomplete="off"'
+            + '          value="' + esc(textoHoraCierre(cierreDiurno)) + '"'
             + '          aria-invalid="' + (errores.tarde ? "true" : "false") + '">'
-            + '        <span class="rd-admin-hint">Formato 24 horas</span>'
+            + '        <span class="rd-admin-hint">Jornada 06:00 – 18:00 · '
+            + 'cierre de sesión 15 minutos después del fin de jornada</span>'
             + (errores.tarde ? '<span class="rd-admin-campo-err" role="alert">'
                 + esc(errores.tarde) + "</span>" : "")
+            + '      </div>'
+            + '      <div class="rd-admin-campo">'
+            + '        <label for="rd-cierre-manana">'
+            + '          <i class="fas fa-moon rd-admin-cierre-ico-luna" aria-hidden="true"></i>'
+            + '          Cierre turno nocturno</label>'
+            + '        <input id="rd-cierre-manana" type="text" inputmode="numeric"'
+            + '          maxlength="5" placeholder="06:15" autocomplete="off"'
+            + '          value="' + esc(textoHoraCierre(cierreNocturno)) + '"'
+            + '          aria-invalid="' + (errores.manana ? "true" : "false") + '">'
+            + '        <span class="rd-admin-hint">Jornada 18:00 – 06:00 del día siguiente · '
+            + 'cierre de sesión 15 minutos después del fin de jornada</span>'
+            + (errores.manana ? '<span class="rd-admin-campo-err" role="alert">'
+                + esc(errores.manana) + "</span>" : "")
             + '      </div>'
             + '      <div class="rd-admin-campo">'
             + '        <label for="rd-cierre-minutos">Aviso previo</label>'
@@ -561,15 +596,19 @@
             + '    <div class="rd-admin-cierre-preview" aria-live="polite">'
             + '      <b>Programación diaria</b>'
             + '      <div class="rd-admin-cierre-fila">'
-            + '        <span><i class="fas fa-sun" aria-hidden="true"></i> Turno mañana</span>'
-            + '        <strong>' + esc(c.manana || "--:--") + "</strong></div>"
+            + '        <span><i class="fas fa-sun" aria-hidden="true"></i> Turno diurno'
+            + '          <em class="rd-admin-cierre-jornada">06:00 – 18:00</em></span>'
+            + '        <strong>' + esc(textoHoraCierre(cierreDiurno)) + "</strong></div>"
             + '      <div class="rd-admin-cierre-aviso">Aviso: '
-            + esc(avisoManana || "--:--") + "</div>"
+            + esc(avisoDiurno || "--:--") + " · Cierre de sesión: "
+            + esc(textoHoraCierre(cierreDiurno)) + "</div>"
             + '      <div class="rd-admin-cierre-fila">'
-            + '        <span><i class="fas fa-moon" aria-hidden="true"></i> Turno tarde</span>'
-            + '        <strong>' + esc(c.tarde || "--:--") + "</strong></div>"
+            + '        <span><i class="fas fa-moon" aria-hidden="true"></i> Turno nocturno'
+            + '          <em class="rd-admin-cierre-jornada">18:00 – 06:00</em></span>'
+            + '        <strong>' + esc(textoHoraCierre(cierreNocturno)) + "</strong></div>"
             + '      <div class="rd-admin-cierre-aviso">Aviso: '
-            + esc(avisoTarde || "--:--") + "</div>"
+            + esc(avisoNocturno || "--:--") + " · Cierre de sesión: "
+            + esc(textoHoraCierre(cierreNocturno)) + "</div>"
             + '    </div>'
             + '    <p class="rd-admin-nota"><i class="fas fa-circle-info" aria-hidden="true"></i>'
             + " Los cambios se aplicarán a todos los operadores y dispositivos.</p>"
@@ -665,8 +704,9 @@
         if (c.guardando) return;
         confirmar({
             titulo: "¿Restablecer los valores predeterminados?",
-            texto: "Se guardará en SharePoint el cierre a las 06:15 y 18:15 con aviso de "
-                + "5 minutos. Esta acción afecta a todos los dispositivos.",
+            texto: "Se guardará en SharePoint el cierre del turno diurno a las 18:15 y "
+                + "del turno nocturno a las 06:15, con aviso previo de 5 minutos. "
+                + "Esta acción afecta a todos los dispositivos.",
             confirmar: "Restablecer",
             cancelar: "Cancelar",
             peligro: true
@@ -692,14 +732,26 @@
         var manana = document.getElementById("rd-cierre-manana");
         if (manana) {
             manana.addEventListener("input", function () {
-                cierreAdmin().manana = String(manana.value || "").slice(0, 5);
+                cierreAdmin().manana = normalizarHoraInput(manana.value)
+                    || String(manana.value || "").trim();
+                pintarCierrePreview();
+            });
+            manana.addEventListener("blur", function () {
+                var v = normalizarHoraInput(manana.value);
+                if (v) { manana.value = v; cierreAdmin().manana = v; }
                 pintarCierrePreview();
             });
         }
         var tarde = document.getElementById("rd-cierre-tarde");
         if (tarde) {
             tarde.addEventListener("input", function () {
-                cierreAdmin().tarde = String(tarde.value || "").slice(0, 5);
+                cierreAdmin().tarde = normalizarHoraInput(tarde.value)
+                    || String(tarde.value || "").trim();
+                pintarCierrePreview();
+            });
+            tarde.addEventListener("blur", function () {
+                var v = normalizarHoraInput(tarde.value);
+                if (v) { tarde.value = v; cierreAdmin().tarde = v; }
                 pintarCierrePreview();
             });
         }
@@ -722,14 +774,23 @@
         var c = cierreAdmin();
         var cont = document.querySelector(".rd-admin-cierre-preview");
         if (!cont) return;
-        var avisoManana = horaMenosMinutos(c.manana, c.minutos);
-        var avisoTarde = horaMenosMinutos(c.tarde, c.minutos);
+        /* Diurno (18:15) primero, nocturno (06:15) despues. */
+        var diurno = c.tarde || "";
+        var nocturno = c.manana || "";
+        var avisoDiurno = horaMenosMinutos(diurno, c.minutos);
+        var avisoNocturno = horaMenosMinutos(nocturno, c.minutos);
         var filas = cont.querySelectorAll(".rd-admin-cierre-fila strong");
-        if (filas[0]) filas[0].textContent = c.manana || "--:--";
-        if (filas[1]) filas[1].textContent = c.tarde || "--:--";
+        if (filas[0]) filas[0].textContent = textoHoraCierre(diurno);
+        if (filas[1]) filas[1].textContent = textoHoraCierre(nocturno);
         var avisos = cont.querySelectorAll(".rd-admin-cierre-aviso");
-        if (avisos[0]) avisos[0].textContent = "Aviso: " + (avisoManana || "--:--");
-        if (avisos[1]) avisos[1].textContent = "Aviso: " + (avisoTarde || "--:--");
+        if (avisos[0]) {
+            avisos[0].textContent = "Aviso: " + (avisoDiurno || "--:--")
+                + " · Cierre de sesión: " + textoHoraCierre(diurno);
+        }
+        if (avisos[1]) {
+            avisos[1].textContent = "Aviso: " + (avisoNocturno || "--:--")
+                + " · Cierre de sesión: " + textoHoraCierre(nocturno);
+        }
     }
 
     /* ---------- Pestaña 1: acceso global ---------- */

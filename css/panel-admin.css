@@ -1249,3 +1249,21 @@
 @media (prefers-reduced-motion: reduce) {
     .rd-admin-cierre * { transition: none !important; animation: none !important; }
 }
+
+/* --- Iconos de turno y jornada en la configuracion de cierre --- */
+.rd-admin-cierre-grid .rd-admin-campo label {
+    display: inline-flex; align-items: center; gap: 6px;
+}
+.rd-admin-cierre-ico-sol { color: #E8A100; font-size: .85rem; }
+.rd-admin-cierre-ico-luna { color: #00649E; font-size: .85rem; }
+
+/* Jornada del turno junto al nombre (06:00 - 18:00), distinta del cierre. */
+.rd-admin-cierre-jornada {
+    font-style: normal; font-weight: 600;
+    font-size: .74rem; color: #5A6A78;
+    margin-left: 6px;
+    font-variant-numeric: tabular-nums;
+}
+
+/* El texto de la vista previa se lee como «Aviso · Cierre de sesion». */
+.rd-admin-cierre-aviso { line-height: 1.35; }
