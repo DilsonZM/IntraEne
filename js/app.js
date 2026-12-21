@@ -18729,6 +18729,141 @@
         }
     }
 
+    /* ==================================================================
+       ESTADO DE ACTIVOS · modal «en construcción»
+       ==================================================================
+       Acceso directo desde la barra del Sistema de Bombeo (después de
+       «Reporte Sistema»). El reporte consolidado del inventario de activos
+       todavía no existe: en vez de un botón muerto se abre este modal que
+       comunica el ALCANCE PREVISTO del módulo.
+
+       Es deliberadamente informativo: no consulta listas, no calcula nada y
+       no promete integraciones que aún no están implementadas.
+
+       Cuando el módulo exista, `abrirEstadoActivos` debe llamar a la vista
+       real (mismo patrón que «Reporte Sistema» -> ReporteBombeo.abrir()).
+       ================================================================== */
+    let estadoActivosModal = null;
+
+    /* Los seis bloques del alcance previsto. El texto es la síntesis visible
+       de la especificación; las listas extensas NO se imprimen en pantalla
+       para no convertir el modal en un documento. */
+    const ESTADO_ACTIVOS_BLOQUES = [
+        {
+            icono: "fa-sitemap",
+            titulo: "Inventario de estaciones",
+            texto: "Estaciones, bombas y líneas asignadas"
+        },
+        {
+            icono: "fa-map-marked-alt",
+            titulo: "Ubicación de activos",
+            texto: "Tajos, niveles, talleres y bodegas"
+        },
+        {
+            icono: "fa-clipboard-check",
+            titulo: "Estado y condición",
+            texto: "Operación, mantenimiento, reconstrucción y proyectos"
+        },
+        {
+            icono: "fa-cogs",
+            titulo: "Composición técnica",
+            texto: "Bombas, motores, skid, boosters, barcazas y válvulas"
+        },
+        {
+            icono: "fa-clipboard-list",
+            titulo: "Gestión y trazabilidad",
+            texto: "Movimientos, componentes faltantes y observaciones"
+        },
+        {
+            icono: "fa-file-export",
+            titulo: "Consulta y exportación",
+            texto: "Búsqueda, filtros y descarga a Excel"
+        }
+    ];
+
+    function crearEstadoActivosModal() {
+        if (estadoActivosModal) return estadoActivosModal;
+        const el = document.createElement("div");
+        el.className = "reporte-overlay";
+        el.setAttribute("role", "dialog");
+        el.setAttribute("aria-modal", "true");
+        el.setAttribute("aria-label", "Estado de Activos — en construcción");
+        el.hidden = true;
+
+        const tarjetas = ESTADO_ACTIVOS_BLOQUES.map(b => `
+            <li class="ea-tarjeta">
+                <span class="ea-tarjeta-ico" aria-hidden="true"><i class="fas ${b.icono}"></i></span>
+                <h3 class="ea-tarjeta-titulo">${b.titulo}</h3>
+                <p class="ea-tarjeta-texto">${b.texto}</p>
+            </li>`).join("");
+
+        el.innerHTML = `
+            <div class="reporte-modal ea-modal" role="document">
+                <header class="ea-head">
+                    <div class="ea-head-txt">
+                        <h2 class="ea-titulo">Estado de Activos</h2>
+                        <p class="ea-sub">Superintendencia de Energía · Mina Cerrejón</p>
+                    </div>
+                    <div class="ea-head-acciones">
+                        <span class="ea-badge">
+                            <i class="fas fa-hard-hat" aria-hidden="true"></i>En construcción
+                        </span>
+                        <button type="button" class="reporte-cerrar" data-ea-cerrar
+                                title="Cerrar" aria-label="Cerrar">
+                            <i class="fas fa-times" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                </header>
+                <div class="ea-cuerpo">
+                    <p class="ea-intro">
+                        Consulta integral del inventario, ubicación, condición y
+                        composición de los activos del Sistema de Bombeo.
+                    </p>
+                    <ul class="ea-rejilla">${tarjetas}
+                    </ul>
+                    <p class="ea-nota">
+                        <span class="ea-nota-ico" aria-hidden="true"><i class="fas fa-database"></i></span>
+                        <span><strong>Información centralizada</strong>
+                        Inventario maestro y datos operativos de SharePoint</span>
+                    </p>
+                </div>
+            </div>`;
+        document.body.appendChild(el);
+
+        el.querySelectorAll("[data-ea-cerrar]").forEach(b =>
+            b.addEventListener("click", cerrarEstadoActivos));
+        el.addEventListener("click", ev => { if (ev.target === el) cerrarEstadoActivos(); });
+        document.addEventListener("keydown", ev => {
+            if (ev.key === "Escape" && !el.hidden) cerrarEstadoActivos();
+        });
+
+        estadoActivosModal = el;
+        return el;
+    }
+
+    function abrirEstadoActivos() {
+        const el = crearEstadoActivosModal();
+        /* En pantalla completa el navegador solo pinta el subárbol del
+           elemento en fullscreen: el modal se mueve al contenedor activo. */
+        const fs = document.fullscreenElement || document.webkitFullscreenElement;
+        const destino = fs || document.body;
+        if (el.parentNode !== destino) destino.appendChild(el);
+        el.hidden = false;
+        document.body.classList.add("reporte-abierto");
+        const cerrar = el.querySelector("[data-ea-cerrar]");
+        if (cerrar) cerrar.focus();
+    }
+
+    function cerrarEstadoActivos() {
+        if (!estadoActivosModal || estadoActivosModal.hidden) return;
+        estadoActivosModal.hidden = true;
+        document.body.classList.remove("reporte-abierto");
+        const fs = document.fullscreenElement || document.webkitFullscreenElement;
+        if (!fs && estadoActivosModal.parentNode !== document.body) {
+            document.body.appendChild(estadoActivosModal);
+        }
+    }
+
     /* ---------- Tabs (Documentos / Disponibilidad) ---------- */
     function initSistemaTabs(sistemaId) {
         activeSistemaId = sistemaId || activeSistemaId;
@@ -18830,6 +18965,10 @@
            acción que usa el botón del mapa— para que no exista un segundo
            reporte: si el botón del mapa cambia, este cambia con él.
 
+           «Estado Activos» es el acceso al reporte consolidado del inventario
+           de bombas. La vista aún no existe: abre un modal que explica qué
+           hará (ver `abrirEstadoActivos`).
+
            Los destinos con `data-accion` NO llevan `data-tab`, así que el
            conmutador de paneles los ignora. */
         document.querySelectorAll("[data-accion]").forEach(boton => {
@@ -18842,6 +18981,8 @@
                     } else {
                         toast("El reporte no está disponible en este momento.", "error");
                     }
+                } else if (accion === "estado-activos") {
+                    abrirEstadoActivos();
                 }
             });
         });

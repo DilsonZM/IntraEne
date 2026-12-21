@@ -2177,17 +2177,18 @@
                         <h2 id="reporte-titulo">Reporte operativo de líneas de bombeo</h2>
                         <p class="reporte-meta">
                             <span class="reporte-meta-sub">Superintendencia de Energía · Mina Cerrejón</span>
-                            <span class="reporte-head-corte" data-reporte-corte></span>
                         </p>
+                        <p class="reporte-rango" data-reporte-rango></p>
+                        <p class="reporte-cortes" data-reporte-corte></p>
                     </div>
                     <div class="reporte-head-acciones">
-                        <button type="button" class="reporte-btn reporte-btn-secundario reporte-btn-ico" data-reporte-png
+                        <button type="button" class="reporte-btn reporte-btn-ico" data-reporte-png
                                 title="Descargar PNG" aria-label="Descargar PNG">
-                            <i class="fas fa-image" aria-hidden="true"></i><span class="reporte-btn-txt">Descargar PNG</span>
+                            <i class="fas fa-image" aria-hidden="true"></i><span class="reporte-btn-txt">PNG</span>
                         </button>
-                        <button type="button" class="reporte-btn reporte-btn-primario reporte-btn-ico" data-reporte-pdf
+                        <button type="button" class="reporte-btn reporte-btn-ico" data-reporte-pdf
                                 title="Descargar PDF" aria-label="Descargar PDF">
-                            <i class="fas fa-file-pdf" aria-hidden="true"></i><span class="reporte-btn-txt">Descargar PDF</span>
+                            <i class="fas fa-file-pdf" aria-hidden="true"></i><span class="reporte-btn-txt">PDF</span>
                         </button>
                         <button type="button" class="reporte-cerrar" data-reporte-cerrar title="Cerrar" aria-label="Cerrar reporte">
                             <i class="fas fa-times" aria-hidden="true"></i>
@@ -2718,28 +2719,36 @@
 
         const cuerpo = el.querySelector("[data-reporte-cuerpo]");
         const corteEl = el.querySelector("[data-reporte-corte]");
+        const rangoEl = el.querySelector("[data-reporte-rango]");
+        const corteOperativo = corteOperativoEfectivo(periodo);
+        const fechaHoras = datosActuales.fechaRegistroHoras || "";
+        /* Rango exacto consultado (filtros Desde/Hasta). Un solo día se
+           imprime una sola vez, no «21/12/2026 – 21/12/2026». */
+        if (rangoEl) {
+            const desde = diaCompletoReporte(periodo.desde);
+            const hasta = diaCompletoReporte(periodo.hasta);
+            const texto = (desde === hasta) ? desde : (desde + " – " + hasta);
+            rangoEl.innerHTML = `<i class="far fa-calendar-alt" aria-hidden="true"></i>`
+                + `<span>${escapar(texto)}</span>`;
+        }
+        /* Las dos fechas de corte, en la misma línea del encabezado y con
+           etiquetas CORTAS (sin «efectivo» ni «de horas»). */
         if (corteEl) {
-            /* TRES fechas distintas que NO deben confundirse (pedido del
-               cliente): el periodo consultado, el corte operativo efectivo de
-               los estados y el último registro de horas. Antes una sola fecha
-               («última toma registrada») representaba a las tres, y por eso el
-               encabezado decía 16/12 mientras la bitácora ya tenía el 21/12. */
-            const corteOperativo = corteOperativoEfectivo(periodo);
-            const fechaHoras = datosActuales.fechaRegistroHoras || "";
             corteEl.innerHTML = `
-                <span class="reporte-head-fecha" data-rep-fecha-periodo>
-                    <span class="reporte-head-corte-etq">Periodo consultado</span>
-                    <b>${escapar(etiquetaPeriodoActivo())}</b>
+                <span class="reporte-corte-item" data-rep-fecha-corte>
+                    <span class="reporte-corte-etq">Corte operativo:</span>
+                    <b>${escapar(corteOperativo ? diaCompletoReporte(corteOperativo) : "—")}</b>
                 </span>
-                <span class="reporte-head-fecha" data-rep-fecha-corte>
-                    <span class="reporte-head-corte-etq">Corte operativo efectivo</span>
-                    <b>${escapar(corteOperativo ? diaCortoReporte(corteOperativo) : "—")}</b>
-                </span>
-                <span class="reporte-head-fecha" data-rep-fecha-horas>
-                    <span class="reporte-head-corte-etq">Último registro de horas</span>
-                    <b>${escapar(fechaHoras ? diaCortoReporte(fechaHoras) : "—")}</b>
+                <span class="reporte-corte-item" data-rep-fecha-horas>
+                    <span class="reporte-corte-etq">Último registro:</span>
+                    <b>${escapar(fechaHoras ? diaCompletoReporte(fechaHoras) : "—")}</b>
                 </span>`;
         }
+        /* TRES fechas distintas que NO deben confundirse (pedido del
+           cliente): el periodo consultado (rango), el corte operativo y el
+           último registro de horas. Antes una sola fecha («última toma
+           registrada») representaba a las tres, y por eso el encabezado decía
+           16/12 mientras la bitácora ya tenía el 21/12. */
         cuerpo.innerHTML = datosActuales.lineas.length
             ? vistaHtml(global, secciones, tendencia, filtros, periodoDatos)
             : `<p class="reporte-vacio">[POR DEFINIR] No hay líneas completas configuradas.</p>`;
@@ -3023,6 +3032,13 @@
         const p = String(iso || "").split("-");
         if (p.length !== 3) return "—";
         return p[2] + "/" + p[1];
+    }
+
+    /* Fecha completa dd/mm/aaaa para la cabecera del reporte y su exportación. */
+    function diaCompletoReporte(iso) {
+        const p = String(iso || "").split("-");
+        if (p.length !== 3) return "—";
+        return p[2] + "/" + p[1] + "/" + p[0];
     }
 
     /* ------------------------------------------------------------
@@ -4117,6 +4133,12 @@
             fechaPeriodo: etiquetaPeriodoActivo(),
             fechaCorteOperativo: corteOperativoEfectivo(periodo),
             fechaRegistroHoras: datosActuales.fechaRegistroHoras || "",
+            /* Rango exacto de fechas consultado (Desde – Hasta), en
+               dd/mm/aaaa, para la cabecera del PNG/PDF. */
+            rangoDesde: periodo.desde || "",
+            rangoHasta: periodo.hasta || "",
+            rangoTexto: (periodo.desde ? diaCompletoReporte(periodo.desde) : "—")
+                + " – " + (periodo.hasta ? diaCompletoReporte(periodo.hasta) : "—"),
             area: textoArea(filtros.area),
             tajos: textoTajos(),
             lineas: textoLineas(),
@@ -4407,39 +4429,64 @@
             ctx.textAlign = "left";
         };
 
-        /* --- Cabecera completa (la que el visor delega al encabezado) --- */
-        let y = PAD + 6;
-        ctx.fillStyle = COLORES.texto;
+        /* --- Cabecera corporativa (misma identidad que la pantalla) ---
+           Fondo blanco, título en el turquesa del botón Mapa y textos
+           oscuros. Debajo: subtítulo, rango consultado y, en la misma línea,
+           el corte operativo y el último registro. Sin fondos de color. */
+        const ACENTO = "#00AFAA";
+        const altoBanda = 92;
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(0, 0, W, altoBanda);
+
+        let y = PAD - 22;
+        ctx.fillStyle = ACENTO;
         ctx.font = "700 21px " + FUENTE;
         ctx.fillText(d.titulo, PAD, y);
-        y += 22;
-        ctx.font = "400 12px " + FUENTE;
-        ctx.fillStyle = COLORES.suave;
+        y += 20;
+        ctx.font = "400 11.5px " + FUENTE;
+        ctx.fillStyle = "#4D6070";
         ctx.fillText("Superintendencia de Energía · Mina Cerrejón", PAD, y);
+        y += 21;
+        ctx.font = "700 12.5px " + FUENTE;
+        ctx.fillStyle = "#101C26";
+        ctx.fillText(d.rangoTexto, PAD, y);
+        y += 18;
 
-        ctx.font = "700 9px " + FUENTE;
-        ctx.fillStyle = COLORES.suave;
-        derecha("CORTE OPERATIVO EFECTIVO", W - PAD, y - 18);
-        ctx.font = "700 16px " + FUENTE;
-        ctx.fillStyle = COLORES.texto;
-        derecha(d.fechaCorteOperativo || "—", W - PAD, y - 2);
-        ctx.font = "400 9.5px " + FUENTE;
-        ctx.fillStyle = COLORES.suave;
-        derecha("último registro de horas: " + (d.fechaRegistroHoras || "—"),
-            W - PAD, y + 13);
+        /* Corte operativo y último registro en la misma línea, etiquetas
+           cortas como en pantalla. */
+        const etqCorte = "Corte operativo:";
+        ctx.font = "400 10.5px " + FUENTE;
+        ctx.fillStyle = "#6b7c8a";
+        ctx.fillText(etqCorte, PAD, y);
+        const anchoCorte = ctx.measureText(etqCorte).width;
+        const txtCorte = d.fechaCorteOperativo ? diaCompletoReporte(d.fechaCorteOperativo) : "—";
+        ctx.font = "700 11px " + FUENTE;
+        ctx.fillStyle = "#101C26";
+        ctx.fillText(txtCorte, PAD + anchoCorte + 5, y);
+        const anchoFechaCorte = ctx.measureText(txtCorte).width;
 
-        /* La divisoria baja 9 px: antes pasaba por encima de la tercera línea
-           del bloque de fechas. */
-        y += 24;
-        ctx.strokeStyle = COLORES.azul;
-        ctx.lineWidth = 2;
+        const xHoras = PAD + anchoCorte + anchoFechaCorte + 26;
+        const etqHoras = "Último registro:";
+        ctx.font = "400 10.5px " + FUENTE;
+        ctx.fillStyle = "#6b7c8a";
+        ctx.fillText(etqHoras, xHoras, y);
+        const anchoHoras = ctx.measureText(etqHoras).width;
+        ctx.font = "700 11px " + FUENTE;
+        ctx.fillStyle = "#101C26";
+        ctx.fillText(d.fechaRegistroHoras ? diaCompletoReporte(d.fechaRegistroHoras) : "—",
+            xHoras + anchoHoras + 5, y);
+
+        /* Línea divisoria gris claro debajo del encabezado. */
+        ctx.strokeStyle = "#DDE4E9";
+        ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(PAD, y);
-        ctx.lineTo(W - PAD, y);
+        ctx.moveTo(PAD, altoBanda);
+        ctx.lineTo(W - PAD, altoBanda);
         ctx.stroke();
 
+        y = altoBanda + 18;
+
         /* Filtros aplicados: se imprimen porque el visor no los exporta. */
-        y += 14;
         ctx.font = "400 10.5px " + FUENTE;
         ctx.fillStyle = COLORES.suave;
         ctx.fillText("Área: " + d.area + "     ·     Tajos: " + d.tajos, PAD, y);
@@ -4448,11 +4495,7 @@
         ctx.fillStyle = COLORES.suave;
         ctx.font = "400 10.5px " + FUENTE;
         ctx.fillText("Líneas: " + d.lineas, PAD, y);
-        y += 14;
-        ctx.fillStyle = COLORES.azul;
-        ctx.font = "600 10.5px " + FUENTE;
-        ctx.fillText("Periodo consultado: " + d.periodo, PAD, y);
-        y += 18;
+        y += 16;
 
         /* --- Cinco tarjetas: totales, operativas, standby, uso y disponibilidad --- */
         const principales = [
@@ -4559,7 +4602,7 @@
 
         cv.__cortes = [];
 
-        /* Encabezado de columnas: una sola vez, comun a las dos zonas. */
+        /* Encabezado de columnas: color nativo de la tabla (#F4F7F9). */
         ctx.fillStyle = "#F4F7F9";
         ctx.fillRect(PAD, y, anchoTabla, FILA);
         ctx.fillStyle = "#4D6070";

@@ -11182,3 +11182,253 @@ body.reporte-abierto { overflow: hidden; }
     .rep-col-tajo { min-width: 132px; }
     .rep-tabla thead th { font-size: .56rem; letter-spacing: .02em; }
 }
+
+/* ============================================================
+   ESTADO DE ACTIVOS — modal informativo (en construcción)
+   Acceso directo en la barra del Sistema de Bombeo, después de
+   «Reporte Sistema». Reutiliza .reporte-overlay/.reporte-cerrar y
+   usa verde petróleo #075E59 como color principal.
+   Seis tarjetas: 3x2 escritorio · 2x3 iPad vertical · 1 móvil.
+   ============================================================ */
+.ea-modal {
+    width: min(940px, 100%);
+    max-height: 92dvh;
+    border-radius: 14px;
+}
+
+/* --- Encabezado --- */
+.ea-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 13px 20px 11px;
+    border-bottom: 1px solid #EDEDED;
+    background: #fff;
+}
+.ea-titulo {
+    margin: 0;
+    font-size: 1.12rem;
+    font-weight: 700;
+    letter-spacing: -.01em;
+    color: #101C26;
+}
+.ea-sub {
+    margin: 3px 0 0;
+    font-size: .72rem;
+    color: #6b7c8a;
+}
+.ea-head-acciones {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 0 0 auto;
+}
+.ea-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(7, 94, 89, .10);
+    color: #075E59;
+    font-size: .68rem;
+    font-weight: 700;
+    letter-spacing: .01em;
+    white-space: nowrap;
+}
+.ea-badge .fas { font-size: .72rem; }
+
+/* --- Cuerpo --- */
+.ea-cuerpo {
+    padding: 14px 20px 15px;
+    background: #fff;
+    overflow-y: auto;
+}
+.ea-intro {
+    margin: 0 0 11px;
+    font-size: .82rem;
+    line-height: 1.5;
+    color: #33424E;
+}
+
+/* --- Rejilla de las seis tarjetas ---
+   `align-items: stretch` (por defecto en grid) + `height: 100%` en la
+   tarjeta mantienen las seis del mismo alto aunque el texto ocupe una
+   línea más en una de ellas. */
+.ea-rejilla {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 9px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.ea-tarjeta {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+    height: 100%;
+    padding: 10px 12px 11px;
+    border: 1px solid #E3E8EF;
+    border-radius: 10px;
+    background: #FBFCFC;
+}
+.ea-tarjeta-ico {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    background: rgba(7, 94, 89, .10);
+    color: #075E59;
+    font-size: .74rem;
+}
+.ea-tarjeta-titulo {
+    margin: 0;
+    font-size: .77rem;
+    font-weight: 700;
+    letter-spacing: -.005em;
+    color: #101C26;
+}
+.ea-tarjeta-texto {
+    margin: 0;
+    font-size: .71rem;
+    line-height: 1.45;
+    color: #5B6675;
+}
+
+/* --- Nota de fuente --- */
+.ea-nota {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    margin: 11px 0 0;
+    padding: 9px 12px;
+    border: 1px solid #E3E8EF;
+    border-radius: 10px;
+    background: #F7F9FB;
+    font-size: .71rem;
+    line-height: 1.45;
+    color: #5B6675;
+}
+.ea-nota-ico {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    background: rgba(7, 94, 89, .10);
+    color: #075E59;
+    font-size: .7rem;
+}
+.ea-nota strong { display: block; color: #101C26; font-weight: 700; }
+
+/* --- Responsive: iPad vertical (2x3) y móvil (1 columna) --- */
+@media (max-width: 900px) {
+    .ea-rejilla { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+    .ea-modal { width: 100%; max-height: 94dvh; }
+    .ea-head { padding: 13px 14px 11px; }
+    .ea-cuerpo { padding: 13px 14px 16px; }
+    .ea-rejilla { grid-template-columns: 1fr; }
+    .ea-badge { font-size: .64rem; padding: 3px 8px; }
+    .ea-titulo { font-size: 1.02rem; }
+}
+
+/* ============================================================
+   REPORTE OPERATIVO — CABECERA EJECUTIVA
+   Fondo blanco, textos oscuros y el turquesa corporativo (#00AFAA,
+   el mismo del botón Mapa) SOLO en el título. Sin fondos de color,
+   sin degradados y sin tarjetas para las fechas.
+   ============================================================ */
+.reporte-head {
+    background: #fff;
+    border-bottom: 0;
+    align-items: center;
+    padding: 14px 20px 12px;
+}
+.reporte-head-txt h2 {
+    color: var(--bm-acento, #00AFAA);
+    font-size: 1.06rem;
+    letter-spacing: -.01em;
+}
+.reporte-meta-sub {
+    display: block;
+    margin-top: 2px;
+    font-size: .7rem;
+    color: #4D6070;
+}
+.reporte-rango {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    margin: 8px 0 0;
+    font-size: .78rem;
+    font-weight: 700;
+    letter-spacing: .01em;
+    color: #101C26;
+    font-variant-numeric: tabular-nums;
+}
+.reporte-rango .far { font-size: .8rem; color: #6b7c8a; }
+
+/* Corte operativo y último registro en la misma línea. */
+.reporte-cortes {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 16px;
+    margin: 5px 0 0;
+}
+.reporte-corte-item {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+    white-space: nowrap;
+}
+.reporte-corte-etq {
+    font-size: .68rem;
+    color: #6b7c8a;
+}
+.reporte-corte-item b {
+    font-size: .72rem;
+    font-weight: 700;
+    color: #33424E;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Línea divisoria gris claro entre el encabezado y los filtros. */
+.reporte-barra {
+    border-top: 1px solid #E3E8EF;
+}
+
+/* Botones del encabezado: blancos con borde discreto. */
+.reporte-head-acciones .reporte-btn {
+    background: #fff;
+    border: 1px solid #D6DEE4;
+    color: #33424E;
+    font-weight: 600;
+    padding: 6px 12px;
+}
+.reporte-head-acciones .reporte-btn:hover {
+    background: #F4F7F9;
+    border-color: #B9C6CE;
+    color: #101C26;
+}
+.reporte-head-acciones .reporte-btn:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+    .reporte-head { padding: 12px 14px 11px; }
+    .reporte-head-txt h2 { font-size: .98rem; }
+    .reporte-rango { font-size: .74rem; }
+    .reporte-head-acciones .reporte-btn-txt { display: none; }
+    .reporte-head-acciones .reporte-btn { padding: 6px 9px; }
+}
