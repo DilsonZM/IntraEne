@@ -2451,6 +2451,11 @@
                no afirmar "sin reporte" cuando en realidad nunca se reportó. */
             estadoOrigen: item.EstadoOrigen || "lista",
             estadoFecha: item.EstadoFecha || null,
+            /* Condicion administrativa de la fila (BomEstaciones.Estado antes
+               de aplicar el estado operativo vigente). «en proceso» = pendiente
+               de comisionamiento; «disponible» = lista. El reporte la necesita
+               para no confundir la condicion con el estado operativo. */
+            estadoLista: item.EstadoEstacion != null ? String(item.EstadoEstacion) : "",
             estadoTurno: item.EstadoTurno || "",
             estadoMotivo: item.EstadoMotivo || "",
             estadoMotivoTexto: item.EstadoMotivoTexto || "",
@@ -3587,10 +3592,14 @@
         </article>`;
     }
 
-    /* Una tarjeta KPI. `clave` es la clave canónica del estado. */
-    function kpiTarjeta(clave, etiqueta, valor, total) {
+    /* Una tarjeta KPI. `clave` es la clave canónica del estado.
+       `paletaOpcional` permite pintar una tarjeta con el color de otro
+       estado (lo usa «Sin reporte», que no tiene color propio). */
+    function kpiTarjeta(clave, etiqueta, valor, total, paletaOpcional) {
         const paleta = (CONFIG.temaEstados || {});
-        const p = paleta[clave === "en proceso" ? "enProceso" : clave] || paleta.enProceso;
+        const p = paletaOpcional
+            || paleta[clave === "en proceso" ? "enProceso" : clave]
+            || paleta.enProceso;
         const pct = total ? Math.round((valor / total) * 100) : 0;
         const esDown = clave === "down";
         const esCero = valor === 0;
@@ -3634,26 +3643,44 @@
         }
 
         /* Las estaciones se cuentan sobre lo que se muestra (siempre todas).
-           Las líneas, sobre las LÍNEAS FÍSICAS REALES: los grupos de pistas
-           declarados en CONFIG.geometria.corredores[].grupos. En Tabaco son
-           9 pistas pero solo 3 tuberías (3 bombas en serie por línea), así
-           que el contador dice 3, no 9. El mapa sigue dibujando las 9.
+           Las líneas, sobre las LÍNEAS COMPLETAS de `CONFIG.lineasCompletas`
+           —la MISMA definición, agrupación y universo que el reporte
+           operativo (`ReporteBombeo.lineasCompletas`)—. Antes se contaban
+           las "pistas" de `getLineasLogicas()`: 33 tramos sueltos que no son
+           líneas, así que el Inicio decía 33 y el reporte 30 y no había forma
+           de que coincidieran. El mapa sigue dibujando una pista por bomba.
 
-           FILTRO Indicador: solo cuentan las bombas con la casilla marcada
-           y, por tanto, solo las líneas que tienen al menos una de esas
-           bombas. Las que están en proyecto se ven en el mapa pero no
-           ensucian el indicador de disponibilidad. */
+           FILTRO Indicador: solo cuentan las bombas con la casilla marcada.
+           Las que están en proyecto se ven en el mapa pero no ensucian el
+           indicador de disponibilidad. */
         const stations = getEstacionesIndicador();
-        const idsIndicador = getIdsPistasIndicador();
-        const allLines = getLineasLogicas().filter(L =>
-            L.pistas.some(p => idsIndicador.has(p.id)));
         const allStations = getEstacionesIndicador();
+
+        /* Universo de líneas: el del reporte. Si el módulo no está cargado
+           (página sin reporte.js) se cae al conteo anterior para no dejar la
+           sección vacía. */
+        const lineasReporte = (window.ReporteBombeo
+            && typeof window.ReporteBombeo.lineasCompletas === "function")
+            ? window.ReporteBombeo.lineasCompletas()
+            : null;
+        const allLines = lineasReporte || getLineasLogicas().filter(L => {
+            const idsIndicador = getIdsPistasIndicador();
+            return L.pistas.some(p => idsIndicador.has(p.id));
+        });
 
         /* Conteo por estado CANÓNICO: se normaliza cada fila para que los
            alias heredados (alerta, fuera-servicio, mantenimiento...) cuenten
-           en su estado real y la suma de las 4 tarjetas dé el total. */
+           en su estado real y la suma de las tarjetas dé el total. */
         const contar = (items, canonico) => (items || [])
             .filter(x => normalizarEstado(x && x.estado) === canonico).length;
+
+        /* Las líneas completas YA traen el estado canónico resuelto por el
+           reporte (`consolidarEstadoLinea`), incluido «sin estado». No se
+           pasa por `normalizarEstado` porque esa función convierte en Down
+           todo valor desconocido y aquí «sin estado» es un valor legítimo:
+           es la línea sin ninguna bomba con estado conocido. */
+        const contarLinea = (items, canonico) => (items || [])
+            .filter(x => String((x && x.estado) || "") === canonico).length;
 
         const totalEst = allStations.length;
         const totalLin = allLines.length;
@@ -3674,8 +3701,27 @@
 
         contEst.innerHTML = orden.map(o =>
             kpiTarjeta(o.clave, o.etiqueta, contar(stations, o.clave), totalEst)).join("");
-        contLin.innerHTML = orden.map(o =>
-            kpiTarjeta(o.clave, o.etiqueta, contar(allLines, o.clave), totalLin)).join("");
+
+        /* Las líneas llevan una quinta tarjeta: «Sin reporte». El reporte
+           operativo clasifica así a la línea que no tiene ninguna bomba con
+           estado conocido. Sin esta tarjeta el Inicio no podría sumar su
+           total y las dos vistas volverían a discrepar. La tarjeta se pinta
+           SOLO si hay líneas en ese estado: con las 51 bombas cargadas ya no
+           queda ninguna y un «Sin reporte 0» sobraba. */
+        const tarjetasLin = orden.map(o =>
+            kpiTarjeta(o.clave, o.etiqueta, contarLinea(allLines, o.clave), totalLin));
+        const sinReporte = totalLin - orden.reduce((n, o) =>
+            n + contarLinea(allLines, o.clave), 0);
+        if (sinReporte > 0) {
+            tarjetasLin.push(kpiTarjeta("en proceso", "Sin reporte", sinReporte, totalLin,
+                CONFIG.temaEstados && CONFIG.temaEstados.enProceso));
+        }
+        contLin.innerHTML = tarjetasLin.join("");
+        /* La rejilla se adapta al número de tarjetas: las líneas llevan 5
+           (las 4 de estado + «Sin reporte») y las bombas 4. Sin esto la
+           quinta quedaría sola en una segunda fila. */
+        contLin.setAttribute("data-n", String(tarjetasLin.length));
+        contEst.setAttribute("data-n", String(orden.length));
 
         /* "N en total" de cada encabezado de sección. */
         const tEst = document.querySelector("[data-total-estaciones]");

@@ -3265,6 +3265,13 @@ body.mapa-disponibilidad-activo .back-to-top { display: none !important; }
     gap: 12px;
 }
 
+/* La sección de Líneas tiene CINCO tarjetas (las cuatro de estado + «Sin
+   reporte»). El número lo pone el render en `data-n`; así la rejilla se
+   adapta sola y la quinta no queda sola en una segunda fila. */
+.bombeo-cards[data-n="5"] {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
 /* ---------- Tarjeta KPI ----------
    Deliberadamente compacta: el encabezado comparte pantalla con el mapa y
    cada píxel de alto que cede aquí se lo queda el mapa. */
@@ -3733,10 +3740,13 @@ body.mapa-disponibilidad-activo .back-to-top { display: none !important; }
     /* La tarjeta oscura pasa debajo de las secciones. */
     .bombeo-grid { grid-template-columns: minmax(0, 1fr); }
     .bm-dw { height: auto; }
+    /* Cinco tarjetas en una fila no caben: pasan a 3 + 2. */
+    .bombeo-cards[data-n="5"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 700px) {
     /* Dos tarjetas por fila. */
-    .bombeo-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .bombeo-cards,
+    .bombeo-cards[data-n="5"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .bombeo-encabezado { padding: 14px; border-radius: 18px; }
     .bombeo-kpi-num b { font-size: 30px; }
     .bombeo-tab { padding: 8px 14px; font-size: .82rem; }
@@ -9384,6 +9394,26 @@ body.reporte-abierto { overflow: hidden; }
     gap: 5px;
     font-size: .72rem;
     color: #6b7c8a;
+}
+
+/* Tres fechas distintas en el encabezado: periodo consultado, corte
+   operativo efectivo y último registro de horas. Van en una sola línea
+   compacta que se reparte en varias filas si no cabe (responsive). */
+.reporte-head-fecha {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+    white-space: nowrap;
+}
+.reporte-head-fecha + .reporte-head-fecha::before {
+    content: "·";
+    color: #C3CBD2;
+    margin-right: 3px;
+}
+.reporte-head-fecha b {
+    font-size: .74rem;
+    color: #101C26;
+    font-variant-numeric: tabular-nums;
 }
 .reporte-head-corte-etq {
     font-size: .56rem;

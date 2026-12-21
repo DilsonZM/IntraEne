@@ -290,6 +290,11 @@
                 bombasCompartidas: def.bombasCompartidas || null,
                 equipos,
                 totalBombas: equipos.length,
+                /* Causa INTERNA de la ausencia de estado. Se conserva para
+                   poder explicar por qué una línea queda «Sin reporte» sin
+                   inventar un estado ni bajarla a 0 %: hoy las 7 líneas sin
+                   bombas son las que el KMZ declara sin estación asignada. */
+                causaSinEstado: equipos.length ? "" : "Sin bombas asociadas",
                 estado: estadoLinea,
                 areaId: area ? area.id : "SIN",
                 area: area ? area.nombre : (CFG().areaSinClasificar || "Por clasificar")
@@ -910,6 +915,134 @@
         return acc;
     }
 
+    /* ------------------------------------------------------------
+       3.1.b ESTADO OPERATIVO AL CORTE — fuente de VERDAD
+       ------------------------------------------------------------
+       El estado de una linea NO sale de `BomRegistrosForm`. Ese registro
+       solo existe cuando alguien cierra el turno de horas, asi que una
+       bomba que cambia de estado hoy (evento en `BomBitacoraEstados`) no
+       aparecia en el reporte hasta que se cerraran las horas: el corte se
+       quedaba congelado en la ultima fecha con horas (16/12) mientras el
+       mapa ya mostraba el estado del 21/12.
+
+       Fuentes, por orden de evidencia:
+         1. `BomBitacoraEstados` — eventos de estado, append-only, con
+            FECHA_HORA. Es el registro del cambio real.
+         2. `BomRegistrosForm` — el cierre del turno TAMBIEN es un reporte de
+            estado; su instante real de captura es `Created`.
+         3. `BomEstaciones.Estado` — la condicion administrativa de la fila.
+            Se usa SOLO cuando no hay ninguna evidencia fechada de la bomba
+            (p. ej. `en proceso`, que no se reporta en la bitacora). Asi una
+            bomba con historico no «revive» con el estado base de la lista.
+
+       Para un corte historico se toma, por bomba, la evidencia mas reciente
+       cuya FECHA EN BOGOTA sea <= corte. Si el ultimo evento es anterior al
+       rango, se usa como ANTECEDENTE para reconstruir el estado al corte
+       (no entra en los ponderados de Uso y Disponibilidad del periodo, que
+       siguen saliendo de la serie de horas).
+
+       El corte operativo efectivo es `min(Hasta, hoy)`: nunca se reconstruye
+       un estado con fechas que todavia no existen.
+       ------------------------------------------------------------ */
+
+    /* Día calendario en Bogotá de un instante ISO. "" si no es parseable. */
+    function diaBogotaDe(iso) {
+        const t = new Date(String(iso || "")).getTime();
+        if (isNaN(t)) return "";
+        try {
+            return new Intl.DateTimeFormat("en-CA", {
+                timeZone: "America/Bogota",
+                year: "numeric", month: "2-digit", day: "2-digit"
+            }).format(new Date(t));
+        } catch (e) {
+            return "";
+        }
+    }
+
+    /* Corte operativo efectivo del rango: min(Hasta, hoy) en fecha Bogotá. */
+    function corteOperativoEfectivo(ventana) {
+        const hoy = hoyBogota();
+        const hasta = String((ventana && ventana.hasta) || "").slice(0, 10);
+        if (!hasta) return hoy;
+        return hasta < hoy ? hasta : hoy;
+    }
+
+    /* Evidencia de estado por bomba, acumulada en `estadosAlCorte`:
+         { porBomba: { <codigo>: [{ estado, dia, ts }] }, baseLista: {...} }
+       Se construye UNA vez por carga (no por render). */
+    let evidenciasEstado = null;
+
+    function construirEvidenciasEstado(registros, eventosBitacora) {
+        const porBomba = new Map();
+        const push = (codigo, estado, instante) => {
+            const cod = String(codigo || "").trim();
+            const est = normalizarEstadoBomba(estado);
+            const ts = new Date(String(instante || "")).getTime();
+            if (!cod || !est || est === "sin estado" || isNaN(ts)) return;
+            const dia = diaBogotaDe(instante);
+            if (!dia) return;
+            if (!porBomba.has(cod)) porBomba.set(cod, []);
+            porBomba.get(cod).push({ estado: est, dia: dia, ts: ts });
+        };
+
+        /* 1) Bitácora: el cambio de estado reportado. */
+        (eventosBitacora || []).forEach(e => push(e.bomba, e.estado, e.cuando));
+
+        /* 2) Formulario: el cierre de turno también fija estado. */
+        (registros || []).forEach(r => {
+            const instante = r.creado || r.fecha;
+            push(r.estacionId, r.estadoActual, instante);
+        });
+
+        porBomba.forEach(lista => lista.sort((a, b) => a.ts - b.ts));
+
+        /* 3) Condición administrativa de BomEstaciones (solo respaldo sin
+              evidencia fechada). `EstadoEstacion` es el `Estado` ORIGINAL de
+              la fila; `est.estado` ya viene pisado con el estado operativo
+              vigente, así que usarlo aquí convertiría el respaldo en circular
+              (una bomba «en proceso» sin reportes parecería operativa). */
+        const baseLista = {};
+        estacionesDelMapa().forEach(est => {
+            const cod = String(est.id || "").trim();
+            if (!cod) return;
+            const crudo = est.estadoLista != null && String(est.estadoLista).trim() !== ""
+                ? est.estadoLista : est.estado;
+            baseLista[cod] = normalizarEstadoBomba(crudo);
+        });
+
+        return { porBomba, baseLista };
+    }
+
+    /* Estado de una bomba al corte. "" cuando no hay ninguna evidencia. */
+    function estadoBombaAlCorte(codigo, corte) {
+        if (!evidenciasEstado) return "";
+        const cod = String(codigo || "").trim();
+        const lista = evidenciasEstado.porBomba.get(cod) || [];
+        let pick = null;
+        for (let k = 0; k < lista.length; k++) {
+            if (lista[k].dia <= corte) pick = lista[k];
+        }
+        if (pick) return pick.estado;
+        /* Sin evidencia fechada se usa la condición vigente de `BomEstaciones`
+           SOLO cuando el corte es el actual: es una foto de hoy, no un dato
+           histórico, y aplicarla a un periodo pasado inventaría un estado que
+           entonces no se conocía. */
+        const corteActual = corte >= hoyBogota();
+        if (!corteActual) return "";
+        /* El corte histórico no cambia: cuando hay evidencia fechada, esa
+           manda (ver `pick` arriba). */
+        const base = evidenciasEstado.baseLista[cod] || "";
+        return base && base !== "sin estado" ? base : "";
+    }
+
+    /* Estado consolidado de la línea al corte, con la MISMA regla que usa el
+       Inicio y el resto de la app (`consolidarEstadoLinea`). */
+    function estadoLineaAlCorte(linea, corte) {
+        if (!linea || !linea.equipos || !linea.equipos.length) return "sin estado";
+        const estados = linea.equipos.map(e => estadoBombaAlCorte(e.codigo, corte));
+        return consolidarEstadoLinea(estados);
+    }
+
     /* Construye la tabla completa (por zona/tajo y total) para el periodo
        filtrado. Devuelve la MISMA forma que `agregar(lineas)` para que la
        vista y la exportacion no necesiten dos caminos. */
@@ -999,28 +1132,24 @@
             });
         });
 
-        /* 3) Grupo B: ULTIMO ESTADO CONOCIDO POR LINEA hasta la fecha Hasta.
-              Regla confirmada por el cliente: si una linea se reporto el 10 y
-              luego no se ha reportado, se conserva lo que dejo el 10. Cada
-              linea toma su ultima toma conocida con fecha <= Hasta (nunca
-              datos posteriores). El estado NO se suma ni se promedia entre
-              dias: se sobrescribe con la toma mas reciente de ESA linea.
-              Una linea sin ninguna toma hasta Hasta queda como «Sin reporte». */
-        const estadoEnCorte = new Map();
-        let fechaUltimoCorte = "";
-        (serie || []).forEach(corte => {
-            if (hasta && corte.fecha > hasta) return;
-            let aporto = false;
-            corte.lineas.forEach(l => {
-                if (!lineaDelCorteEnAlcance(l, f) || !indiceLinea.has(l.id)) return;
-                estadoEnCorte.set(l.id, l.estado);
-                aporto = true;
-            });
-            if (aporto && corte.fecha > fechaUltimoCorte) fechaUltimoCorte = corte.fecha;
-        });
+        /* 3) Grupo B: ESTADO OPERATIVO AL CORTE EFECTIVO.
+              Ya NO se toma de la serie de horas (`BomRegistrosForm`): esa
+              fuente solo tiene filas cuando alguien cierra el turno, así que
+              el corte quedaba congelado en la última fecha con horas
+              (16/12) mientras la bitácora ya tenía movimientos del 21/12.
 
+              El corte operativo efectivo es `min(Hasta, hoy)`. Cada línea
+              toma el estado consolidado de sus bombas con la evidencia más
+              reciente con fecha <= corte (bitácora → formulario → condición
+              administrativa «en proceso»). Si el último evento es anterior a
+              `Desde`, se usa como ANTECEDENTE: reconstruye el estado al corte
+              sin entrar en los ponderados del periodo.
+              Una línea sin ninguna evidencia hasta el corte queda «Sin
+              reporte» (y las que no tienen bombas asociadas, también). */
+        const corteOperativo = corteOperativoEfectivo(ventana);
+        let fechaUltimoCorte = "";
         universo.forEach(l => {
-            const estado = estadoEnCorte.has(l.id) ? estadoEnCorte.get(l.id) : "sin estado";
+            const estado = estadoLineaAlCorte(l, corteOperativo);
             const fila = filaDe(l);
             const grupo = grupoDe(l);
             [global, grupo.total, fila].forEach(acc => {
@@ -1034,6 +1163,21 @@
                 }
             });
         });
+        /* Fecha visible del corte: el movimiento más reciente que realmente
+           se usó para reconstruir el estado, acotado al corte efectivo. */
+        if (evidenciasEstado) {
+            universo.forEach(l => {
+                (l.equipos || []).forEach(e => {
+                    const lista = evidenciasEstado.porBomba.get(String(e.codigo || "")) || [];
+                    for (let k = lista.length - 1; k >= 0; k--) {
+                        if (lista[k].dia <= corteOperativo) {
+                            if (lista[k].dia > fechaUltimoCorte) fechaUltimoCorte = lista[k].dia;
+                            break;
+                        }
+                    }
+                });
+            });
+        }
 
         /* 4) Cierre: porcentajes desde sus propios numeradores.
               Las zonas y los tajos se conservan por su UNIVERSO de lineas, no
@@ -1858,7 +2002,7 @@
            `BomMapaEstaciones`. */
         const generado = ahoraTexto();
 
-        const terminar = (serie, aviso, dispPorBomba, fechaDisp) => {
+        const terminar = (serie, aviso, dispPorBomba, fechaDisp, fechaHoras) => {
             if (miPeticion !== peticion) return;
             cargando = false;
             /* Se resuelven aquí, con `catalogo` ya construido. */
@@ -1868,6 +2012,11 @@
                 lineas,
                 generado,
                 fechaCorte,
+                /* Última fecha con REGISTRO DE HORAS. Es una fecha distinta
+                   del corte operativo (que sale de los eventos de estado):
+                   el encabezado las muestra por separado para no dar a
+                   entender que el estado de las líneas es de ese día. */
+                fechaRegistroHoras: fechaHoras || "",
                 serie: serie || [],
                 dispPorBomba: dispPorBomba || new Map(),
                 fechaDisponibilidad: fechaDisp || "",
@@ -1880,29 +2029,40 @@
 
         const api = window.SPApi;
         if (!api || typeof api.getHistoricoForm !== "function" || !api.puedeConsultar || !api.puedeConsultar()) {
-            terminar([], "Sin conexión con SharePoint: la tendencia no puede reconstruirse.", null, "");
+            evidenciasEstado = construirEvidenciasEstado([], []);
+            terminar([], "Sin conexión con SharePoint: la tendencia no puede reconstruirse.", null, "", "");
             return;
         }
 
         /* La serie histórica sale del registro diario real, NO de los cortes
            que genera este reporte. Así octubre y noviembre aparecen sin que
-           nadie tenga que haber abierto el informe antes. */
-        const indicesP = indicesHistoricos(estacionesDelMapa(), {});
+           nadie tenga que haber abierto el informe antes.
+
+           La BITÁCORA DE ESTADOS se lee en paralelo: es la fuente del estado
+           operativo al corte (ver 3.1.b). Si falla, el reporte sigue
+           funcionando con el formulario y la condición de BomEstaciones. */
+        const leerBitacora = (typeof api.getHistorialBitacoraEstados === "function")
+            ? api.getHistorialBitacoraEstados().catch(() => [])
+            : Promise.resolve([]);
         Promise.all([
             api.getHistoricoForm().catch(error => ({ error })),
             (typeof api.getMapaEstaciones === "function"
                 ? api.getMapaEstaciones().catch(() => ({}))
-                : Promise.resolve({}))
-        ]).then(([registros, mapaEstaciones]) => {
+                : Promise.resolve({})),
+            leerBitacora
+        ]).then(([registros, mapaEstaciones, bitacora]) => {
             if (miPeticion !== peticion) return;
             if (registros && registros.error) {
                 terminar([], "No se pudo leer el registro diario: " +
                     (registros.error.message || "error desconocido") +
-                    ". La tendencia no está disponible.", null, "");
+                    ". La tendencia no está disponible.", null, "", "");
                 return;
             }
             const indices = indicesHistoricos(estacionesDelMapa(), mapaEstaciones || {});
             const serie = seriesHistoricas(registros, indices);
+
+            /* Evidencia de estado por bomba: bitácora + formulario + base. */
+            evidenciasEstado = construirEvidenciasEstado(registros, bitacora);
 
             /* Disponibilidad por bomba: sale de las HORAS del último reporte
                diario válido de cada bomba física. Es independiente del estado
@@ -1929,10 +2089,11 @@
                         "El último dato disponible es del " + diaCorto(rango.hasta) + ".";
                 }
             }
-            terminar(serie, aviso, dispPorBomba, fechaDisp);
+            terminar(serie, aviso, dispPorBomba, fechaDisp,
+                rango && rango.hasta ? rango.hasta : "");
         }).catch(error => {
             console.warn("[Reporte] Serie histórica: " + (error && error.message ? error.message : error));
-            terminar([], "No se pudo consultar el registro diario. La tendencia no está disponible.", null, "");
+            terminar([], "No se pudo consultar el registro diario. La tendencia no está disponible.", null, "", "");
         });
     }
 
@@ -2558,14 +2719,26 @@
         const cuerpo = el.querySelector("[data-reporte-cuerpo]");
         const corteEl = el.querySelector("[data-reporte-corte]");
         if (corteEl) {
-            /* UNA sola fecha de corte, la del ultimo corte disponible dentro
-               del periodo consultado: es la que usan la tabla, los KPIs y las
-               exportaciones. Antes el encabezado mostraba la fecha del estado
-               actual (BomEstaciones) y no coincidia con la tabla. */
-            const cortePeriodo = periodoDatos.fechaUltimoCorte || "";
-            corteEl.innerHTML = `<span class="reporte-head-corte-etq">Última toma registrada</span>
-                <b>${escapar(cortePeriodo || "—")}</b>
-                <span class="reporte-head-corte-nota">cada línea conserva su último dato conocido</span>`;
+            /* TRES fechas distintas que NO deben confundirse (pedido del
+               cliente): el periodo consultado, el corte operativo efectivo de
+               los estados y el último registro de horas. Antes una sola fecha
+               («última toma registrada») representaba a las tres, y por eso el
+               encabezado decía 16/12 mientras la bitácora ya tenía el 21/12. */
+            const corteOperativo = corteOperativoEfectivo(periodo);
+            const fechaHoras = datosActuales.fechaRegistroHoras || "";
+            corteEl.innerHTML = `
+                <span class="reporte-head-fecha" data-rep-fecha-periodo>
+                    <span class="reporte-head-corte-etq">Periodo consultado</span>
+                    <b>${escapar(etiquetaPeriodoActivo())}</b>
+                </span>
+                <span class="reporte-head-fecha" data-rep-fecha-corte>
+                    <span class="reporte-head-corte-etq">Corte operativo efectivo</span>
+                    <b>${escapar(corteOperativo ? diaCortoReporte(corteOperativo) : "—")}</b>
+                </span>
+                <span class="reporte-head-fecha" data-rep-fecha-horas>
+                    <span class="reporte-head-corte-etq">Último registro de horas</span>
+                    <b>${escapar(fechaHoras ? diaCortoReporte(fechaHoras) : "—")}</b>
+                </span>`;
         }
         cuerpo.innerHTML = datosActuales.lineas.length
             ? vistaHtml(global, secciones, tendencia, filtros, periodoDatos)
@@ -2697,15 +2870,16 @@
 
         /* --- Barra apilada de estados ---
            Los segmentos suman el total de lineas del universo seleccionado.
-           `sinEstado` (sin informacion) NO es un estado reconocido: va en
-           gris claro y cuenta aparte. */
+           El segmento «Sin reporte» se imprime SOLO si hay lineas en ese
+           estado: cuando todas tienen reporte la leyenda quedaba con un
+           «Sin reporte 0» que no aportaba nada. */
         const segs = [
             { id: "operativo", etq: "Operativas", val: global.operativas, color: COLORES.operativo },
             { id: "standby", etq: "Standby", val: global.standby, color: COLORES.standby },
             { id: "down", etq: "Down", val: global.down, color: COLORES.down },
             { id: "en proceso", etq: "En proceso", val: global.enProceso, color: COLORES["en proceso"] },
-            { id: "sin informe", etq: "Sin reporte", val: global.sinEstado, color: "#DCE4EA" }
-        ];
+            { id: "sin informe", etq: "Sin reporte", val: global.sinEstado, color: "#DCE4EA", soloSiHay: true }
+        ].filter(s => !s.soloSiHay || s.val > 0);
         const total = Number(global.total) || 0;
 
         return `
@@ -2735,8 +2909,8 @@
                     <span class="rep-kpi-etq">Estado de las líneas</span>
                     <span class="rep-kpi-total">${total} ${total === 1 ? "línea" : "líneas"}</span>
                 </header>
-                <div class="rep-kpi-corte">Último dato conocido por línea${periodoDatos && periodoDatos.fechaUltimoCorte
-                    ? " · hasta " + escapar(diaCortoReporte(periodoDatos.fechaUltimoCorte)) : ""}</div>
+                <div class="rep-kpi-corte">Estado al corte operativo${periodoDatos && periodoDatos.fechaUltimoCorte
+                    ? " · último movimiento " + escapar(diaCortoReporte(periodoDatos.fechaUltimoCorte)) : ""}</div>
                 <div class="rep-estados-barra" role="list" aria-label="Distribución por estado">
                     ${segs.filter(s => s.val > 0).map(s => `
                         <span class="rep-estados-seg" role="listitem"
@@ -2805,11 +2979,12 @@
         return `<section class="rep-bloque rep-bloque--tabla" aria-label="Detalle por zona y tajo">
             <header class="rep-bloque-head">
                 <h3 class="rep-bloque-titulo">Detalle por zona y tajo</h3>
-                <span class="rep-bloque-nota" data-rep-corte-tabla>Última toma: ${escapar(
+                <span class="rep-bloque-nota" data-rep-corte-tabla>Último movimiento: ${escapar(
                     fechaCortePeriodo ? diaCortoReporte(fechaCortePeriodo) : "—")}</span>
             </header>
-            <p class="rep-tabla-aclaracion" data-rep-aclaracion>Estados: último dato conocido de cada
-                línea hasta la fecha Hasta · Uso y disponibilidad ponderados del periodo seleccionado
+            <p class="rep-tabla-aclaracion" data-rep-aclaracion>Estados: estado operativo al corte
+                (bitácora de estados, no el registro de horas) · Uso y disponibilidad: ponderados del
+                periodo seleccionado
                 <span class="rep-tabla-periodo">· Periodo: ${escapar(etiquetaPeriodoActivo())}</span></p>
             <div class="rep-tabla-caja">
                 <table class="rep-tabla">
@@ -3937,6 +4112,11 @@
             titulo: cfg.tituloLineas || "Reporte operativo de líneas de bombeo",
             meta: Number(cfg.metaOperatividad) > 0 ? Number(cfg.metaOperatividad) : 90,
             fechaCorte: datosActuales.fechaCorte,
+            /* Las tres fechas del encabezado, para que el PNG/PDF diga
+               exactamente lo mismo que la pantalla. */
+            fechaPeriodo: etiquetaPeriodoActivo(),
+            fechaCorteOperativo: corteOperativoEfectivo(periodo),
+            fechaRegistroHoras: datosActuales.fechaRegistroHoras || "",
             area: textoArea(filtros.area),
             tajos: textoTajos(),
             lineas: textoLineas(),
@@ -4239,15 +4419,18 @@
 
         ctx.font = "700 9px " + FUENTE;
         ctx.fillStyle = COLORES.suave;
-        derecha("ÚLTIMO CORTE DISPONIBLE", W - PAD, y - 18);
+        derecha("CORTE OPERATIVO EFECTIVO", W - PAD, y - 18);
         ctx.font = "700 16px " + FUENTE;
         ctx.fillStyle = COLORES.texto;
-        derecha(d.fechaUltimoCorte || "—", W - PAD, y - 2);
+        derecha(d.fechaCorteOperativo || "—", W - PAD, y - 2);
         ctx.font = "400 9.5px " + FUENTE;
         ctx.fillStyle = COLORES.suave;
-        derecha("dentro del periodo consultado", W - PAD, y + 13);
+        derecha("último registro de horas: " + (d.fechaRegistroHoras || "—"),
+            W - PAD, y + 13);
 
-        y += 15;
+        /* La divisoria baja 9 px: antes pasaba por encima de la tercera línea
+           del bloque de fechas. */
+        y += 24;
         ctx.strokeStyle = COLORES.azul;
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -4256,7 +4439,7 @@
         ctx.stroke();
 
         /* Filtros aplicados: se imprimen porque el visor no los exporta. */
-        y += 20;
+        y += 14;
         ctx.font = "400 10.5px " + FUENTE;
         ctx.fillStyle = COLORES.suave;
         ctx.fillText("Área: " + d.area + "     ·     Tajos: " + d.tajos, PAD, y);
@@ -4268,7 +4451,7 @@
         y += 14;
         ctx.fillStyle = COLORES.azul;
         ctx.font = "600 10.5px " + FUENTE;
-        ctx.fillText("Período de la tendencia: " + d.periodo, PAD, y);
+        ctx.fillText("Periodo consultado: " + d.periodo, PAD, y);
         y += 18;
 
         /* --- Cinco tarjetas: totales, operativas, standby, uso y disponibilidad --- */
@@ -4323,14 +4506,14 @@
 
         /* --- Franja compacta: los estados del ultimo corte ---
            Se imprime el mismo conteo que la tarjeta «Estado de las lineas» de
-           pantalla, incluido «Sin reporte». */
+           pantalla. «Sin reporte» solo aparece si hay lineas en ese estado. */
         const estados = [
             ["Operativas", d.global.operativas, COLORES.operativo],
             ["Standby", d.global.standby, COLORES.standby],
             ["Down", d.global.down, COLORES.down],
             ["En proceso", d.global.enProceso, COLORES["en proceso"]],
             ["Sin reporte", d.global.sinEstado, "#DCE4EA"]
-        ];
+        ].filter(e => e[0] !== "Sin reporte" || e[1] > 0);
         let ex = PAD;
         ctx.font = "600 11px " + FUENTE;
         estados.forEach(e => {

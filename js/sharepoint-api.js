@@ -859,7 +859,15 @@ const SPApi = (function () {
                 .filter(item => {
                     const migrada = !!String(item.ClavePosicion || "").trim();
                     if (migrada) return true;
-                    return codigoBombaDeEstacion(item) !== "";
+                    if (codigoBombaDeEstacion(item) !== "") return true;
+                    /* Una fila SIN codigo de 7 digitos (p. ej. «BOM-22», bombas
+                       aun sin codigo asignado) es una BOMBA REAL si esta
+                       colgada de una linea. Descartarla por no tener codigo
+                       hacia desaparecer 7 bombas del mapa y de los
+                       indicadores: se contaban 44 frente a las 51 filas de la
+                       lista. El codigo es la identidad, no el requisito de
+                       existencia. */
+                    return String(item.LineaId || "").trim() !== "";
                 })
                 .map(item => aplicarUltimoEstado(item, ultimos)))
             .catch(error => {
@@ -898,7 +906,12 @@ const SPApi = (function () {
         if (Object.prototype.hasOwnProperty.call(item, "BombaInstalada") && migrada) {
             return String(item.BombaInstalada || "").trim();
         }
-        return codigoBombaDeTitulo(item.Title || item.Equipo || "");
+        const porTitulo = codigoBombaDeTitulo(item.Title || item.Equipo || "");
+        if (porTitulo) return porTitulo;
+        /* Sin codigo de 7 digitos se usa el Title como identidad (p. ej.
+           «BOM-22»). Devolver "" obligaba a descartar la fila, y con ella
+           desaparecian la bomba, su estado y su pista del mapa. */
+        return String(item.Title || item.Equipo || "").trim();
     }
 
     /* Homologa los estados de las dos listas a las claves que usa la app.
@@ -2033,6 +2046,7 @@ const SPApi = (function () {
            el color de la bomba en el mapa y en el resto de tablets. */
         bitacoraCache = null;
         bitacoraEventosCache = null;
+        historialBitacoraCache = null;
         /* La identidad también se invalida: tras un arranque en frío sin red
            `usuarioCache` puede no tener LoginName, y hay que volver a pedirlo. */
         usuarioCache = null;
@@ -2212,6 +2226,82 @@ const SPApi = (function () {
             const cod = String(bomba || "").trim();
             const lista = bitacoraEventosCache || [];
             return cod ? lista.filter(e => e.bomba === cod) : lista.slice();
+        });
+    }
+
+    /* Historial COMPLETO de la bitácora (sin ventana de 7 días).
+       ------------------------------------------------------------------
+       `getEstadosBitacora()` recorta a 7 días porque alimenta el feed en
+       vivo y la ficha de la bomba. Ese recorte deja SIN evento vigente a
+       toda bomba cuyo último cambio sea más antiguo: el estado se caía al
+       de `BomEstaciones` o al del formulario y el mapa pintaba un estado
+       que ya no era el último reportado (p. ej. `5000336` Down el 11/12 y
+       `5000338` Standby el 11/12 se veían Operativas).
+
+       Aquí se lee la lista entera (append-only, hoy ~200 filas) y se cachea
+       aparte, para no contaminar `bitacoraEventosCache`, que es el feed de
+       7 días. Es la fuente de verdad para:
+         · el estado VIGENTE de cada bomba (`getEstadoVigentePorBomba`), y
+         · la reconstrucción del estado al corte que hace el reporte
+           operativo (histórico, sin trasladar el estado de hoy al pasado). */
+    let historialBitacoraCache = null;
+
+    function getHistorialBitacoraEstados() {
+        if (historialBitacoraCache) return Promise.resolve(historialBitacoraCache);
+        if (!puedeConsultar() || !LS_BITACORA) return Promise.resolve([]);
+        return getListItemsResiliente(LS_BITACORA,
+            ["ID", "BOMBA", "TAJO", "ESTADO", "MOTIVO_STANDBY", "MOTIVO_DOWN",
+                "OBSERVACIONES", "FECHA_HORA", "TECNICO", "TURNO_REF", "Created"],
+            "&$orderby=" + encodeURIComponent("FECHA_HORA asc"))
+            .then(items => {
+                const salida = [];
+                (items || []).forEach(item => {
+                    const bomba = String(item.BOMBA || "").trim();
+                    const estado = normalizarEstadoBomba(item.ESTADO);
+                    if (!bomba || !estado) return;
+                    salida.push({
+                        bomba: bomba,
+                        estado: estado,
+                        cuando: String(item.FECHA_HORA || item.Created || ""),
+                        itemId: Number(item.ID) || 0,
+                        tajo: String(item.TAJO || ""),
+                        motivoStandby: String(item.MOTIVO_STANDBY || ""),
+                        motivoDown: String(item.MOTIVO_DOWN || ""),
+                        observaciones: String(item.OBSERVACIONES || ""),
+                        tecnico: String(item.TECNICO || ""),
+                        turnoRef: String(item.TURNO_REF || "")
+                    });
+                });
+                historialBitacoraCache = salida;
+                return salida;
+            })
+            .catch(error => {
+                console.warn("[Bitacora] Historial completo no disponible: "
+                    + ((error && error.message) || error));
+                historialBitacoraCache = [];
+                return [];
+            });
+    }
+
+    /* Último evento por bomba sobre TODA la bitácora. */
+    function getUltimoEventoBitacoraPorBomba() {
+        return getHistorialBitacoraEstados().then(eventos => {
+            const mapa = {};
+            eventos.forEach(e => {
+                const previo = mapa[e.bomba];
+                if (previo) {
+                    if (e.cuando < previo.cuando) return;
+                    if (e.cuando === previo.cuando && e.itemId < previo.itemId) return;
+                }
+                mapa[e.bomba] = {
+                    estado: e.estado, cuando: e.cuando, itemId: e.itemId,
+                    turnoRef: e.turnoRef || "",
+                    motivoStandby: e.motivoStandby || "",
+                    motivoDown: e.motivoDown || "",
+                    observaciones: e.observaciones || ""
+                };
+            });
+            return mapa;
         });
     }
 
@@ -2413,7 +2503,7 @@ const SPApi = (function () {
        nunca se parsean como `DD/MM/YYYY`. La vista de SharePoint muestra
        `01/12/2026 17:32` porque aplica la zona de Colombia a ese mismo ISO. */
     function getEstadoVigentePorBomba() {
-        return Promise.all([getUltimoEstadoPorBomba(), getEstadosBitacora()])
+        return Promise.all([getUltimoEstadoPorBomba(), getUltimoEventoBitacoraPorBomba()])
             .then(([form, bit]) => {
                 const salida = {};
 
@@ -2564,6 +2654,7 @@ const SPApi = (function () {
     function invalidarBitacora() {
         bitacoraCache = null;
         bitacoraEventosCache = null;
+        historialBitacoraCache = null;
     }
 
     /* ---------- Sello de cambios de una lista (compuerta barata) ----------
@@ -6528,6 +6619,9 @@ const SPApi = (function () {
            bomba es el más reciente entre formulario y bitácora. */
         getEstadosBitacora,
         getEventosBitacora,
+        /* Historial completo (sin ventana de 7 días): fuente del estado
+           vigente real y del estado al corte del reporte operativo. */
+        getHistorialBitacoraEstados,
         getEventoBitacoraPorId,
         getMovimientoBombeo,
         getEventoAnteriorBitacora,
