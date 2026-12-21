@@ -7,7 +7,9 @@
 .rd-admin-modal {
     position: fixed;
     inset: 0;
-    z-index: 90;
+    /* Por encima de la pila flotante de notificaciones (z-index 9999): si no,
+       las tarjetas tapan los controles del panel y los clics no llegan. */
+    z-index: 10000;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1107,4 +1109,143 @@
     .rd-admin-cod-form-filas { grid-template-columns: 1fr; }
     .rd-admin-cod-campo:nth-child(2) { grid-column: auto; }
     .rd-admin-cod-lbl { white-space: normal; }
+}
+
+/* =====================================================================
+   CIERRE DE SESION POR CAMBIO DE TURNO (pestana de Administracion)
+   ===================================================================== */
+
+.rd-admin-cierre {
+    display: flex; flex-direction: column; gap: 12px;
+    max-width: 760px;
+}
+.rd-admin-cierre-head {
+    display: flex; align-items: flex-start; gap: 10px;
+}
+.rd-admin-cierre-head > i {
+    flex: 0 0 auto;
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 34px; height: 34px; border-radius: 10px;
+    background: #E6F7F7; color: #007F7B;
+    font-size: .95rem;
+}
+.rd-admin-cierre-head h3 {
+    margin: 0; font-size: 1rem; font-weight: 800; color: #0F1B2D;
+}
+.rd-admin-cierre-head p {
+    margin: 2px 0 0; font-size: .78rem; color: #5A6A78;
+}
+
+.rd-admin-cierre-campos {
+    display: flex; flex-direction: column; gap: 12px;
+    padding: 14px;
+    border: 1px solid #E2E8EE; border-radius: 12px;
+    background: #FFFFFF;
+}
+
+/* Interruptor de activacion */
+.rd-admin-cierre-switch {
+    display: flex; align-items: center; gap: 10px;
+    min-height: 44px;
+    font-size: .86rem; font-weight: 700; color: #0F1B2D;
+    cursor: pointer;
+}
+.rd-admin-cierre-switch input {
+    width: 20px; height: 20px; margin: 0;
+    accent-color: #00AFAA;
+    cursor: pointer;
+}
+
+/* Rejilla de campos: 2 columnas en escritorio, 1 en movil */
+.rd-admin-cierre-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 16px;
+}
+.rd-admin-cierre-grid .rd-admin-campo { margin-bottom: 0; }
+.rd-admin-cierre-grid .rd-admin-campo input,
+.rd-admin-cierre-grid .rd-admin-campo select {
+    width: 100%; min-width: 0;
+    min-height: 44px;
+    font-size: 1rem;              /* evita el zoom automatico en iOS */
+    font-variant-numeric: tabular-nums;
+}
+.rd-admin-cierre-grid .rd-admin-campo input[readonly] {
+    background: #F4F7F9; color: #55636F;
+}
+
+/* Error junto al campo correspondiente */
+.rd-admin-campo-err {
+    display: block; margin-top: 4px;
+    font-size: .74rem; font-weight: 600; color: #BC3D17;
+}
+
+/* Vista previa de la programacion diaria */
+.rd-admin-cierre-preview {
+    display: flex; flex-direction: column; gap: 6px;
+    padding: 12px 14px;
+    border: 1px solid #E2E8EE; border-radius: 10px;
+    background: #F7FAFB;
+    font-size: .82rem; color: #0F1B2D;
+}
+.rd-admin-cierre-preview > b {
+    font-size: .8rem; font-weight: 800; letter-spacing: .01em;
+    color: #334155;
+}
+.rd-admin-cierre-fila {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; margin-top: 4px;
+}
+.rd-admin-cierre-fila span {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-weight: 600; color: #334155;
+}
+.rd-admin-cierre-fila span i { color: #00649E; }
+.rd-admin-cierre-fila strong {
+    font-size: 1rem; font-weight: 800; color: #0F1B2D;
+    font-variant-numeric: tabular-nums;
+}
+.rd-admin-cierre-aviso {
+    font-size: .76rem; color: #5A6A78;
+    font-variant-numeric: tabular-nums;
+}
+.rd-admin-cierre-ultima {
+    margin: 0; font-size: .76rem; color: #5A6A78;
+}
+
+/* Acciones */
+.rd-admin-cierre-acciones {
+    display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end;
+}
+.rd-admin-cierre-acciones button {
+    min-height: 44px;
+    padding: 0 16px;
+}
+
+.rd-admin-nota-aviso {
+    color: #8A4B00;
+    background: #FFF7E6;
+    border: 1px solid #F0DFB8;
+    border-radius: 9px;
+    padding: 8px 10px;
+    margin: 0;
+}
+
+/* Tablet vertical y movil: una sola columna */
+@media (max-width: 760px) {
+    .rd-admin-cierre-grid { grid-template-columns: minmax(0, 1fr); }
+    .rd-admin-cierre-acciones { justify-content: stretch; }
+    .rd-admin-cierre-acciones button { flex: 1 1 100%; }
+}
+
+/* Tactil: controles mas altos */
+@media (pointer: coarse) {
+    .rd-admin-cierre-switch { min-height: 48px; }
+    .rd-admin-cierre-grid .rd-admin-campo input,
+    .rd-admin-cierre-grid .rd-admin-campo select { min-height: 48px; }
+    .rd-admin-cierre-acciones button { min-height: 48px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rd-admin-cierre * { transition: none !important; animation: none !important; }
 }

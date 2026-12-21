@@ -2866,6 +2866,134 @@ const SPApi = (function () {
             });
     }
 
+    /* ---------- Cierre de sesión por cambio de turno (BomConfig) ----------
+       La configuración de horarios es GLOBAL y vive en la fila única de
+       `BomConfig` (no en localStorage). Columnas nuevas:
+
+         CierreSesionActivo    Choice  "Si" | "No"
+         CierreSesionManana    Text    "HH:mm"
+         CierreSesionTarde     Text    "HH:mm"
+         AvisoCierreMinutos    Text    "1".."60"
+
+       El usuario y la fecha de la última modificación son los campos nativos
+       `Editor` y `Modified` de SharePoint: no se duplican en columnas propias.
+
+       Escritura con ETag REAL (no `IF-MATCH: *`): si otro administrador cambió
+       la configuración entre la lectura y el guardado, SharePoint responde 412
+       y no se aplica nada. Solo Owners pueden escribir (SharePoint decide). */
+    const CAMPOS_CIERRE = [
+        "Id", "Title",
+        "CierreSesionActivo", "CierreSesionManana",
+        "CierreSesionTarde", "AvisoCierreMinutos",
+        "Modified", "Editor/Title"
+    ];
+
+    function normalizarHoraHHMM(valor) {
+        const m = String(valor == null ? "" : valor).trim().match(/^(\d{1,2}):(\d{2})$/);
+        if (!m) return "";
+        const h = Number(m[1]), mi = Number(m[2]);
+        if (h < 0 || h > 23 || mi < 0 || mi > 59) return "";
+        return (h < 10 ? "0" : "") + h + ":" + (mi < 10 ? "0" : "") + mi;
+    }
+
+    /* Lee la configuración de cierre. Devuelve un objeto normalizado o
+       `null` si no se pudo leer (red/sesión): quien llama conserva entonces la
+       última configuración válida y avisa que está sin sincronizar. */
+    function getConfigCierreSesion() {
+        const campos = CAMPOS_CIERRE.join(",");
+        return fetchJson("web/" + refLista(LS_CONFIG)
+                + "/items?$select=" + campos + "&$expand=Editor&$top=1",
+                { cache: "no-store" })
+            .then(respuesta => {
+                const crudo = respuesta && (respuesta.d || respuesta);
+                const filas = (crudo && (crudo.results || crudo.value)) || [];
+                const fila = filas[0];
+                if (!fila) return null;
+                const activo = String(fila.CierreSesionActivo || "Si").toLowerCase() === "si";
+                const manana = normalizarHoraHHMM(fila.CierreSesionManana);
+                const tarde = normalizarHoraHHMM(fila.CierreSesionTarde);
+                let minutos = Number(fila.AvisoCierreMinutos);
+                if (!Number.isFinite(minutos)) minutos = 5;
+                return {
+                    itemId: Number(fila.Id || fila.ID) || 0,
+                    etag: (fila.__metadata && fila.__metadata.etag) || "",
+                    activo: activo,
+                    manana: manana || "",
+                    tarde: tarde || "",
+                    minutos: minutos,
+                    modificado: String(fila.Modified || ""),
+                    editor: String((fila.Editor && fila.Editor.Title) || "")
+                };
+            });
+    }
+
+    /* Guarda la configuración de cierre. `datos` = { activo, manana, tarde,
+       minutos, etag }. La relectura posterior confirma que quedó persistida.
+       Lanza un error legible en 412 (conflicto), 403 (permiso) o red. */
+    function guardarConfigCierreSesion(datos) {
+        const d = datos || {};
+        const manana = normalizarHoraHHMM(d.manana);
+        const tarde = normalizarHoraHHMM(d.tarde);
+        const minutos = Number(d.minutos);
+        if (!manana || !tarde) {
+            return Promise.reject(new Error("Los horarios deben tener formato HH:mm."));
+        }
+        if (!Number.isFinite(minutos) || minutos < 1 || minutos > 60) {
+            return Promise.reject(new Error("El aviso previo debe estar entre 1 y 60 minutos."));
+        }
+        if (manana === tarde) {
+            return Promise.reject(new Error("Los dos horarios de cierre no pueden ser iguales."));
+        }
+        const cuerpo = {
+            "__metadata": { "type": "SP.Data.BomConfigListItem" },
+            "CierreSesionActivo": d.activo ? "Si" : "No",
+            "CierreSesionManana": manana,
+            "CierreSesionTarde": tarde,
+            "AvisoCierreMinutos": String(minutos)
+        };
+        return getConfigCierreSesion().then(actual => {
+            if (!actual || !actual.itemId) {
+                throw new Error("No existe la fila de configuración global en BomConfig.");
+            }
+            const etag = String(d.etag || actual.etag || "");
+            if (!etag) {
+                throw new Error("No se pudo obtener la versión (ETag) de la configuración; "
+                    + "no se aplicó ningún cambio.");
+            }
+            const headers = {
+                "X-RequestDigest": getDigest(),
+                "Content-Type": "application/json;odata=verbose",
+                "X-HTTP-Method": "MERGE",
+                "IF-MATCH": etag
+            };
+            return fetchJson("web/" + refLista(LS_CONFIG) + "/items(" + actual.itemId + ")", {
+                method: "POST", headers, body: JSON.stringify(cuerpo)
+            }).then(() => getConfigCierreSesion()).then(leida => {
+                if (!leida
+                    || leida.manana !== manana
+                    || leida.tarde !== tarde
+                    || leida.minutos !== minutos
+                    || leida.activo !== !!d.activo) {
+                    throw new Error("La relectura no coincide con lo guardado; "
+                        + "vuelve a intentarlo.");
+                }
+                invalidarPermisos();
+                return leida;
+            });
+        }).catch(error => {
+            const m = String((error && error.message) || error);
+            if (/412|precondition/i.test(m)) {
+                throw new Error("Otro administrador modificó la configuración. "
+                    + "Cierra y vuelve a abrir el panel para ver los valores vigentes.");
+            }
+            if (/403|prohibido|forbidden/i.test(m)) {
+                throw new Error("SharePoint rechazó la escritura (403). "
+                    + "Solo los administradores autorizados pueden cambiarla.");
+            }
+            throw error;
+        });
+    }
+
     function leerConfigBombeo() {
         return getListItemsResiliente(LS_CONFIG,
             ["Title", "LecturaGlobal", "EscrituraGlobal", "Notas", "FechaActualizacion"])
@@ -6449,6 +6577,9 @@ const SPApi = (function () {
         guardarUsuarioBombeo,
         eliminarUsuarioBombeo,
         actualizarConfigBombeo,
+        /* Configuración global de cierre por cambio de turno (BomConfig). */
+        getConfigCierreSesion,
+        guardarConfigCierreSesion,
         buscarPersonas,
         invalidarRoles,
         /* Sincronización con los grupos nativos de SharePoint (130/131/132). */

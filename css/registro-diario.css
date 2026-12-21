@@ -6326,3 +6326,12 @@ html:not([data-rd-cargando-listo]) [data-rd-error] { display: none; }
 .rd-alerta-det { margin-top: 5px; }
 .rd-alerta-motivo { margin-top: 4px; }
 .rd-alerta-f4 { margin-top: 6px; }
+
+/* --- Duraciones configurables de la pila de notificaciones --- */
+.rd-alerta-caja.is-nueva {
+    animation: rdNotifEntra var(--rd-notif-entra-ms, 250ms) cubic-bezier(.22, 1, .36, 1) both;
+}
+.rd-alerta-caja.is-saliendo {
+    animation: rdNotifSale var(--rd-notif-sale-ms, 180ms) ease-in both;
+    pointer-events: none;
+}

@@ -248,15 +248,37 @@ const CONFIG = {
        `activo: false` deja el portal estático. El intervalo mínimo aceptado
        por el módulo es 5 s; por debajo se usa 30 s. */
     /* ---------- SESIÓN: CIERRE POR CAMBIO DE TURNO ----------
-       Horarios de cierre obligatorio en `America/Bogota` (UTC-5). El cierre
-       NO es por inactividad: ocurre siempre a las 06:15 y 18:15, con
-       independencia del tiempo conectado. `minutosAviso` anticipa la
-       notificacion con cuenta regresiva.
-       Modificar aquí los horarios: es la unica fuente. */
+       Valores PREDETERMINADOS (respaldo). La fuente principal es la lista
+       `BomConfig` de SharePoint (fila unica), administrable desde el panel de
+       Administracion sin tocar codigo ni publicar versiones. Si SharePoint no
+       responde se usan estos valores y se avisa que es el respaldo.
+
+       El cierre NO es por inactividad: ocurre siempre en los horarios de
+       cierre (por defecto 06:15 y 18:15 America/Bogota) con independencia
+       del tiempo conectado. `minutosAviso` anticipa la notificacion con
+       cuenta regresiva. */
     sesion: {
         zonaHoraria: "America/Bogota",
         horariosCierre: ["06:15", "18:15"],
-        minutosAviso: 5
+        minutosAviso: 5,
+        /* Minutos validos para el aviso previo y separacion minima entre
+           ventanas de aviso de los dos turnos. */
+        avisoMin: 1,
+        avisoMax: 60
+    },
+
+    /* ---------- NOTIFICACIONES DE BASE MONITOREO ----------
+       Comportamiento de la pila flotante de alertas operativas. NO cambiar
+       estos valores sin revisar `notifPintar()` en registro-diario.js: el
+       diseno aprobado es una tarjeta flotante independiente del historial. */
+    notificacionesMonitoreo: {
+        persistentes: true,           // nunca se cierran solas
+        cierreAutomatico: false,      // sin temporizador de cierre
+        confirmacionIndividual: true, // solo el boton «Entendido» retira una
+        orden: "descendente",         // la mas reciente arriba
+        persistenciaPorUsuario: true, // clave local asociada al login
+        animacionEntradaMs: 250,
+        animacionSalidaMs: 180
     },
 
     sync: {

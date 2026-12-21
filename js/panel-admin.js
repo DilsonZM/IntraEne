@@ -129,11 +129,16 @@
         else if (ui.pestana === "roles") cont.innerHTML = vistaRoles();
         else if (ui.pestana === "codigos") cont.innerHTML = vistaCodigos();
         else if (ui.pestana === "bombas") cont.innerHTML = vistaBombas();
+        else if (ui.pestana === "cierre") cont.innerHTML = vistaCierre();
         else cont.innerHTML = vistaUsuarios();
         /* Los avatares necesitan el DOM ya insertado para medir la imagen. */
         hidratarAvatares(cont);
         if (ui.pestana === "usuarios") enlazarAgregar();
         if (ui.pestana === "bombas") enlazarBombas();
+        if (ui.pestana === "cierre") {
+            enlazarCierre();
+            if (!ui.cierreCargado) { ui.cierreCargado = true; cargarCierre(); }
+        }
         if (ui.pestana === "codigos" && ui.codigos === null && !ui.codigosCargando) {
             cargarCodigos();
         }
@@ -154,7 +159,8 @@
             ["roles", "Roles y permisos", "fa-user-shield"],
             ["usuarios", "Usuarios", "fa-users"],
             ["codigos", "Códigos Down y Standby", "fa-tags"],
-            ["bombas", "Bombas", "fa-water"]
+            ["bombas", "Bombas", "fa-water"],
+            ["cierre", "Cierre de sesión", "fa-clock"]
         ];
         return defs.map(function (d) {
             return '<button type="button" class="rd-admin-tab'
@@ -415,6 +421,315 @@
             if (/duplicad|ya existe/i.test(m)) marcarErrorBomba("codigo", m);
             toast(m, "error");
         });
+    }
+
+    /* ---------- Pestaña 6: Cierre de sesión por cambio de turno ----------
+       Configuración GLOBAL en la fila única de `BomConfig`. Solo los
+       administradores pueden escribir (SharePoint decide; aquí se oculta el
+       guardado si el rol no es Administrador, pero NO es la medida de
+       seguridad). Los cambios se aplican sin publicar: los demás dispositivos
+       los reciben por el sondeo de la configuración. */
+
+    function cierreAdmin() {
+        return ui.cierre || {
+            activo: true, manana: "06:15", tarde: "18:15", minutos: 5,
+            etag: "", editor: "", modificado: "", cargando: true,
+            guardando: false, error: "", errores: {}, sinConexion: false
+        };
+    }
+
+    function horaMenosMinutos(hhmm, minutos) {
+        var m = String(hhmm || "").match(/^(\d{1,2}):(\d{2})$/);
+        if (!m) return "";
+        var total = (Number(m[1]) * 60 + Number(m[2]) - Number(minutos) + 1440) % 1440;
+        var h = Math.floor(total / 60), mi = total % 60;
+        return (h < 10 ? "0" : "") + h + ":" + (mi < 10 ? "0" : "") + mi;
+    }
+
+    function validarCierre(c) {
+        var err = {};
+        if (c.activo) {
+            if (!/^\d{2}:\d{2}$/.test(String(c.manana || ""))) {
+                err.manana = "Indica una hora válida en formato 24 horas (HH:mm).";
+            }
+            if (!/^\d{2}:\d{2}$/.test(String(c.tarde || ""))) {
+                err.tarde = "Indica una hora válida en formato 24 horas (HH:mm).";
+            }
+            if (err.manana || err.tarde) { c.errores = err; return false; }
+            if (c.manana === c.tarde) {
+                err.tarde = "El cierre del turno tarde no puede ser igual al de la mañana.";
+            }
+        }
+        var n = Number(c.minutos);
+        if (!Number.isFinite(n) || Math.floor(n) !== n || n < 1 || n > 60) {
+            err.minutos = "El aviso previo debe ser un número entero entre 1 y 60 minutos.";
+        }
+        if (!err.manana && !err.tarde && !err.minutos) {
+            var avisoManana = horaMenosMinutos(c.manana, n);
+            var avisoTarde = horaMenosMinutos(c.tarde, n);
+            if (avisoManana && avisoTarde && avisoManana === avisoTarde) {
+                err.minutos = "Con estos horarios las ventanas de aviso se superponen. "
+                    + "Aumenta la separación entre los dos cierres o reduce el aviso previo.";
+            }
+        }
+        c.errores = err;
+        return Object.keys(err).length === 0;
+    }
+
+    function vistaCierre() {
+        var c = cierreAdmin();
+        var p = (window.RegistroDiario && window.RegistroDiario.permisos)
+            ? window.RegistroDiario.permisos() : null;
+        var esAdmin = !!p && String(p.rol || "").toLowerCase() === "administrador"
+            && !p.soloVista;
+        var errores = c.errores || {};
+        var avisoManana = horaMenosMinutos(c.manana, c.minutos);
+        var avisoTarde = horaMenosMinutos(c.tarde, c.minutos);
+
+        if (c.cargando) {
+            return '<div class="rd-admin-cargando">'
+                + '<i class="fas fa-circle-notch fa-spin" aria-hidden="true"></i>'
+                + "<span>Cargando la configuración de cierre…</span></div>";
+        }
+
+        var estadoSync = c.sinConexion
+            ? '<p class="rd-admin-nota rd-admin-nota-aviso">'
+              + '<i class="fas fa-wifi" aria-hidden="true"></i>'
+              + " Sin conexión con SharePoint: se está usando la última configuración "
+              + "válida conocida. No se puede modificar hasta recuperar la conexión.</p>"
+            : (c.respaldo
+                ? '<p class="rd-admin-nota rd-admin-nota-aviso">'
+                  + '<i class="fas fa-circle-info" aria-hidden="true"></i>'
+                  + " Se está usando el respaldo de CONFIG.sesion: todavía no se obtuvo "
+                  + "una configuración válida de SharePoint.</p>"
+                : "");
+
+        var ultima = c.modificado
+            ? "Última modificación: " + esc(c.editor || "—") + " · "
+              + esc(formatearFechaCorta(c.modificado))
+            : "";
+
+        return ''
+            + '<div class="rd-admin-cierre">'
+            + '  <div class="rd-admin-cierre-head">'
+            + '    <i class="fas fa-clock" aria-hidden="true"></i>'
+            + '    <div><h3>Cierre de sesión por cambio de turno</h3>'
+            + '      <p>Configuración global de la aplicación</p></div>'
+            + '  </div>'
+            + estadoSync
+            + '  <div class="rd-admin-cierre-campos">'
+            + '    <label class="rd-admin-cierre-switch">'
+            + '      <input type="checkbox" id="rd-cierre-activo"' + (c.activo ? " checked" : "")
+            + '        aria-label="Activar cierre automático de sesión">'
+            + '      <span>Activar cierre automático de sesión</span>'
+            + '    </label>'
+            + '    <div class="rd-admin-cierre-grid">'
+            + '      <div class="rd-admin-campo">'
+            + '        <label for="rd-cierre-manana">Cierre turno mañana</label>'
+            + '        <input id="rd-cierre-manana" type="time" step="60"'
+            + '          value="' + esc(c.manana || "") + '"'
+            + '          aria-invalid="' + (errores.manana ? "true" : "false") + '">'
+            + '        <span class="rd-admin-hint">Formato 24 horas</span>'
+            + (errores.manana ? '<span class="rd-admin-campo-err" role="alert">'
+                + esc(errores.manana) + "</span>" : "")
+            + '      </div>'
+            + '      <div class="rd-admin-campo">'
+            + '        <label for="rd-cierre-tarde">Cierre turno tarde</label>'
+            + '        <input id="rd-cierre-tarde" type="time" step="60"'
+            + '          value="' + esc(c.tarde || "") + '"'
+            + '          aria-invalid="' + (errores.tarde ? "true" : "false") + '">'
+            + '        <span class="rd-admin-hint">Formato 24 horas</span>'
+            + (errores.tarde ? '<span class="rd-admin-campo-err" role="alert">'
+                + esc(errores.tarde) + "</span>" : "")
+            + '      </div>'
+            + '      <div class="rd-admin-campo">'
+            + '        <label for="rd-cierre-minutos">Aviso previo</label>'
+            + '        <select id="rd-cierre-minutos">'
+            + [1, 2, 5, 10, 15, 20, 30, 45, 60].map(function (m) {
+                return '<option value="' + m + '"' + (Number(c.minutos) === m ? " selected" : "")
+                    + ">" + m + (m === 1 ? " minuto" : " minutos") + "</option>";
+            }).join("")
+            + "        </select>"
+            + (errores.minutos ? '<span class="rd-admin-campo-err" role="alert">'
+                + esc(errores.minutos) + "</span>" : "")
+            + '      </div>'
+            + '      <div class="rd-admin-campo">'
+            + '        <label for="rd-cierre-zona">Zona horaria</label>'
+            + '        <input id="rd-cierre-zona" type="text" value="Colombia · UTC−5" readonly>'
+            + '      </div>'
+            + '    </div>'
+            + '    <div class="rd-admin-cierre-preview" aria-live="polite">'
+            + '      <b>Programación diaria</b>'
+            + '      <div class="rd-admin-cierre-fila">'
+            + '        <span><i class="fas fa-sun" aria-hidden="true"></i> Turno mañana</span>'
+            + '        <strong>' + esc(c.manana || "--:--") + "</strong></div>"
+            + '      <div class="rd-admin-cierre-aviso">Aviso: '
+            + esc(avisoManana || "--:--") + "</div>"
+            + '      <div class="rd-admin-cierre-fila">'
+            + '        <span><i class="fas fa-moon" aria-hidden="true"></i> Turno tarde</span>'
+            + '        <strong>' + esc(c.tarde || "--:--") + "</strong></div>"
+            + '      <div class="rd-admin-cierre-aviso">Aviso: '
+            + esc(avisoTarde || "--:--") + "</div>"
+            + '    </div>'
+            + '    <p class="rd-admin-nota"><i class="fas fa-circle-info" aria-hidden="true"></i>'
+            + " Los cambios se aplicarán a todos los operadores y dispositivos.</p>"
+            + (ultima ? '<p class="rd-admin-cierre-ultima">' + ultima + "</p>" : "")
+            + '    <div class="rd-admin-cierre-acciones">'
+            + '      <button type="button" class="rd-admin-btn-sec" id="rd-cierre-restablecer"'
+            + (esAdmin && !c.sinConexion && !c.guardando ? "" : " disabled") + '>'
+            + '        Restablecer valores predeterminados</button>'
+            + '      <button type="button" class="rd-admin-btn" id="rd-cierre-guardar"'
+            + (esAdmin && !c.sinConexion && !c.guardando ? "" : " disabled") + '>'
+            + (c.guardando ? "Guardando…" : "Guardar configuración") + "</button>"
+            + "    </div>"
+            + (esAdmin ? "" : '<p class="rd-admin-hint">Solo un administrador autorizado '
+                + "puede modificar esta configuración.</p>")
+            + "  </div>"
+            + "</div>";
+    }
+
+    function formatearFechaCorta(iso) {
+        if (!iso) return "";
+        try {
+            var d = new Date(iso);
+            if (isNaN(d.getTime())) return String(iso);
+            return d.toLocaleString("es-CO", {
+                day: "2-digit", month: "2-digit", year: "numeric",
+                hour: "numeric", minute: "2-digit", hour12: true,
+                timeZone: "America/Bogota"
+            });
+        } catch (e) { return String(iso); }
+    }
+
+    function cargarCierre() {
+        var c = cierreAdmin();
+        if (!ui.cierre) ui.cierre = c;
+        ui.cierre.cargando = true;
+        pintar();
+        API.getConfigCierreSesion().then(function (d) {
+            ui.cierre = {
+                activo: d && d.activo !== false,
+                manana: (d && d.manana) || "06:15",
+                tarde: (d && d.tarde) || "18:15",
+                minutos: (d && d.minutos) || 5,
+                etag: (d && d.etag) || "",
+                editor: (d && d.editor) || "",
+                modificado: (d && d.modificado) || "",
+                cargando: false, guardando: false, error: "", errores: {},
+                sinConexion: false, respaldo: !d
+            };
+            pintar();
+        }).catch(function (error) {
+            ui.cierre.cargando = false;
+            ui.cierre.sinConexion = true;
+            ui.cierre.errores = {};
+            toast("No se pudo leer la configuración de cierre: "
+                + ((error && error.message) || error), "error");
+            pintar();
+        });
+    }
+
+    function guardarCierre() {
+        var c = cierreAdmin();
+        if (c.guardando) return;
+        if (!validarCierre(c)) { pintar(); return; }
+        c.guardando = true;
+        c.error = "";
+        pintar();
+        API.guardarConfigCierreSesion({
+            activo: c.activo, manana: c.manana, tarde: c.tarde,
+            minutos: Number(c.minutos), etag: c.etag
+        }).then(function (d) {
+            ui.cierre.guardando = false;
+            ui.cierre.etag = d.etag || ui.cierre.etag;
+            ui.cierre.editor = d.editor || ui.cierre.editor;
+            ui.cierre.modificado = d.modificado || ui.cierre.modificado;
+            ui.cierre.errores = {};
+            ui.cierre.sinConexion = false;
+            /* Aplicar en caliente en esta pestaña (y avisar a las demás). */
+            if (window.RegistroDiario && typeof window.RegistroDiario.cierreAplicarConfig === "function") {
+                window.RegistroDiario.cierreAplicarConfig(d);
+            }
+            toast("Configuración guardada. Se aplicará en todos los dispositivos.", "ok");
+            pintar();
+        }).catch(function (error) {
+            ui.cierre.guardando = false;
+            ui.cierre.error = String((error && error.message) || error);
+            toast(ui.cierre.error, "error");
+            pintar();
+        });
+    }
+
+    function restablecerCierre() {
+        var c = cierreAdmin();
+        if (c.guardando) return;
+        confirmar({
+            titulo: "¿Restablecer los valores predeterminados?",
+            texto: "Se guardará en SharePoint el cierre a las 06:15 y 18:15 con aviso de "
+                + "5 minutos. Esta acción afecta a todos los dispositivos.",
+            confirmar: "Restablecer",
+            cancelar: "Cancelar",
+            peligro: true
+        }).then(function (ok) {
+            if (!ok) return;
+            ui.cierre.activo = true;
+            ui.cierre.manana = "06:15";
+            ui.cierre.tarde = "18:15";
+            ui.cierre.minutos = 5;
+            guardarCierre();
+        });
+    }
+
+    function enlazarCierre() {
+        var activo = document.getElementById("rd-cierre-activo");
+        if (activo) {
+            activo.addEventListener("change", function () {
+                var c = cierreAdmin();
+                c.activo = !!activo.checked;
+                pintar();
+            });
+        }
+        var manana = document.getElementById("rd-cierre-manana");
+        if (manana) {
+            manana.addEventListener("input", function () {
+                cierreAdmin().manana = String(manana.value || "").slice(0, 5);
+                pintarCierrePreview();
+            });
+        }
+        var tarde = document.getElementById("rd-cierre-tarde");
+        if (tarde) {
+            tarde.addEventListener("input", function () {
+                cierreAdmin().tarde = String(tarde.value || "").slice(0, 5);
+                pintarCierrePreview();
+            });
+        }
+        var minutos = document.getElementById("rd-cierre-minutos");
+        if (minutos) {
+            minutos.addEventListener("change", function () {
+                cierreAdmin().minutos = Number(minutos.value) || 5;
+                pintarCierrePreview();
+            });
+        }
+        var guardar = document.getElementById("rd-cierre-guardar");
+        if (guardar) guardar.addEventListener("click", guardarCierre);
+        var rest = document.getElementById("rd-cierre-restablecer");
+        if (rest) rest.addEventListener("click", restablecerCierre);
+    }
+
+    /* Actualiza SOLO la vista previa mientras se edita: repintar todo el
+       formulario haría perder el foco en los controles nativos de hora. */
+    function pintarCierrePreview() {
+        var c = cierreAdmin();
+        var cont = document.querySelector(".rd-admin-cierre-preview");
+        if (!cont) return;
+        var avisoManana = horaMenosMinutos(c.manana, c.minutos);
+        var avisoTarde = horaMenosMinutos(c.tarde, c.minutos);
+        var filas = cont.querySelectorAll(".rd-admin-cierre-fila strong");
+        if (filas[0]) filas[0].textContent = c.manana || "--:--";
+        if (filas[1]) filas[1].textContent = c.tarde || "--:--";
+        var avisos = cont.querySelectorAll(".rd-admin-cierre-aviso");
+        if (avisos[0]) avisos[0].textContent = "Aviso: " + (avisoManana || "--:--");
+        if (avisos[1]) avisos[1].textContent = "Aviso: " + (avisoTarde || "--:--");
     }
 
     /* ---------- Pestaña 1: acceso global ---------- */

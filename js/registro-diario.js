@@ -7091,23 +7091,171 @@
         vencido: false
     };
 
-    /* Configuración (única fuente). */
-    function cfgSesion() {
+    /* Configuración de cierre VIGENTE.
+       ------------------------------------------------------------
+       Fuente principal: la fila única de `BomConfig` (global, administrable
+       desde el panel de Administración). Respaldo: los valores
+       predeterminados de `CONFIG.sesion`.
+
+       `cierreRemoto` guarda la última configuración VÁLIDA conocida. Si
+       SharePoint no responde se conserva esa programación (NO se desactiva el
+       cierre) y se marca `sinSincronizar`. Si nunca se obtuvo una respuesta
+       válida se usan los valores de CONFIG y se marca `respaldo`. */
+    var cierreRemoto = {
+        datos: null,          // { activo, manana, tarde, minutos, ... }
+        obtenidoEn: 0,        // ms de la última lectura válida
+        fallo: false,         // última lectura falló
+        respaldo: true        // aún no se ha leído nada válido
+    };
+
+    function cfgSesionRespaldo() {
         var c = (window.CONFIG && CONFIG.sesion) || {};
         var horas = (c.horariosCierre && c.horariosCierre.length)
             ? c.horariosCierre : ["06:15", "18:15"];
         var minutos = Number(c.minutosAviso);
-        if (!Number.isFinite(minutos) || minutos < 0) minutos = 5;
+        if (!Number.isFinite(minutos) || minutos < 1) minutos = 5;
         return {
             zona: c.zonaHoraria || "America/Bogota",
+            activo: true,
+            manana: minutosDeHora(horas[0]) != null ? horas[0] : "06:15",
+            tarde: minutosDeHora(horas[1]) != null ? horas[1] : "18:15",
             horas: horas,
-            minutosAviso: minutos
+            minutosAviso: minutos,
+            respaldo: true,
+            sinSincronizar: false
         };
+    }
+
+    /* Configuración vigente en el instante actual (fuente única para el
+       aviso y el cierre). Nunca devuelve algo sin horas utilizables. */
+    function cfgSesion() {
+        var d = cierreRemoto.datos;
+        if (!d) return cfgSesionRespaldo();
+        var minutos = Number(d.minutos);
+        if (!Number.isFinite(minutos) || minutos < 1) minutos = 5;
+        var horas = [];
+        if (d.manana) horas.push(d.manana);
+        if (d.tarde) horas.push(d.tarde);
+        if (!horas.length) return cfgSesionRespaldo();
+        return {
+            zona: "America/Bogota",
+            activo: d.activo !== false,
+            manana: d.manana || "",
+            tarde: d.tarde || "",
+            horas: horas,
+            minutosAviso: minutos,
+            respaldo: false,
+            sinSincronizar: !!cierreRemoto.fallo
+        };
+    }
+
+    /* Aplica una configuración leída de SharePoint y recalcula el aviso.
+       `desdeCanal` = viene de otra pestaña: no se reemite (evita bucles). */
+    function aplicarConfigCierre(datos, desdeCanal) {
+        if (!datos || (!datos.manana && !datos.tarde)) return;
+        var antes = cierreRemoto.datos;
+        cierreRemoto.datos = {
+            activo: datos.activo !== false,
+            manana: datos.manana || "",
+            tarde: datos.tarde || "",
+            minutos: Number(datos.minutos) || 5,
+            modificado: datos.modificado || "",
+            editor: datos.editor || ""
+        };
+        cierreRemoto.fallo = false;
+        cierreRemoto.respaldo = false;
+        cierreRemoto.obtenidoEn = Date.now();
+        /* Un cambio de horario NO provoca cierres retroactivos: si el nuevo
+           "ultimo cierre" quedo DESPUES del inicio de la sesion vigente, se
+           re-estampa el inicio para que la programacion nueva rija solo el
+           proximo cierre futuro. */
+        var cambio = !antes || antes.manana !== cierreRemoto.datos.manana
+            || antes.tarde !== cierreRemoto.datos.tarde
+            || antes.minutos !== cierreRemoto.datos.minutos
+            || antes.activo !== cierreRemoto.datos.activo;
+        if (cambio && !cierre.vencido) {
+            var stAhora = estadoCierre();
+            var inicio = leerInicioSesion();
+            if (stAhora && inicio && inicio < stAhora.ultimoCierreMs) {
+                escribirInicioSesion(Date.now());
+            }
+        }
+        var ahora = estadoCierre();
+        if (!ahora || !ahora.enVentanaAviso) {
+            var capa = document.getElementById("rd-cierre");
+            if (capa) capa.hidden = true;
+        }
+        pintarAvisoCierre();
+        programarRevisacionCierre();
+        /* Propagar a las demas pestanas del mismo navegador. */
+        if (cambio && !desdeCanal) {
+            try {
+                if (typeof BroadcastChannel === "function") {
+                    var canalCfg = new BroadcastChannel("rd-cierre-config");
+                    canalCfg.postMessage({ tipo: "config", config: cierreRemoto.datos });
+                    canalCfg.close();
+                }
+            } catch (e) { /* sin canal no pasa nada */ }
+        }
+        try {
+            if (typeof window.dispatchEvent === "function") {
+                window.dispatchEvent(new CustomEvent("rd:cierre-config", {
+                    detail: { config: cfgSesion() }
+                }));
+            }
+        } catch (e) { /* sin CustomEvent no pasa nada */ }
+    }
+
+    /* Lee la configuración global de SharePoint. No pisa la vigente si la
+       lectura falla: solo marca `fallo` para avisar que está sin sincronizar. */
+    function leerConfigCierreRemota() {
+        var api = window.SPApi;
+        if (!api || typeof api.getConfigCierreSesion !== "function") {
+            return Promise.resolve(null);
+        }
+        if (api.puedeConsultar && !api.puedeConsultar()) return Promise.resolve(null);
+        return api.getConfigCierreSesion().then(function (d) {
+            if (!d || (!d.manana && !d.tarde)) {
+                cierreRemoto.fallo = true;
+                return null;
+            }
+            aplicarConfigCierre(d);
+            return d;
+        }).catch(function () {
+            cierreRemoto.fallo = true;
+            return null;
+        });
+    }
+
+    /* Si el cierre está desactivado no se avisa ni se cierra. */
+    function cierreActivo() {
+        var c = cfgSesion();
+        return c.activo !== false;
+    }
+
+    /* Reloj inyectable EXCLUSIVO para pruebas.
+       ------------------------------------------------------------
+       No es una opción de operador: no hay control en la interfaz y no se
+       puede activar desde la UI. Solo el arnés de pruebas lo fija mediante
+       `RegistroDiario.__relojPrueba(ms)` y lo limpia con `null`. Mientras
+       esté activo, `ahoraBogota()` usa ese instante; el reloj de producción
+       no se altera. */
+    var relojPruebaMs = null;
+
+    function relojPrueba(ms) {
+        relojPruebaMs = (ms == null) ? null : Number(ms);
+        if (relojPruebaMs != null && !Number.isFinite(relojPruebaMs)) relojPruebaMs = null;
+        return relojPruebaMs;
+    }
+
+    function instanteAhora() {
+        if (relojPruebaMs != null) return new Date(relojPruebaMs);
+        return new Date();
     }
 
     /* Minutos del día en UTC-5 (Colombia no tiene horario de verano). */
     function ahoraBogota() {
-        var ahora = new Date();
+        var ahora = instanteAhora();
         var utcMs = ahora.getTime() + ahora.getTimezoneOffset() * 60000;
         var bogota = new Date(utcMs - 5 * 3600000);
         return {
@@ -7135,6 +7283,7 @@
     /* Próximo cierre y estado del turno actual. */
     function estadoCierre() {
         var cfg = cfgSesion();
+        if (!cfg.activo) return null;
         var b = ahoraBogota();
         var marcas = cfg.horas.map(minutosDeHora)
             .filter(function (v) { return v != null; })
@@ -7217,6 +7366,17 @@
             + (b.hora >= 12 ? " p. m." : " a. m.");
     }
 
+    /* Hora corta de un instante en Bogota (para el texto del aviso). */
+    function horaTextoDeMs(ms) {
+        if (!ms) return horaTextoBogota();
+        try {
+            return new Date(ms).toLocaleTimeString("es-CO", {
+                hour: "numeric", minute: "2-digit", hour12: true,
+                timeZone: "America/Bogota"
+            });
+        } catch (e) { return horaTextoBogota(); }
+    }
+
     /* Nombre real del usuario conectado. */
     function nombreUsuarioCierre() {
         var n = String(estado.tecnico || "").trim();
@@ -7247,10 +7407,14 @@
 
         var msg = capa.querySelector("[data-rd-cierre-msg]");
         if (msg) {
+            var cfg = cfgSesion();
+            var cierreMs = estadoCierre();
+            var horaCierre = horaTextoDeMs(cierreMs ? cierreMs.proximoCierreMs : null);
             msg.textContent = "Tu sesión finalizará automáticamente en "
-                + cfgSesion().minutosAviso + " minutos por cambio de turno. "
+                + cfg.minutosAviso + (cfg.minutosAviso === 1 ? " minuto" : " minutos")
+                + " por cambio de turno. "
                 + "Guarda los cambios pendientes antes de las "
-                + horaTextoBogota() + ".";
+                + horaCierre;
         }
         var rel = capa.querySelector("[data-rd-cierre-reloj]");
         if (rel) rel.textContent = relojTexto(st.restanteMs);
@@ -7307,6 +7471,14 @@
     /* Verifica el reloj y actúa: aviso, cierre o nada. */
     function revisarCierreTurno() {
         if (cierre.vencido) return;
+        /* Si el cierre automático está desactivado, se retira el aviso y no
+           se programa nada. Desactivarlo NO desbloquea una sesión ya cerrada. */
+        if (!cierreActivo()) {
+            var capaOff = document.getElementById("rd-cierre");
+            if (capaOff) capaOff.hidden = true;
+            if (cierre.timer) { clearTimeout(cierre.timer); cierre.timer = 0; }
+            return;
+        }
         if (sesionVencidaPorTurno()) { ejecutarCierreTurno(); return; }
         pintarAvisoCierre();
         programarRevisacionCierre();
@@ -7362,6 +7534,12 @@
                         ejecutarCierreTurno();
                     }
                 });
+                var canalCfg = new BroadcastChannel("rd-cierre-config");
+                canalCfg.addEventListener("message", function (ev) {
+                    if (ev && ev.data && ev.data.tipo === "config" && ev.data.config) {
+                        aplicarConfigCierre(ev.data.config, true);
+                    }
+                });
             } catch (e) { /* sin canal */ }
         }
         window.addEventListener("storage", function (ev) {
@@ -7369,6 +7547,15 @@
                 ejecutarCierreTurno();
             }
         });
+        /* Configuración global: se lee al arrancar y se sondea para que los
+           demás dispositivos reciban los cambios sin publicar ni recargar.
+           El sondeo usa el mismo intervalo que el refresco de la vista, que
+           ya está dentro del límite de 60 s. */
+        if (!window.__rdSondeoCierre) {
+            window.__rdSondeoCierre = true;
+            leerConfigCierreRemota();
+            setInterval(leerConfigCierreRemota, 45000);
+        }
     }
 
     /* ¿Puede esta pestaña escribir? Se suma al bloqueo por cierre de turno. */
@@ -7413,6 +7600,8 @@
     }
 
     function claveStorageNotif() {
+        var cfg = cfgNotif();
+        if (!cfg.persistenciaPorUsuario) return CLAVE_NOTIF;
         return CLAVE_NOTIF + ":" + loginNotif();
     }
 
@@ -7615,12 +7804,39 @@
         panel.style.maxHeight = alto + "px";
     }
 
+    /* Comportamiento de la pila, leído de CONFIG.notificacionesMonitoreo.
+       Si el bloque no existe se usan los valores aprobados. */
+    function cfgNotif() {
+        var c = (window.CONFIG && CONFIG.notificacionesMonitoreo) || {};
+        return {
+            persistentes: c.persistentes !== false,
+            cierreAutomatico: c.cierreAutomatico === true,
+            confirmacionIndividual: c.confirmacionIndividual !== false,
+            orden: (String(c.orden || "descendente").toLowerCase() === "ascendente")
+                ? "ascendente" : "descendente",
+            persistenciaPorUsuario: c.persistenciaPorUsuario !== false,
+            animacionEntradaMs: Number(c.animacionEntradaMs) || 250,
+            animacionSalidaMs: Number(c.animacionSalidaMs) || 180
+        };
+    }
+
+    /* Aplica las duraciones configuradas a las variables CSS de la pila. */
+    function notifAplicarDuraciones() {
+        var cfg = cfgNotif();
+        var panel = document.getElementById("rd-alerta");
+        if (!panel) return;
+        panel.style.setProperty("--rd-notif-entra-ms", cfg.animacionEntradaMs + "ms");
+        panel.style.setProperty("--rd-notif-sale-ms", cfg.animacionSalidaMs + "ms");
+    }
+
     /* Repinta la pila: contador, tarjetas y visibilidad.
-       La MAS RECIENTE va ARRIBA (orden por fecha descendente). */
+       El orden por defecto es DESCENDENTE: la mas reciente va ARRIBA. */
     function notifPintar() {
         var panel = document.getElementById("rd-alerta");
         var lista = $("[data-rd-alerta-lista]");
         if (!panel || !lista) return;
+        var cfg = cfgNotif();
+        notifAplicarDuraciones();
 
         var pend = notifEstado.pendientes || [];
         if (!pend.length) {
@@ -7632,8 +7848,10 @@
         /* Mas reciente arriba: la que llega toma el primer lugar. */
         var orden = pend.slice().sort(function (a, b) {
             var ta = instanteDeBit(a.cuando), tb = instanteDeBit(b.cuando);
-            if (ta !== tb) return tb - ta;
-            return (b.itemId || 0) - (a.itemId || 0);
+            if (ta !== tb) return cfg.orden === "ascendente" ? ta - tb : tb - ta;
+            return cfg.orden === "ascendente"
+                ? (a.itemId || 0) - (b.itemId || 0)
+                : (b.itemId || 0) - (a.itemId || 0);
         });
         orden.forEach(function (n) {
             n.__nueva = !notifPintados[n.id];
@@ -7651,6 +7869,7 @@
     /* Carga y pinta al arrancar (pendientes de la sesion anterior). */
     function notifIniciar() {
         notifCargar();
+        notifAplicarDuraciones();
         notifPintar();
     }
 
@@ -7675,10 +7894,11 @@
         delete notifPintados[id];
 
         tarjeta.classList.add("is-saliendo");
+        var msSalida = cfgNotif().animacionSalidaMs;
         setTimeout(function () {
             try { tarjeta.remove(); } catch (e) { /* ya retirada */ }
             notifPintar();
-        }, 210);
+        }, msSalida + 30);
         return true;
     }
 
@@ -14339,6 +14559,15 @@
         encolar: encolarRegistro,
         /* Turnos de 12 h: cálculo vigente y utilidades, para depuración. */
         turnoActual: turnoActual,
+        /* Cierre por cambio de turno: configuración vigente y reloj de
+           pruebas. `__relojPrueba` NO es una opción de operador: no hay
+           ningún control en la interfaz que lo use; solo el arnés de pruebas
+           lo fija y lo limpia con `null`. */
+        cierreConfig: function () { return cfgSesion(); },
+        cierreEstado: function () { return estadoCierre(); },
+        cierreRecargarConfig: leerConfigCierreRemota,
+        cierreAplicarConfig: aplicarConfigCierre,
+        __relojPrueba: relojPrueba,
         normalizarTurno: normalizarTurno,
         etiquetaTurno: etiquetaTurno,
         cambiarTurno: function (t) {
