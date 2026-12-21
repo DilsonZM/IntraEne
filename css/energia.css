@@ -10613,7 +10613,16 @@ body.reporte-abierto { overflow: hidden; }
 .rep-estados-item.is-cero { opacity: .55; }
 
 /* --- Tabla consolidada --- */
-.rep-tabla-caja { overflow-x: auto; border-radius: 8px; border: 1px solid #E3E8EF; }
+.rep-tabla-caja {
+    /* El desplazamiento horizontal vive SOLO aqui: nunca en la pagina. */
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    max-width: 100%;
+    border-radius: 8px;
+    border: 1px solid #E3E8EF;
+}
 .rep-tabla {
     width: 100%; border-collapse: collapse; font-size: .72rem; min-width: 660px;
     background: #fff;
@@ -10644,19 +10653,14 @@ body.reporte-abierto { overflow: hidden; }
 .rep-fila-total .rep-col-tajo { background: #EAF2F8; }
 .rep-tabla-vacia { text-align: center; color: #7A8696; padding: 14px; }
 
-/* Porcentaje + minibarra en la MISMA linea, sin salto */
+/* Porcentaje NUMERICO, alineado a la derecha (sin mini-barra) */
 .rep-pct {
-    display: inline-flex; align-items: center; gap: 7px;
+    display: inline-block;
     white-space: nowrap; font-variant-numeric: tabular-nums;
+    text-align: right;
 }
 .rep-pct-n { font-weight: 700; color: inherit; }
 .rep-pct-u { font-weight: 600; font-size: .92em; margin-left: 1px; opacity: .85; }
-.rep-pct-barra {
-    display: inline-block; width: 46px; height: 5px; border-radius: 999px;
-    background: #EDF1F5; overflow: hidden; flex: 0 0 auto;
-}
-.rep-pct-barra i { display: block; height: 100%; border-radius: 999px; background: #1E8E5A; }
-.rep-pct.is-bajo .rep-pct-barra i { background: #D64545; }
 .rep-pct.is-bajo .rep-pct-n { color: #D64545; }
 .rep-pct.is-cumple .rep-pct-n { color: #1E8E5A; }
 .rep-pct.is-neutro .rep-pct-n { color: #7A8696; }
@@ -10738,14 +10742,13 @@ body.reporte-abierto { overflow: hidden; }
     .rep-kpis { grid-template-columns: 1fr 1fr; gap: 8px; }
     .rep-kpi--estados { grid-column: 1 / -1; }
     .rep-kpi-valor { font-size: 1.55rem; }
-    .rep-pct-barra { display: none; }
     .rep-tabla { min-width: 560px; font-size: .68rem; }
     .rep-secado-lienzo { height: 150px; }
     .reporte-grafica-lienzo { height: 210px; }
 }
 @media (prefers-reduced-motion: reduce) {
     .reporte-overlay, .reporte-modal, .reporte-btn, .reporte-gran { transition: none; }
-    .reporte-btn, .rep-kpi-barra-r, .rep-pct-barra i { transition: none; }
+    .reporte-btn, .rep-kpi-barra-r { transition: none; }
 }
 .rep-secado-nota {
     margin: 2px 0 0; font-size: .6rem; color: #7A8696; font-style: italic;
@@ -11044,7 +11047,7 @@ body.reporte-abierto { overflow: hidden; }
 /* En tablet horizontal la tabla cabe entera: sin desplazamiento lateral. */
 @media (min-width: 900px) and (max-width: 1099px) {
     .rep-tabla { min-width: 0; width: 100%; font-size: .68rem; }
-    .rep-pct-barra { display: none; }
+    .rep-col-tajo { min-width: 148px; }
 }
 
 /* Porcentajes y cifras sin partirse en dos lineas. */
@@ -11077,14 +11080,13 @@ body.reporte-abierto { overflow: hidden; }
     .reporte-barra { flex-direction: column; }
 }
 
-/* --- Tabla en iPad vertical / movil: caben todas las columnas ---
-   La tabla medía 701 px en un contenedor de 660 px: el encabezado
-   «DISPONIBILIDAD» quedaba cortado por el borde derecho. Se ocultan las
-   mini-barras decorativas (el porcentaje ya comunica el valor) y se
-   ajusta el relleno; las cifras NO se reducen de tamano. */
+/* --- Tabla en iPad vertical / movil: las OCHO columnas siguen disponibles ---
+   Ya no hay mini-barras decorativas (el porcentaje es numerico). La tabla
+   conserva un ancho minimo legible y se desplaza SOLO dentro de
+   .rep-tabla-caja; la primera columna (Tajo) queda fija a la izquierda.
+   No se oculta ninguna columna ni se corta ningun encabezado. */
 @media (max-width: 819px) {
-    .rep-pct-barra { display: none; }
-    .rep-tabla { min-width: 0; width: 100%; }
+    .rep-tabla { min-width: 700px; width: 100%; }
     .rep-tabla th, .rep-tabla td { padding: 6px 7px; }
     .rep-col-tajo { min-width: 132px; }
     .rep-tabla thead th { font-size: .56rem; letter-spacing: .02em; }

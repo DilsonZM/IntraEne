@@ -2532,17 +2532,16 @@
        zona lleva su SUBTOTAL; los tajos van con sangria; al final, la fila
        Total general destacada.
 
-       Las columnas de estado son las mismas que producia `bloqueZonaHtml`
-       (operativas, standby, down, enProceso). Uso y Disponibilidad se pintan
-       como porcentaje + minibarra en la MISMA linea, y sin dato -> "—". */
+       Las OCHO columnas se conservan siempre, en este orden: Tajo, Lineas,
+       Operativas, Standby, Down, En proceso, Uso y Disponibilidad. Uso y
+       Disponibilidad se muestran como porcentaje NUMERICO (sin mini-barra);
+       el color por meta se mantiene y sin dato -> "—". */
     function tablaConsolidadaHtml(secciones, global) {
         const meta = Number(CFG().metaOperatividad) > 0 ? Number(CFG().metaOperatividad) : 90;
         const pctBarra = (valor, titulo) => {
             if (valor == null) return `<span class="rep-pct is-neutro" title="${escapar(titulo || "")}">—</span>`;
-            const ancho = Math.max(0, Math.min(100, Number(valor)));
             return `<span class="rep-pct ${claseMeta(valor, meta)}" title="${escapar((titulo || "") + " " + pct(valor))}">
                 <span class="rep-pct-n">${escapar(String(valor).replace(".", ","))}<span class="rep-pct-u">%</span></span>
-                <span class="rep-pct-barra" aria-hidden="true"><i style="width:${ancho}%"></i></span>
             </span>`;
         };
         const celda = (f, esZona) => `<tr${esZona ? ' class="rep-fila-zona"' : ""}>
@@ -3824,8 +3823,11 @@
         const GRUPO = 36;             // cabecera de zona 36 px
         const FUENTE = '"Segoe UI", Arial, sans-serif';
 
-        const altoZonas = d.secciones.reduce(
-            (n, s) => n + GRUPO + (s.filas.length + 2) * FILA + 14, 0);
+        /* Tabla UNICA: cabecera de columnas + (zona + filas + subtotal) por
+           seccion + fila de total general. Las ocho columnas van siempre. */
+        const altoZonas = FILA
+            + d.secciones.reduce((n, s) => n + GRUPO + (s.filas.length + 1) * FILA, 0)
+            + FILA + 12;
         const altoGrafica = d.tendencia.puntos.length >= 2 ? 300 : 74;
         const itemsSecado = secadoItem ? [secadoItem] : [];
         /* Una sola curva a ancho completo: 20 (titulo) + 230 (grafica)
@@ -3966,16 +3968,20 @@
         });
         y += 28 + 18;
 
-        /* --- Bloques de zona a todo el ancho --- */
+        /* --- Tabla unica (zona / tajo) con las OCHO columnas ---
+           Misma informacion que la tabla en pantalla: Tajo, Lineas,
+           Operativas, Standby, Down, En proceso, Uso y Disponibilidad.
+           Por zona: cabecera con su subtotal y cantidad de tajos; debajo sus
+           tajos; al final, Total general. Uso y Disponibilidad son numeros. */
         const cols = [
             { t: "Tajo", w: 300, al: "left" },
-            { t: "Líneas", w: 84, al: "right" },
-            { t: "Operativas", w: 100, al: "right" },
-            { t: "Standby", w: 88, al: "right" },
-            { t: "Down", w: 74, al: "right" },
-            { t: "En proceso", w: 100, al: "right" },
-            { t: "Uso %", w: 100, al: "right" },
-            { t: "Disponibilidad %", w: 134, al: "right" }
+            { t: "Lineas", w: 74, al: "right" },
+            { t: "Operativas", w: 92, al: "right" },
+            { t: "Standby", w: 82, al: "right" },
+            { t: "Down", w: 68, al: "right" },
+            { t: "En proceso", w: 92, al: "right" },
+            { t: "Uso", w: 82, al: "right" },
+            { t: "Disponibilidad", w: 122, al: "right" }
         ];
         const anchoTabla = W - PAD * 2;
         const totalCols = cols.reduce((n, c) => n + c.w, 0);
@@ -3985,81 +3991,104 @@
         cols.forEach(c => { acc += c.w * escalaCols; bordeDer.push(acc - 14); });
 
         cv.__cortes = [];
+
+        /* Encabezado de columnas: una sola vez, comun a las dos zonas. */
+        ctx.fillStyle = "#F4F7F9";
+        ctx.fillRect(PAD, y, anchoTabla, FILA);
+        ctx.fillStyle = "#4D6070";
+        ctx.font = "700 9.5px " + FUENTE;
+        ctx.fillText(cols[0].t.toUpperCase(), PAD + 14, y + FILA / 2);
+        cols.forEach((c, i) => {
+            if (i === 0) return;
+            derecha(c.t.toUpperCase(), bordeDer[i], y + FILA / 2);
+        });
+        y += FILA;
+
+        /* Color del porcentaje segun la meta, igual que en pantalla. */
+        const colorMeta = valor => {
+            if (valor == null) return "#7A8696";
+            return Number(valor) >= d.meta ? "#1E8E5A" : "#D64545";
+        };
+
+        const filaTabla = (valores, opciones) => {
+            const op = opciones || {};
+            if (op.fondo) { ctx.fillStyle = op.fondo; ctx.fillRect(PAD, y, anchoTabla, FILA); }
+            ctx.strokeStyle = "#EEF1F3";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(PAD, y + FILA - 0.5);
+            ctx.lineTo(PAD + anchoTabla, y + FILA - 0.5);
+            ctx.stroke();
+
+            /* Primera columna (Tajo) con sangria propia. */
+            ctx.font = (op.negrita ? "700 " : "400 ") + "12px " + FUENTE;
+            ctx.fillStyle = op.color || COLORES.texto;
+            ctx.fillText(String(valores[0]), PAD + (op.sangria ? 26 : 14), y + FILA / 2);
+
+            valores.forEach((v, i) => {
+                if (i === 0) return;
+                /* Las dos ultimas columnas (Uso y Disponibilidad) se pintan con
+                   el color de la meta; el resto, con el color de la fila. */
+                const esPct = i >= valores.length - 2;
+                ctx.fillStyle = esPct
+                    ? (op.colorPct || colorMeta(op.valoresPct ? op.valoresPct[i - (valores.length - 2)] : null))
+                    : (op.color || COLORES.texto);
+                ctx.font = (esPct || op.negrita ? "700 " : "400 ") + "12px " + FUENTE;
+                derecha(String(v == null ? "—" : v), bordeDer[i], y + FILA / 2);
+            });
+            y += FILA;
+        };
+
         d.secciones.forEach(sec => {
             const nTajos = sec.filas.length;
             const t = sec.total;
-            /* Bloque de zona: nunca se parte entre la cabecera y su primera fila. */
-            cv.__cortes.push({ y: y - 4, minimo: GRUPO + 26 * 2 + 10 });
+            /* Fila de ZONA = su subtotal y la cantidad de tajos, igual que en
+               pantalla. Nunca se parte de su primera fila de tajo. */
+            cv.__cortes.push({ y: y - 4, minimo: GRUPO + FILA * 2 + 10 });
 
-            ctx.fillStyle = "#EAF1F6";
-            redondear(ctx, PAD, y, anchoTabla, GRUPO, 8);
-            ctx.fill();
+            ctx.fillStyle = "#F5F8FA";
+            ctx.fillRect(PAD, y, anchoTabla, GRUPO);
             ctx.fillStyle = "#C9D6DF";
             ctx.fillRect(PAD, y + GRUPO - 1, anchoTabla, 1);
 
-            ctx.font = "700 12.5px " + FUENTE;
+            ctx.font = "700 11.5px " + FUENTE;
             ctx.fillStyle = COLORES.azul;
-            const nombre = "ZONA " + sec.nombre.toUpperCase();
-            ctx.fillText(nombre, PAD + 14, y + GRUPO / 2);
-            const xTajos = PAD + 14 + ctx.measureText(nombre).width + 6;
-            ctx.font = "600 10.5px " + FUENTE;
+            const nombreZona = "ZONA " + sec.nombre.toUpperCase();
+            /* El ancho se mide con la MISMA fuente del nombre; si se mide
+               despues de cambiar la fuente, la etiqueta de tajos se monta
+               encima del nombre de la zona. */
+            const anchoZona = ctx.measureText(nombreZona).width;
+            ctx.fillText(nombreZona, PAD + 14, y + GRUPO / 2);
+            ctx.font = "600 10px " + FUENTE;
             ctx.fillStyle = COLORES.suave;
-            ctx.fillText("· " + nTajos + (nTajos === 1 ? " tajo" : " tajos"), xTajos, y + GRUPO / 2);
-            ctx.font = "600 11px " + FUENTE;
-            ctx.fillStyle = COLORES.texto;
-            derecha(t.total + " líneas · " + t.operativas + " operativas · Uso "
-                + pct(t.operatividad) + " · Disp. " + pct(t.disponibilidad),
-                PAD + anchoTabla - 14, y + GRUPO / 2);
-            y += GRUPO;
+            ctx.fillText("· " + nTajos + (nTajos === 1 ? " tajo" : " tajos"),
+                PAD + 14 + anchoZona + 8, y + GRUPO / 2);
 
-            /* Encabezado de columnas, repetido en cada zona. */
-            ctx.fillStyle = "#F4F7F9";
-            ctx.fillRect(PAD, y, anchoTabla, FILA);
-            ctx.fillStyle = "#4D6070";
-            ctx.font = "700 9.5px " + FUENTE;
-            ctx.fillText(cols[0].t.toUpperCase(), PAD + 14, y + FILA / 2);
-            cols.forEach((c, i) => {
-                if (i === 0) return;
-                derecha(c.t.toUpperCase(), bordeDer[i], y + FILA / 2);
+            const subtotal = [
+                t.total, t.operativas, t.standby, t.down, t.enProceso,
+                pct(t.operatividad), pct(t.disponibilidad)
+            ];
+            subtotal.forEach((v, i) => {
+                const col = i + 1;
+                ctx.fillStyle = col >= 6
+                    ? colorMeta(col === 6 ? t.operatividad : t.disponibilidad)
+                    : COLORES.texto;
+                ctx.font = "700 12px " + FUENTE;
+                derecha(String(v == null ? "—" : v), bordeDer[col], y + GRUPO / 2);
             });
-            y += FILA;
-
-            const filaTabla = (valores, opciones) => {
-                const op = opciones || {};
-                if (op.fondo) { ctx.fillStyle = op.fondo; ctx.fillRect(PAD, y, anchoTabla, FILA); }
-                ctx.strokeStyle = "#EEF1F3";
-                ctx.lineWidth = 1;
-                ctx.beginPath();
-                ctx.moveTo(PAD, y + FILA - 0.5);
-                ctx.lineTo(PAD + anchoTabla, y + FILA - 0.5);
-                ctx.stroke();
-                ctx.font = (op.negrita ? "700 " : "400 ") + "12px " + FUENTE;
-                ctx.fillStyle = op.color || COLORES.texto;
-                ctx.fillText(String(valores[0]), PAD + 14, y + FILA / 2);
-                valores.forEach((v, i) => {
-                    if (i === 0) return;
-                    ctx.fillStyle = i === valores.length - 1 ? COLORES.azul : (op.color || COLORES.texto);
-                    ctx.font = (i === valores.length - 1 || op.negrita ? "700 " : "400 ") + "12px " + FUENTE;
-                    derecha(String(v == null ? "" : v), bordeDer[i], y + FILA / 2);
-                });
-                y += FILA;
-            };
+            y += GRUPO;
 
             sec.filas.forEach(f => filaTabla([
                 f.etiqueta, f.total, f.operativas, f.standby, f.down, f.enProceso,
                 pct(f.operatividad), pct(f.disponibilidad)
-            ]));
-            filaTabla([
-                "Subtotal " + sec.nombre, t.total, t.operativas, t.standby, t.down,
-                t.enProceso, pct(t.operatividad), pct(t.disponibilidad)
-            ], { fondo: "#F5F8FA", negrita: true });
+            ], { sangria: true, valoresPct: [f.operatividad, f.disponibilidad] }));
 
-            y += 14;
+            y += 10;
         });
 
-        /* --- Total general --- */
+        /* --- Total general, con las ocho columnas --- */
         ctx.fillStyle = "rgba(0,100,158,.09)";
-        redondear(ctx, PAD, y, anchoTabla, 40, 8);
+        redondear(ctx, PAD, y, anchoTabla, FILA + 6, 8);
         ctx.fill();
         ctx.strokeStyle = COLORES.azul;
         ctx.lineWidth = 2;
@@ -4067,20 +4096,24 @@
         ctx.moveTo(PAD, y);
         ctx.lineTo(PAD + anchoTabla, y);
         ctx.stroke();
-        ctx.fillStyle = COLORES.azul;
-        ctx.font = "700 11.5px " + FUENTE;
-        ctx.fillText("TOTAL GENERAL", PAD + 14, y + 20);
-        ctx.fillStyle = COLORES.texto;
-        ctx.font = "700 12px " + FUENTE;
-        derecha(d.global.total + " líneas  ·  " + d.global.operativas + " operativas  ·  "
-            + d.global.standby + " standby  ·  " + d.global.down + " down  ·  "
-            + d.global.enProceso + " en proceso", PAD + anchoTabla - 280, y + 20);
+
+        const gt = d.global;
         ctx.fillStyle = COLORES.azul;
         ctx.font = "700 12px " + FUENTE;
-        derecha("Uso " + pct(d.global.operatividad), PAD + anchoTabla - 144, y + 20);
-        ctx.fillStyle = COLORES.teal;
-        derecha("Disp. " + pct(d.global.disponibilidad), PAD + anchoTabla - 14, y + 20);
-        y += 40 + 18;
+        ctx.fillText("TOTAL GENERAL", PAD + 14, y + (FILA + 6) / 2);
+        const totales = [
+            gt.total, gt.operativas, gt.standby, gt.down, gt.enProceso,
+            pct(gt.operatividad), pct(gt.disponibilidad)
+        ];
+        totales.forEach((v, i) => {
+            const col = i + 1;
+            const esPct = col >= 6;
+            ctx.fillStyle = esPct ? colorMeta(col === 6 ? gt.operatividad : gt.disponibilidad)
+                : COLORES.texto;
+            ctx.font = "700 12px " + FUENTE;
+            derecha(String(v == null ? "—" : v), bordeDer[col], y + (FILA + 6) / 2);
+        });
+        y += FILA + 6 + 16;
 
         /* --- Tendencia: Chart.js dibujado aparte y compuesto aquí --- */
         const serieDisp = d.tendencia.puntos.filter(p => p.disponibilidad != null).length;
