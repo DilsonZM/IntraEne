@@ -31,15 +31,15 @@
     <link href="../lib/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
     <link href="../lib/sweetalert2/sweetalert2.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=16.90" rel="stylesheet">
+    <link href="../css/energia.css?v=16.93" rel="stylesheet">
     <!-- Estilos EXCLUSIVOS de esta vista. Se cargan solo aqui y todas las
          reglas van prefijadas con .rd- para que no alcancen al mapa, a los
          reportes ni a las demas paginas. -->
-    <link href="../css/registro-diario.css?v=16.90" rel="stylesheet">
+    <link href="../css/registro-diario.css?v=16.93" rel="stylesheet">
     <!-- Panel de administración. Solo esta vista lo carga. -->
-    <link href="../css/panel-admin.css?v=16.90" rel="stylesheet">
-    <link href="../css/panel-montaje.css?v=16.90" rel="stylesheet">
-    <link href="../css/confirmar.css?v=16.90" rel="stylesheet">
+    <link href="../css/panel-admin.css?v=16.93" rel="stylesheet">
+    <link href="../css/panel-montaje.css?v=16.93" rel="stylesheet">
+    <link href="../css/confirmar.css?v=16.93" rel="stylesheet">
 
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
     <link rel="alternate icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
@@ -48,7 +48,7 @@
          negro, por eso se usa un archivo RGB dedicado y no el favicon.
          Ruta relativa directa, sin redirecciones. El `?v=` lo versiona
          tools\subir-version.ps1 junto con el resto de los assets. -->
-    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=16.90">
+    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=16.93">
 
     <!-- ============================================================
          PWA — Sistema de Bombeo (instalable en tablet, celular y PC).
@@ -60,7 +60,7 @@
          al login, con lo que el manifiesto se ignora y la app se instala como
          un marcador sin ícono ni nombre.
          ============================================================ -->
-    <link rel="manifest" href="manifest-registro-diario.json?v=16.90" crossorigin="use-credentials">
+    <link rel="manifest" href="manifest-registro-diario.json?v=16.93" crossorigin="use-credentials">
     <meta name="theme-color" content="#00649E">
     <meta name="application-name" content="Sistema de Bombeo">
 
@@ -869,6 +869,26 @@
                      Se rellena en JS con `refrescarBitacora()`. -->
                 <aside class="rd-bit" data-rd-bitacora
                        aria-label="Historial de estados">
+                    <!-- ==========================================================
+                         NOTIFICACIONES PENDIENTES (seccion A del panel derecho)
+                         Forma parte del FLUJO NORMAL del panel lateral: no es
+                         flotante. Cuando hay pendientes, el historial de abajo
+                         se desplaza; cuando no hay, el historial recupera el
+                         espacio. El alto se limita al ~40 % del panel.
+                         ========================================================== -->
+                    <section class="rd-alerta" id="rd-alerta" hidden
+                             aria-label="Notificaciones pendientes">
+                        <header class="rd-alerta-head">
+                            <span class="rd-alerta-contador" data-rd-alerta-contador></span>
+                            <button type="button" class="rd-alerta-min" data-rd-alerta-min
+                                    aria-label="Minimizar notificaciones" aria-expanded="true"
+                                    title="Minimizar">
+                                <i class="fas fa-chevron-up" aria-hidden="true"></i>
+                            </button>
+                        </header>
+                        <div class="rd-alerta-lista" data-rd-alerta-lista></div>
+                    </section>
+
                     <header class="rd-bit-head">
                         <h3 class="rd-bit-titulo">Historial de estados</h3>
                         <span class="rd-bit-cuenta" data-rd-bit-cuenta></span>
@@ -946,7 +966,7 @@
             <div class="rd-instalar-txt">
                 <strong id="rd-instalar-tit">Instala Bombeo RD</strong>
                 <p data-rd-instalar-desc>Accede más rápido desde tu tableta y guarda
-                    reportes aunque se caiga el Wi-Fi.</p>
+                    reportes aunque se caiga el Wi-Fi</p>
             </div>
             <div class="rd-instalar-acc">
                 <button type="button" class="rd-instalar-no" data-rd-instalar-no>Ahora no</button>
@@ -955,23 +975,41 @@
         </div>
     </div>
 
-    <!-- Alerta de cambio de estado (estilo SweetAlert, 100 % nativa).
-         Aparece arriba a la derecha en escritorio/tablet y centrada arriba en
-         móvil. NO bloquea la interacción: es `pointer-events: none` salvo la
-         propia tarjeta, así las celdas de la matriz siguen siendo tocables. -->
-    <div class="rd-alerta" id="rd-alerta" hidden role="alert" aria-live="assertive">
-        <div class="rd-alerta-caja" data-rd-alerta-caja>
-            <span class="rd-alerta-borde" data-rd-alerta-borde aria-hidden="true"></span>
-            <span class="rd-alerta-ico" data-rd-alerta-ico aria-hidden="true"></span>
-            <div class="rd-alerta-txt">
-                <strong class="rd-alerta-tit" data-rd-alerta-tit></strong>
-                <p class="rd-alerta-eq" data-rd-alerta-eq></p>
-                <p class="rd-alerta-det" data-rd-alerta-det></p>
+    <!-- Aviso de cierre de sesion por cambio de turno (Etapa 1).
+         Aparece 5 minutos antes con cuenta regresiva real. Se puede MINIMIZAR
+         pero no CANCELAR ni APLAZAR el cierre obligatorio. -->
+    <div class="rd-cierre" id="rd-cierre" hidden role="dialog" aria-modal="false"
+         aria-labelledby="rd-cierre-tit" aria-live="assertive">
+        <div class="rd-cierre-caja">
+            <div class="rd-cierre-head">
+                <i class="fas fa-clock" aria-hidden="true"></i>
+                <strong class="rd-cierre-tit" id="rd-cierre-tit">Cierre de sesión por cambio de turno</strong>
+                <button type="button" class="rd-cierre-min" data-rd-cierre-min
+                        aria-label="Minimizar aviso de cierre" aria-expanded="true">
+                    <i class="fas fa-chevron-up" aria-hidden="true"></i>
+                </button>
             </div>
-            <button type="button" class="rd-alerta-cerrar" data-rd-alerta-cerrar
-                    aria-label="Cerrar alerta">&times;</button>
-            <span class="rd-alerta-progreso" data-rd-alerta-progreso
-                  aria-hidden="true"></span>
+            <div class="rd-cierre-cuerpo">
+                <p class="rd-cierre-usuario"><span>Usuario conectado:</span>
+                    <strong data-rd-cierre-usuario>—</strong></p>
+                <p class="rd-cierre-msg" data-rd-cierre-msg></p>
+                <p class="rd-cierre-reloj"><span>Tiempo restante:</span>
+                    <strong data-rd-cierre-reloj>05:00</strong></p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bloqueo de sesion tras el cierre obligatorio (Etapa 1).
+         Se muestra al vencer el horario; exige una nueva autenticacion. -->
+    <div class="rd-bloqueo" id="rd-bloqueo" hidden role="alertdialog" aria-modal="true"
+         aria-labelledby="rd-bloqueo-tit">
+        <div class="rd-bloqueo-caja">
+            <i class="fas fa-lock rd-bloqueo-ico" aria-hidden="true"></i>
+            <h2 class="rd-bloqueo-tit" id="rd-bloqueo-tit">Tu sesión ha finalizado por cambio de turno</h2>
+            <p class="rd-bloqueo-msg">Inicia sesión nuevamente para continuar</p>
+            <button type="button" class="rd-bloqueo-btn" data-rd-bloqueo-btn>
+                <i class="fas fa-rotate-right" aria-hidden="true"></i> Iniciar sesión
+            </button>
         </div>
     </div>
 
@@ -1027,20 +1065,20 @@
     <script src="../lib/jquery/jquery.min.js"></script>
     <script src="../lib/bootstrap/bootstrap.bundle.min.js"></script>
     <script src="../lib/sweetalert2/sweetalert2.all.min.js"></script>
-    <script src="../js/confirmar.js?v=16.90"></script>
+    <script src="../js/confirmar.js?v=16.93"></script>
     <!-- Three.js LOCAL. Se usa solo en el visor 3D de esta vista; ninguna
          otra pagina lo carga. Sin CDN: el sitio debe funcionar en la red
          corporativa sin salida a Internet. -->
     <script src="../lib/three/three.min.js"></script>
-    <script src="../js/config.js?v=16.90"></script>
-    <script src="../js/env.js?v=16.90"></script>
-    <script src="../js/montaje-core.js?v=16.90"></script>
-    <script src="../js/montaje-repo.js?v=16.90"></script>
-    <script src="../js/sharepoint-api.js?v=16.90"></script>
-    <script src="../js/panel-montaje.js?v=16.90"></script>
+    <script src="../js/config.js?v=16.93"></script>
+    <script src="../js/env.js?v=16.93"></script>
+    <script src="../js/montaje-core.js?v=16.93"></script>
+    <script src="../js/montaje-repo.js?v=16.93"></script>
+    <script src="../js/sharepoint-api.js?v=16.93"></script>
+    <script src="../js/panel-montaje.js?v=16.93"></script>
     <!-- Script EXCLUSIVO de esta vista. No lo carga ninguna otra página. -->
-    <script src="../js/registro-diario.js?v=16.90"></script>
+    <script src="../js/registro-diario.js?v=16.93"></script>
     <!-- Panel de administración. Depende de SPApi y de la vista. -->
-    <script src="../js/panel-admin.js?v=16.90"></script>
+    <script src="../js/panel-admin.js?v=16.93"></script>
 </body>
 </html>

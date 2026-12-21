@@ -11,8 +11,8 @@
     <link rel="stylesheet" href="../lib/leaflet/leaflet.css">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
     <link href="../lib/sweetalert2/sweetalert2.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=16.90" rel="stylesheet">
-    <link href="../css/doc-explorer.css?v=16.90" rel="stylesheet">
+    <link href="../css/energia.css?v=16.93" rel="stylesheet">
+    <link href="../css/doc-explorer.css?v=16.93" rel="stylesheet">
 
     <!-- Favicon: E de Energía. `apple-touch-icon` apunta al PNG OPACO de
          180x180 (colorType 2, sin alfa): iOS no admite transparencia y un PNG
@@ -20,7 +20,7 @@
          inicio. -->
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
     <link rel="alternate icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=16.90">
+    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=16.93">
 
     <!-- ============================================================
          PWA (iOS / iPadOS / Android / escritorio)
@@ -32,7 +32,7 @@
          Las meta de Apple van ESTÁTICAS en el <head> inicial; inyectadas por
          JS más tarde, Safari las ignora.
          ============================================================ -->
-    <link rel="manifest" href="manifest-registro-diario.json?v=16.90" crossorigin="use-credentials">
+    <link rel="manifest" href="manifest-registro-diario.json?v=16.93" crossorigin="use-credentials">
     <meta name="application-name" content="Sistema de Bombeo">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
@@ -95,7 +95,7 @@
                     <div class="col-lg-8">
                         <h4 style="color: var(--color-primary-light); letter-spacing: 2px; text-transform: uppercase;">Unidad de Proceso · Sistemas de Bombeo</h4>
                         <h1 class="text-white mb-3" style="font-size: 2.4rem;">Sistema de Bombeo</h1>
-                        <p class="text-white mb-0 fs-5">Mapa operativo, documentación técnica y estado de las estaciones de bombeo.</p>
+                        <p class="text-white mb-0 fs-5">Mapa operativo, documentación técnica y estado de las estaciones de bombeo</p>
                     </div>
                 </div>
             </div>
@@ -210,7 +210,7 @@
                     <img src="../img/LOGO_wrhite.jpg" alt="Cerrejón" class="logo-footer">
                     <div class="footer-brand">Superintendencia de Energía</div>
                     <div class="footer-sub mb-3">Mina Cerrejón</div>
-                    <p>Información, herramientas y conocimiento para apoyar una operación segura, confiable y eficiente.</p>
+                    <p>Información, herramientas y conocimiento para apoyar una operación segura, confiable y eficiente</p>
                     <p class="small text-muted mb-0"><i class="fas fa-shield-alt me-2"></i>Uso interno — Energía</p>
                 </div>
                 <div class="col-lg-4">
@@ -228,7 +228,7 @@
                 </div>
                 <div class="col-lg-4">
                     <h5>Información</h5>
-                    <p class="small">Esta intranet es un espacio de uso interno destinado a la gestión de información técnica, documental y operativa de la Superintendencia de Energía.</p>
+                    <p class="small">Esta intranet es un espacio de uso interno destinado a la gestión de información técnica, documental y operativa de la Superintendencia de Energía</p>
                 </div>
             </div>
         </div>
@@ -249,22 +249,22 @@
     <script src="../lib/wow/wow.min.js"></script>
     <script src="../lib/leaflet/leaflet.js"></script>
     <script src="../lib/chartjs/chart.umd.min.js"></script>
-    <script src="../js/config.js?v=16.90"></script>
-    <script src="../js/env.js?v=16.90"></script>
-    <script src="../js/sharepoint-api.js?v=16.90"></script>
+    <script src="../js/config.js?v=16.93"></script>
+    <script src="../js/env.js?v=16.93"></script>
+    <script src="../js/sharepoint-api.js?v=16.93"></script>
     <!-- Datos del INFORME DE INSPECCIÓN del booster 5000920021
          (2922-183-LMN01-ST-EST-01-ANX-02-002-R0), transcritos del PDF.
          Va antes de app.js para que window.BOOSTER_INSPECCION exista cuando
          el mapa se inicializa. Sin este archivo el marcador del booster no
          aparece; no hay cifras simuladas. -->
-    <script src="../js/booster-inspeccion.js?v=16.90"></script>
+    <script src="../js/booster-inspeccion.js?v=16.93"></script>
     <script src="../lib/sweetalert2/sweetalert2.all.min.js"></script>
-    <script src="../js/sync.js?v=16.90"></script>
-    <script src="../js/curvas-secado.js?v=16.90"></script>
-    <script src="../js/reporte.js?v=16.90"></script>
-    <script src="../js/app.js?v=16.90"></script>
-    <script src="../js/mapa-offline.js?v=16.90"></script>
-    <script src="../js/doc-explorer.js?v=16.90"></script>
+    <script src="../js/sync.js?v=16.93"></script>
+    <script src="../js/curvas-secado.js?v=16.93"></script>
+    <script src="../js/reporte.js?v=16.93"></script>
+    <script src="../js/app.js?v=16.93"></script>
+    <script src="../js/mapa-offline.js?v=16.93"></script>
+    <script src="../js/doc-explorer.js?v=16.93"></script>
     <script>
         /* Arranque del explorador documental COMPARTIDO. Bombeo es una página
            de pestañas: el panel de documentos arranca oculto, así que la carga

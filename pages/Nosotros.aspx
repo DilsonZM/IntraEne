@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="../lib/owlcarousel/assets/owl.carousel.min.css">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
     <link href="../lib/sweetalert2/sweetalert2.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=16.90" rel="stylesheet">
+    <link href="../css/energia.css?v=16.93" rel="stylesheet">
 
     <!-- Favicon: E de Energía -->
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
@@ -89,7 +89,7 @@
                     <div class="col-lg-8">
                         <h4 style="color: var(--color-primary-light); letter-spacing: 2px; text-transform: uppercase;">Nosotros</h4>
                         <h1 class="text-white mb-3" style="font-size: 2.4rem;">La Superintendencia de Energía</h1>
-                        <p class="text-white mb-0 fs-5">Información institucional, organización y equipo.</p>
+                        <p class="text-white mb-0 fs-5">Información institucional, organización y equipo</p>
                     </div>
                 </div>
             </div>
@@ -105,8 +105,8 @@
                         <div class="eyebrow">¿Quiénes somos?</div>
                         <h2>Una Superintendencia enfocada en la continuidad de la operación</h2>
                     </div>
-                    <p>La Superintendencia de Energía integra capacidades técnicas, operativas y de gestión orientadas a garantizar la disponibilidad, confiabilidad y seguridad de los sistemas que soportan la operación.</p>
-                    <p>Desde esta intranet buscamos centralizar información relevante, facilitar el acceso a herramientas y documentación técnica y fortalecer la colaboración entre los equipos que hacen posible la operación.</p>
+                    <p>La Superintendencia de Energía integra capacidades técnicas, operativas y de gestión orientadas a garantizar la disponibilidad, confiabilidad y seguridad de los sistemas que soportan la operación</p>
+                    <p>Desde esta intranet buscamos centralizar información relevante, facilitar el acceso a herramientas y documentación técnica y fortalecer la colaboración entre los equipos que hacen posible la operación</p>
                 </div>
                 <div class="col-lg-5 wow fadeInRight">
                     <img src="../img/EquipoEnergia.jpg" class="img-fluid rounded shadow nosotros-img-rounded" alt="Superintendencia de Energía">
@@ -171,7 +171,7 @@
             <div class="section-header wow fadeInUp">
                 <div class="eyebrow">Superintendencia de Energía</div>
                 <h2>Iniciativas estratégicas 2026</h2>
-                <p>Línea de tiempo de las iniciativas estratégicas del año.</p>
+                <p>Línea de tiempo de las iniciativas estratégicas del año</p>
             </div>
 
             <div class="timeline-carousel owl-carousel" id="iniciativas-carousel">
@@ -209,7 +209,7 @@
             <div class="section-header wow fadeInUp">
                 <div class="eyebrow">Nuestra organización</div>
                 <h2>¿Cómo estamos constituidos?</h2>
-                <p>Conoce las áreas, equipos y principales responsabilidades que hacen parte de la Superintendencia de Energía, unidad que integra la Gerencia de Activos Eléctricos.</p>
+                <p>Conoce las áreas, equipos y principales responsabilidades que hacen parte de la Superintendencia de Energía, unidad que integra la Gerencia de Activos Eléctricos</p>
             </div>
             <div class="row g-4">
                 <div class="col-md-6 col-lg-3 wow fadeInUp" data-wow-delay="0.1s">
@@ -276,13 +276,13 @@
             <div class="section-header wow fadeInUp">
                 <div class="eyebrow">Nuestra gente</div>
                 <h2>Equipo Cerrejón: Superintendencia de Energía</h2>
-                <p>Responsables de garantizar el suministro de energía eléctrica a todas las instalaciones del complejo, incluyendo zona residencial, industrial y minera.</p>
+                <p>Responsables de garantizar el suministro de energía eléctrica a todas las instalaciones del complejo, incluyendo zona residencial, industrial y minera</p>
             </div>
 
             <div class="row g-5 align-items-center mb-4">
                 <div class="col-lg-7 wow fadeInLeft">
                     <p>Este equipo hace posible que actividades clave de la operación, como el cargue de material con palas eléctricas, se realicen de forma segura y confiable; y que en casa se puedan disfrutar servicios tan cotidianos como encender una licuadora. También trabaja en mantener iluminadas distintas áreas de la mina, una labor importante para el desarrollo de la operación durante el turno nocturno.</p>
-                    <p>La Superintendencia de Energía suministra energía al sistema de bombeo de la operación y realiza el mantenimiento oportuno de las subestaciones eléctricas, entre otras labores.</p>
+                    <p>La Superintendencia de Energía suministra energía al sistema de bombeo de la operación y realiza el mantenimiento oportuno de las subestaciones eléctricas, entre otras labores</p>
                 </div>
                 <div class="col-lg-5 wow fadeInRight">
                     <img src="../img/EquipoEnergia2.jpg" class="img-fluid rounded shadow" alt="Equipo Superintendencia de Energía">
@@ -370,7 +370,7 @@
                 <div class="col-md-6">
                     <div class="testimonio-card">
                         <i class="fas fa-quote-left testimonio-quote"></i>
-                        <p>El éxito de la Superintendencia de Energía se fundamenta en un liderazgo visionario, que prioriza la Salud &amp; Seguridad como pilar fundamental, fomenta el trabajo colaborativo sólido y promueve el compromiso decidido de cada uno de los miembros del equipo.</p>
+                        <p>El éxito de la Superintendencia de Energía se fundamenta en un liderazgo visionario, que prioriza la Salud &amp; Seguridad como pilar fundamental, fomenta el trabajo colaborativo sólido y promueve el compromiso decidido de cada uno de los miembros del equipo</p>
                         <div class="testimonio-autor">
                             <strong>Fabian De Luque</strong>
                             <span>Gerente encargado Mantenimiento de Instalaciones, Energía y Contratos</span>
@@ -384,7 +384,7 @@
             <div class="section-header wow fadeInUp">
                 <div class="eyebrow">Nuestro equipo</div>
                 <h2>Personas que hacen posible nuestra operación</h2>
-                <p>La información del equipo se actualizará desde la lista de SharePoint correspondiente.</p>
+                <p>La información del equipo se actualizará desde la lista de SharePoint correspondiente</p>
             </div>
             <div class="row g-4" id="equipo-container"></div>
         </div>
@@ -398,7 +398,7 @@
                     <img src="../img/LOGO_wrhite.jpg" alt="Cerrejón" class="logo-footer">
                     <div class="footer-brand">Superintendencia de Energía</div>
                     <div class="footer-sub mb-3">Mina Cerrejón</div>
-                    <p>Información, herramientas y conocimiento para apoyar una operación segura, confiable y eficiente.</p>
+                    <p>Información, herramientas y conocimiento para apoyar una operación segura, confiable y eficiente</p>
                     <p class="small text-muted mb-0"><i class="fas fa-shield-alt me-2"></i>Uso interno — Energía</p>
                 </div>
                 <div class="col-lg-4">
@@ -416,7 +416,7 @@
                 </div>
                 <div class="col-lg-4">
                     <h5>Información</h5>
-                    <p class="small">Esta intranet es un espacio de uso interno destinado a la gestión de información técnica, documental y operativa de la Superintendencia de Energía.</p>
+                    <p class="small">Esta intranet es un espacio de uso interno destinado a la gestión de información técnica, documental y operativa de la Superintendencia de Energía</p>
                 </div>
             </div>
         </div>
@@ -442,12 +442,12 @@
     <script src="../lib/easing/easing.min.js"></script>
     <script src="../lib/waypoints/waypoints.min.js"></script>
     <script src="../lib/owlcarousel/owl.carousel.min.js"></script>
-    <script src="../js/config.js?v=16.90"></script>
-    <script src="../js/env.js?v=16.90"></script>
-    <script src="../js/sharepoint-api.js?v=16.90"></script>
+    <script src="../js/config.js?v=16.93"></script>
+    <script src="../js/env.js?v=16.93"></script>
+    <script src="../js/sharepoint-api.js?v=16.93"></script>
     <script src="../lib/sweetalert2/sweetalert2.all.min.js"></script>
-    <script src="../js/sync.js?v=16.90"></script>
-    <script src="../js/reporte.js?v=16.90"></script>
-    <script src="../js/app.js?v=16.90"></script>
+    <script src="../js/sync.js?v=16.93"></script>
+    <script src="../js/reporte.js?v=16.93"></script>
+    <script src="../js/app.js?v=16.93"></script>
 </body>
 </html>

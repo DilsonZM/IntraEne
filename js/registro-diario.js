@@ -494,6 +494,7 @@
        función debe responder que SÍ: no consulta `disponible` ni la red, solo
        el estado resuelto de permisos. */
     function puedeEscribirAhora() {
+        if (!escrituraPermitidaPorTurno()) return false;
         if (!permisos.cargado) return false;
         if (permisos.soloVista) return false;
         if (!permisos.registrar) return false;
@@ -1152,7 +1153,7 @@
         var s = String(nivel == null ? "" : nivel).trim();
         if (!s) return 9999;
         /* Sinónimos del nivel más bajo. */
-        if (/fondo|sumidero|sif[oó]n|bajo/i.test(s)) return -99999;
+        if (/fondo|sumidero|embalse|sif[oó]n|bajo/i.test(s)) return -99999;
         s = s.replace(/\s+/g, "").replace(",", ".");
         var m = s.match(/^([+-]?\d+(?:\.\d+)?)/);
         if (!m) return 9999;
@@ -4592,6 +4593,12 @@
     function nivelFilaMatriz(tajo, codigo, nivelModelo) {
         var propio = String(nivelModelo || "").trim();
         if (!propio) propio = nivelConfiguradoBomba(codigo, "");
+        /* 1) Nivel específico: se conserva exactamente. */
+        if (propio && nivelEsEspecifico(propio)) return propio;
+        /* 2) Sin nivel específico: clasificación Sumidero/Embalse del tajo. */
+        var clase = clasificarTajo(tajo);
+        if (clase) return clase;
+        /* 3) Tajo fuera de la clasificación: comportamiento actual. */
         if (propio) return propio;
         var cfg = (window.CONFIG && CONFIG.geometria
             && CONFIG.geometria.matrizMonitoreo
@@ -4601,6 +4608,56 @@
             if (normalizarClaveTajo(k) === clave) return String(cfg[k]);
         }
         return "";
+    }
+
+    /* ---------- CLASIFICACIÓN SUMIDERO / EMBALSE (Base Monitoreo) ----------
+       `CONFIG.geometria.matrizMonitoreo.clasificacion` es la única fuente.
+       Se compara con `normalizarClaveTajo`, que ya resuelve los alias del
+       proyecto (LA-PUENTE/LA PUENTE, RETENCION/LAGUNA RETENCION...).
+       Es SOLO presentación: no inventa tajos ni niveles. */
+    var NIVEL_GENERICO = /^(fondo|embalse|sumidero)$/i;
+    var NIVEL_POR_DEFINIR = /^\[por definir\]$/i;
+
+    function clasificacionMonitoreo() {
+        return (window.CONFIG && CONFIG.geometria
+            && CONFIG.geometria.matrizMonitoreo
+            && CONFIG.geometria.matrizMonitoreo.clasificacion) || null;
+    }
+
+    /* Clasificación (Sumidero/Embalse) del tajo, o "" si no está listado. */
+    function clasificarTajo(tajo) {
+        var cls = clasificacionMonitoreo();
+        if (!cls) return "";
+        var clave = normalizarClaveTajo(tajo);
+        if (!clave) return "";
+        var esSumidero = (cls.sumideros || []).some(function (t) {
+            return normalizarClaveTajo(t) === clave;
+        });
+        if (esSumidero) return String(cls.etiquetaSumidero || "Sumidero");
+        var esEmbalse = (cls.embalses || []).some(function (t) {
+            return normalizarClaveTajo(t) === clave;
+        });
+        if (esEmbalse) return String(cls.etiquetaEmbalse || "Embalse");
+        return "";
+    }
+
+    /* ¿El nivel es ESPECÍFICO? Un número con signo opcional (o texto libre
+       que no sea genérico ni placeholder). */
+    function nivelEsEspecifico(valor) {
+        var t = String(valor == null ? "" : valor).trim();
+        if (!t) return false;
+        if (NIVEL_GENERICO.test(t)) return false;
+        if (NIVEL_POR_DEFINIR.test(t)) return false;
+        return true;
+    }
+
+    /* Etiqueta de nivel que se MUESTRA en Base Monitoreo (regla de prioridad). */
+    function etiquetaNivelMonitoreo(tajo, nivel) {
+        var s = String(nivel == null ? "" : nivel).trim();
+        if (nivelEsEspecifico(s)) return s;
+        var clase = clasificarTajo(tajo);
+        if (clase) return clase;
+        return s;
     }
 
     /* Agrupa las bombas de un tajo en FILAS por nivel.
@@ -5726,22 +5783,17 @@
                         + ' title="' + escapar(titulo) + '">'
                         + escapar(e.corto)
                         + (e.enCola ? '<i class="rd-matriz-cola" aria-hidden="true"></i>' : "")
-                        /* ACCIONAMIENTO: etiqueta discreta (E = eléctrica,
-                           D = diésel). Sin dato NO se pinta nada: un guion o
-                           un gris haría creer que falta reporte, no que el
-                           equipo no esté clasificado. */
-                        + (textoAccionamientoCorto(e.codigo)
-                            ? '<span class="rd-matriz-acc" aria-hidden="true">'
-                                + textoAccionamientoCorto(e.codigo) + "</span>"
-                            : "")
-                        /* TIPO DE MOTOR (Ellipse vía BomActivos): marca aparte
-                           de la de accionamiento, en la esquina inferior
-                           izquierda. Sin coincidencia o error de carga no se
-                           pinta nada, para no inventar la clasificación. */
+                        /* TIPO DE MOTOR: UNA sola letra (E eléctrica / D
+                           diésel), en la esquina SUPERIOR IZQUIERDA.
+                           Antes se pintaban DOS spans con la misma letra
+                           (`.rd-matriz-acc` y `.rd-matriz-tipo`), ambos desde
+                           BomActivos.TipoMotor: dos implementaciones históricas
+                           superpuestas. Se conserva solo esta. Sin tipo
+                           identificado NO se pinta nada. */
                         + (function () {
                             var mk = marcaTipoMotorBomba(e.codigo);
                             if (!mk) return "";
-                            return '<span class="rd-matriz-tipo ' + mk.clase + '" title="'
+                            return '<span class="rd-matriz-acc ' + mk.clase + '" title="'
                                 + escapar(mk.titulo) + '" aria-hidden="true">'
                                 + mk.letra + "</span>";
                         })()
@@ -6805,13 +6857,10 @@
 
     var CLAVE_SONIDO = "rd_matriz_sonido_v1";
     var CLAVE_ALERTAS = "rd_matriz_alertas_v1";
-    var ALERTA_MS = 6000;              // autocierre del aviso visual
     var audioCtx = null;
     var audioDesbloqueado = false;
     var sonidoActivo = true;           // hidratado desde localStorage
     var alertasActivas = true;         // tarjeta flotante de cambios
-    var alertaTimer = 0;
-    var alertaActual = null;
 
     /* Ids ya PROCESADOS en esta sesión. `null` en `ultimoIdNotificado`
        significa «todavía no hubo lectura»: la primera solo memoriza. */
@@ -6961,7 +7010,7 @@
             txtAle.textContent = alertasActivas
                 ? "Alertas visuales activadas" : "Alertas visuales desactivadas";
         }
-        if (!alertasActivas) cerrarAlerta();
+        if (!alertasActivas) notifPintar();
     }
 
     function alternarSonido() {
@@ -7016,15 +7065,663 @@
         return "&#10003;";
     }
 
-    /* Cierra el aviso y reinicia su barra de progreso. */
-    function cerrarAlerta() {
-        var capa = document.getElementById("rd-alerta");
-        if (alertaTimer) { clearTimeout(alertaTimer); alertaTimer = 0; }
-        alertaActual = null;
+
+
+    /* ============================================================
+       CIERRE DE SESIÓN POR CAMBIO DE TURNO (Etapa 1)
+       ------------------------------------------------------------
+       Horarios: CONFIG.sesion.horariosCierre en America/Bogota (UTC-5).
+       - 5 minutos antes: aviso con cuenta regresiva real y el usuario.
+       - Al vencer: se invalida la SESIÓN INTERNA de la app (permisos,
+         rol cacheado, identidad y estado en memoria), se bloquean las
+         escrituras y se pide una nueva autenticación.
+       - NO se cierra la sesión de Microsoft 365 / SharePoint / Teams:
+         la app NO tiene sesión interna independiente de M365, así que el
+         cierre es local (permisos + rol + identidad) y obliga a revalidar
+         contra SharePoint para volver a escribir.
+
+       Se valida por RELOJ en cada punto de reanudación (abrir, recargar,
+       foco, visibilityState, online, suspensión) para no depender de
+       temporizadores que el navegador suspende en segundo plano. */
+    var cierre = {
+        avisoVisible: false,
+        minimizado: false,
+        timer: 0,
+        ultimoMinuto: -1,
+        vencido: false
+    };
+
+    /* Configuración (única fuente). */
+    function cfgSesion() {
+        var c = (window.CONFIG && CONFIG.sesion) || {};
+        var horas = (c.horariosCierre && c.horariosCierre.length)
+            ? c.horariosCierre : ["06:15", "18:15"];
+        var minutos = Number(c.minutosAviso);
+        if (!Number.isFinite(minutos) || minutos < 0) minutos = 5;
+        return {
+            zona: c.zonaHoraria || "America/Bogota",
+            horas: horas,
+            minutosAviso: minutos
+        };
+    }
+
+    /* Minutos del día en UTC-5 (Colombia no tiene horario de verano). */
+    function ahoraBogota() {
+        var ahora = new Date();
+        var utcMs = ahora.getTime() + ahora.getTimezoneOffset() * 60000;
+        var bogota = new Date(utcMs - 5 * 3600000);
+        return {
+            fecha: bogota,
+            anio: bogota.getFullYear(),
+            mes: bogota.getMonth() + 1,
+            dia: bogota.getDate(),
+            hora: bogota.getHours(),
+            minuto: bogota.getMinutes(),
+            segundo: bogota.getSeconds(),
+            minutosDia: bogota.getHours() * 60 + bogota.getMinutes()
+                + bogota.getSeconds() / 60,
+            ms: bogota.getTime()
+        };
+    }
+
+    function minutosDeHora(txt) {
+        var m = String(txt || "").match(/^(\d{1,2}):(\d{2})$/);
+        if (!m) return null;
+        var h = Number(m[1]), mi = Number(m[2]);
+        if (h < 0 || h > 23 || mi < 0 || mi > 59) return null;
+        return h * 60 + mi;
+    }
+
+    /* Próximo cierre y estado del turno actual. */
+    function estadoCierre() {
+        var cfg = cfgSesion();
+        var b = ahoraBogota();
+        var marcas = cfg.horas.map(minutosDeHora)
+            .filter(function (v) { return v != null; })
+            .sort(function (a, c) { return a - c; });
+        if (!marcas.length) return null;
+
+        /* Último cierre ocurrido hoy (o el de ayer si aún no ha pasado). */
+        var ultima = null;
+        marcas.forEach(function (v) { if (v <= b.minutosDia) ultima = v; });
+        var ultimaMs;
+        if (ultima != null) {
+            ultimaMs = b.ms - (b.minutosDia - ultima) * 60000;
+        } else {
+            var ult = marcas[marcas.length - 1];
+            ultimaMs = b.ms - (b.minutosDia + 1440 - ult) * 60000;
+        }
+
+        /* Próximo cierre (hoy o mañana). */
+        var siguiente = null;
+        marcas.forEach(function (v) { if (v > b.minutosDia && siguiente == null) siguiente = v; });
+        var siguienteMs;
+        if (siguiente != null) {
+            siguienteMs = b.ms + (siguiente - b.minutosDia) * 60000;
+        } else {
+            var sig = marcas[0];
+            siguienteMs = b.ms + (1440 - b.minutosDia + sig) * 60000;
+        }
+
+        var restanteMs = siguienteMs - b.ms;
+        return {
+            ultimoCierreMs: ultimaMs,
+            proximoCierreMs: siguienteMs,
+            restanteMs: restanteMs,
+            enVentanaAviso: restanteMs <= cfg.minutosAviso * 60000 && restanteMs > 0,
+            vencido: restanteMs <= 0
+        };
+    }
+
+    /* Marca del inicio de sesión actual (persistida entre pestañas). */
+    var CLAVE_SESION = "rd_sesion_inicio_v1";
+
+    function leerInicioSesion() {
+        try {
+            var v = Number(window.localStorage.getItem(CLAVE_SESION) || 0);
+            return Number.isFinite(v) && v > 0 ? v : 0;
+        } catch (e) { return 0; }
+    }
+
+    function escribirInicioSesion(ms) {
+        try { window.localStorage.setItem(CLAVE_SESION, String(ms || Date.now())); }
+        catch (e) { /* sin almacenamiento la sesión dura lo que dure la pestaña */ }
+    }
+
+    function limpiarInicioSesion() {
+        try { window.localStorage.removeItem(CLAVE_SESION); } catch (e) { }
+    }
+
+    /* ¿La sesión actual es anterior al último cierre? Entonces está vencida. */
+    function sesionVencidaPorTurno() {
+        var st = estadoCierre();
+        if (!st) return false;
+        var inicio = leerInicioSesion();
+        /* Sin marca de inicio, se toma el arranque de esta pestaña. */
+        if (!inicio) { escribirInicioSesion(Date.now()); return false; }
+        return inicio < st.ultimoCierreMs;
+    }
+
+    /* Texto de cuenta regresiva mm:ss. */
+    function relojTexto(ms) {
+        var s = Math.max(0, Math.ceil(ms / 1000));
+        var m = Math.floor(s / 60);
+        var r = s % 60;
+        return (m < 10 ? "0" : "") + m + ":" + (r < 10 ? "0" : "") + r;
+    }
+
+    function horaTextoBogota() {
+        var b = ahoraBogota();
+        var h = b.hora % 12; if (h === 0) h = 12;
+        return (h < 10 ? "0" : "") + h + ":" + (b.minuto < 10 ? "0" : "") + b.minuto
+            + (b.hora >= 12 ? " p. m." : " a. m.");
+    }
+
+    /* Nombre real del usuario conectado. */
+    function nombreUsuarioCierre() {
+        var n = String(estado.tecnico || "").trim();
+        if (n) return n.split("(")[0].trim();
+        try {
+            var u = JSON.parse(window.localStorage.getItem("rd_usuario_v1") || "null");
+            if (u && u.title) return String(u.title).split("(")[0].trim();
+        } catch (e) { /* nada */ }
+        return "—";
+    }
+
+    function pintarAvisoCierre() {
+        var st = estadoCierre();
+        if (!st) return;
+        var capa = document.getElementById("rd-cierre");
         if (!capa) return;
-        capa.hidden = true;
-        var prog = $("[data-rd-alerta-progreso]");
-        if (prog) { prog.style.animation = "none"; prog.style.transform = "scaleX(1)"; }
+
+        if (!st.enVentanaAviso) {
+            capa.hidden = true;
+            cierre.avisoVisible = false;
+            return;
+        }
+        capa.hidden = false;
+        cierre.avisoVisible = true;
+
+        var uEl = capa.querySelector("[data-rd-cierre-usuario]");
+        if (uEl) uEl.textContent = nombreUsuarioCierre();
+
+        var msg = capa.querySelector("[data-rd-cierre-msg]");
+        if (msg) {
+            msg.textContent = "Tu sesión finalizará automáticamente en "
+                + cfgSesion().minutosAviso + " minutos por cambio de turno. "
+                + "Guarda los cambios pendientes antes de las "
+                + horaTextoBogota() + ".";
+        }
+        var rel = capa.querySelector("[data-rd-cierre-reloj]");
+        if (rel) rel.textContent = relojTexto(st.restanteMs);
+    }
+
+    /* Cierre EFECTIVO: invalida la sesión interna y bloquea escrituras. */
+    function ejecutarCierreTurno() {
+        if (cierre.vencido) return;
+        cierre.vencido = true;
+        if (cierre.timer) { clearTimeout(cierre.timer); cierre.timer = 0; }
+
+        var capa = document.getElementById("rd-cierre");
+        if (capa) capa.hidden = true;
+
+        /* 1) Invalidar la sesión interna de la APP. NO toca M365. */
+        try { permisos.puedeEscribir = false; } catch (e) { }
+        try { permisos.registrar = false; } catch (e) { }
+        try { permisos.cargado = false; } catch (e) { }
+        try { permisos.sinVerificar = true; } catch (e) { }
+        try { descartarRolGuardado(); } catch (e) { }
+        try {
+            if (window.SPApi && typeof window.SPApi.invalidarUsuario === "function") {
+                window.SPApi.invalidarUsuario();
+            }
+            if (window.SPApi && typeof window.SPApi.invalidarPermisos === "function") {
+                window.SPApi.invalidarPermisos();
+            }
+        } catch (e) { /* la invalidación nunca debe romper */ }
+        limpiarInicioSesion();
+
+        /* 2) Detener la compuerta y los refrescos (no escribir más). */
+        try { detenerGate(); } catch (e) { }
+
+        /* 3) Bloquear escrituras en la UI. */
+        try { pintarPermisos(); } catch (e) { }
+        try { pintarDiagrama(); } catch (e) { }
+        try { pintarAvance(); } catch (e) { }
+
+        /* 4) Mostrar el bloqueo y exigir nueva autenticación. */
+        var bloq = document.getElementById("rd-bloqueo");
+        if (bloq) bloq.hidden = false;
+
+        /* 5) Sincronizar el cierre con las demás pestañas. */
+        try {
+            window.localStorage.setItem("rd_cierre_turno_v1", String(Date.now()));
+            if (typeof BroadcastChannel === "function") {
+                var canal = new BroadcastChannel("rd-cierre-turno");
+                canal.postMessage({ tipo: "cierre", ms: Date.now() });
+                canal.close();
+            }
+        } catch (e) { /* sin almacenamiento/canal no pasa nada */ }
+    }
+
+    /* Verifica el reloj y actúa: aviso, cierre o nada. */
+    function revisarCierreTurno() {
+        if (cierre.vencido) return;
+        if (sesionVencidaPorTurno()) { ejecutarCierreTurno(); return; }
+        pintarAvisoCierre();
+        programarRevisacionCierre();
+    }
+
+    function programarRevisacionCierre() {
+        if (cierre.timer) clearTimeout(cierre.timer);
+        cierre.timer = setTimeout(function () {
+            cierre.timer = 0;
+            revisarCierreTurno();
+        }, 1000);
+    }
+
+    function enlazarCierreTurno() {
+        var btnMin = document.querySelector("[data-rd-cierre-min]");
+        if (btnMin && !btnMin.__rdCierre) {
+            btnMin.__rdCierre = true;
+            btnMin.addEventListener("click", function (ev) {
+                ev.preventDefault();
+                var capa = document.getElementById("rd-cierre");
+                if (!capa) return;
+                var min = !capa.classList.contains("is-min");
+                capa.classList.toggle("is-min", min);
+                btnMin.setAttribute("aria-expanded", min ? "false" : "true");
+                btnMin.setAttribute("aria-label",
+                    min ? "Maximizar aviso de cierre" : "Minimizar aviso de cierre");
+                var ico = btnMin.querySelector("i");
+                if (ico) ico.className = min ? "fas fa-chevron-down" : "fas fa-chevron-up";
+            });
+        }
+        var btnBloq = document.querySelector("[data-rd-bloqueo-btn]");
+        if (btnBloq && !btnBloq.__rdCierre) {
+            btnBloq.__rdCierre = true;
+            btnBloq.addEventListener("click", function () {
+                /* Reautenticación: recarga manual de la página. Es el único
+                   camino para que SharePoint vuelva a pedir credenciales. */
+                try { window.location.reload(); } catch (e) { /* nada */ }
+            });
+        }
+        /* Revalidación por reloj en los puntos de reanudación. */
+        window.addEventListener("focus", revisarCierreTurno);
+        window.addEventListener("online", revisarCierreTurno);
+        document.addEventListener("visibilitychange", function () {
+            if (document.visibilityState === "visible") revisarCierreTurno();
+        });
+        /* Sincronización entre pestañas. */
+        if (typeof BroadcastChannel === "function" && !window.__rdCanalCierre) {
+            window.__rdCanalCierre = true;
+            try {
+                var canal = new BroadcastChannel("rd-cierre-turno");
+                canal.addEventListener("message", function (ev) {
+                    if (ev && ev.data && ev.data.tipo === "cierre") {
+                        ejecutarCierreTurno();
+                    }
+                });
+            } catch (e) { /* sin canal */ }
+        }
+        window.addEventListener("storage", function (ev) {
+            if (ev && ev.key === "rd_cierre_turno_v1" && ev.newValue) {
+                ejecutarCierreTurno();
+            }
+        });
+    }
+
+    /* ¿Puede esta pestaña escribir? Se suma al bloqueo por cierre de turno. */
+    function escrituraPermitidaPorTurno() {
+        return !cierre.vencido;
+    }
+
+    /* ============================================================
+       NOTIFICACIONES OPERATIVAS PERSISTENTES (Base Monitoreo)
+       ------------------------------------------------------------
+       Cada cambio de estado entra como una notificacion INDEPENDIENTE:
+
+         - Se apilan en orden cronologico (la mas antigua arriba).
+         - Una nueva NUNCA reemplaza, sobrescribe ni elimina otra.
+         - NO hay autocierre: solo se cierran con «Entendido» o la X.
+         - Persisten en localStorage POR USUARIO autenticado, de modo que
+           sobreviven a recargas, navegacion y cierre de la app, y no se
+           muestran a otro usuario que inicie sesion en la misma tablet.
+         - El id estable es el `Id` del evento en SharePoint
+           (`BomBitacoraEstados`): un refresco, una relectura o una
+           reentrega del mismo evento NO duplica la notificacion, y una ya
+           confirmada no vuelve a aparecer.
+         - NO se toca el evento original de SharePoint ni se crean listas
+           de auditoria: la confirmacion es local.
+
+       La confirmacion demuestra que el operador realizo una accion sobre la
+       notificacion; NO afirma que haya leido o comprendido todo su contenido.
+       ============================================================ */
+    var CLAVE_NOTIF = "rd_notif_monitoreo_v1";
+    var notifEstado = { pendientes: [], atendidas: [] };
+    var notifCargadoPara = null;     // login con el que se hidrato el estado
+
+    /* Login del usuario autenticado (clave de la persistencia). */
+    function loginNotif() {
+        var login = String(estado.loginName || "").trim().toLowerCase();
+        if (login) return login;
+        try {
+            var u = JSON.parse(window.localStorage.getItem("rd_usuario_v1") || "null");
+            login = String((u && u.loginName) || "").trim().toLowerCase();
+        } catch (e) { login = ""; }
+        return login || "anon";
+    }
+
+    function claveStorageNotif() {
+        return CLAVE_NOTIF + ":" + loginNotif();
+    }
+
+    /* Id ESTABLE de la notificacion: el Id del evento real de SharePoint.
+       Solo si el evento aun no tiene Id (reflejo optimista de la cola) se
+       usa su clave local bomba|instante|estado. */
+    function notifIdDe(ev) {
+        var id = Number(ev && ev.itemId) || 0;
+        if (id) return "ev-" + id;
+        return "loc-" + String((ev && ev.clave) || "");
+    }
+
+    function notifCargar() {
+        var clave = claveStorageNotif();
+        var bruto = null;
+        try { bruto = window.localStorage.getItem(clave); } catch (e) { bruto = null; }
+        var datos = null;
+        try { datos = bruto ? JSON.parse(bruto) : null; } catch (e) { datos = null; }
+        notifEstado = {
+            pendientes: (datos && Array.isArray(datos.pendientes)) ? datos.pendientes : [],
+            atendidas: (datos && Array.isArray(datos.atendidas)) ? datos.atendidas : []
+        };
+        /* Tope defensivo: nunca crece sin control en la tablet. */
+        if (notifEstado.atendidas.length > 500) {
+            notifEstado.atendidas = notifEstado.atendidas.slice(-500);
+        }
+        notifCargadoPara = loginNotif();
+        return notifEstado;
+    }
+
+    function notifGuardar() {
+        try {
+            window.localStorage.setItem(claveStorageNotif(), JSON.stringify(notifEstado));
+        } catch (e) { /* sin almacenamiento la pila sigue en memoria */ }
+    }
+
+    /* Hidrata si cambio el usuario autenticado (o si aun no se cargo). */
+    function notifAsegurarCargado() {
+        if (notifCargadoPara !== loginNotif()) notifCargar();
+        return notifEstado;
+    }
+
+    function notifYaAtendida(id) {
+        return notifEstado.atendidas.indexOf(id) !== -1;
+    }
+
+    function notifExistePendiente(id) {
+        return notifEstado.pendientes.some(function (n) { return n.id === id; });
+    }
+
+    /* Datos que viajan a la notificacion: solo lo que el evento ya trae.
+       NO se inventan campos. */
+    function notifDeEvento(ev) {
+        var linea = String(ev.linea || "").trim();
+        if (!linea) {
+            try { linea = lineaDeBombaPop(ev.tajo, ev.bomba) || ""; } catch (e) { linea = ""; }
+        }
+        return {
+            id: notifIdDe(ev),
+            bomba: String(ev.bomba || ""),
+            tajo: String(ev.tajo || ""),
+            linea: linea,
+            previo: String(ev.previo || ""),
+            estado: String(ev.estado || ""),
+            clase: String(ev.clase || "otro"),
+            motivo: String(ev.motivo || ""),
+            cuando: String(ev.cuando || ""),
+            usuario: String(ev.tecnico || ""),
+            itemId: Number(ev.itemId) || 0
+        };
+    }
+
+    /* Agrega un evento a la pila. Devuelve true si entro como nueva. */
+    function notifAgregar(ev) {
+        if (!ev) return false;
+        notifAsegurarCargado();
+        var n = notifDeEvento(ev);
+        if (!n.id || n.id === "loc-") return false;
+        if (notifYaAtendida(n.id)) return false;
+        if (notifExistePendiente(n.id)) return false;
+        notifEstado.pendientes.push(n);
+        notifGuardar();
+        return true;
+    }
+
+    /* Retira una notificacion (accion explicita del operador). */
+    function notifCerrar(id) {
+        var antes = notifEstado.pendientes.length;
+        notifEstado.pendientes = notifEstado.pendientes.filter(function (n) {
+            return n.id !== id;
+        });
+        if (notifEstado.pendientes.length === antes) return false;
+        if (notifEstado.atendidas.indexOf(id) === -1) notifEstado.atendidas.push(id);
+        notifGuardar();
+        notifPintar();
+        return true;
+    }
+
+    function notifFechaTexto(iso) {
+        var t = instanteDeBit(iso);
+        if (!t) return "";
+        try {
+            return new Date(t).toLocaleString("es-CO", {
+                day: "2-digit", month: "2-digit", year: "numeric",
+                hour: "numeric", minute: "2-digit", hour12: true,
+                timeZone: "America/Bogota"
+            });
+        } catch (e) { return String(iso || ""); }
+    }
+
+    /* Tarjeta HTML de UNA notificacion. */
+    function notifTarjetaHtml(n) {
+        var clase = n.clase === "down" ? "down"
+            : n.clase === "standby" ? "standby"
+                : n.clase === "operativo" ? "operativo" : "otro";
+        var estadoNuevo = etiquetaEstado(n.estado || "");
+        var ubi = [];
+        if (n.tajo) ubi.push(nombreTajo(n.tajo));
+        if (n.linea) ubi.push(n.linea);
+        var motivo = String(n.motivo || "").trim();
+        var usuario = String(n.usuario || "").split("(")[0].trim();
+
+        /* Transicion: estado anterior -> nuevo. */
+        var trans = "";
+        if (n.previo) {
+            trans = '<span class="rd-alerta-prev">' + escapar(etiquetaEstado(n.previo))
+                + '</span><span class="rd-alerta-arrow" aria-hidden="true">&rarr;</span>'
+                + '<span>' + escapar(estadoNuevo) + '</span>';
+        } else if (estadoNuevo) {
+            trans = '<span class="rd-alerta-prev">Estado:</span> '
+                + '<span>' + escapar(estadoNuevo) + '</span>';
+        }
+
+        return ''
+            + '<article class="rd-alerta-caja' + (n.__nueva ? " is-nueva" : "") + '"'
+            + '         data-notif-id="' + escapar(n.id) + '"'
+            + '         data-estado="' + clase + '" role="group"'
+            + '         aria-label="' + escapar(estadoNuevo + " " + n.bomba) + '">'
+            /* Fila 1: icono, codigo, estado nuevo y hora a la derecha. */
+            + '  <div class="rd-alerta-f1">'
+            + '    <span class="rd-alerta-ico" aria-hidden="true">' + icoAlerta(clase) + '</span>'
+            + '    <span class="rd-alerta-eq">' + escapar(n.bomba) + '</span>'
+            + '    <span class="rd-alerta-pill">' + escapar(estadoNuevo) + '</span>'
+            + '    <span class="rd-alerta-hora">' + escapar(notifFechaCorta(n.cuando)) + '</span>'
+            + '  </div>'
+            /* Fila 2: tajo, linea y transicion. */
+            + '  <div class="rd-alerta-f2">'
+            + (ubi.length ? '<span class="rd-alerta-ubi">' + escapar(ubi.join(" · ")) + '</span>' : '')
+            + (trans ? '<span class="rd-alerta-det">' + trans + '</span>' : '')
+            + '  </div>'
+            /* Fila 3: motivo, cuando existe. */
+            + (motivo ? '  <p class="rd-alerta-motivo">' + escapar(motivo) + '</p>' : '')
+            /* Fila 4: usuario + boton compacto «Entendido». */
+            + '  <div class="rd-alerta-f4">'
+            + '    <span class="rd-alerta-meta">' + escapar(usuario) + '</span>'
+            + '    <button type="button" class="rd-alerta-entendido" data-notif-entendido'
+            + '            aria-label="Entendido: ' + escapar(estadoNuevo + " " + n.bomba) + '">'
+            + '      <i class="fas fa-check" aria-hidden="true"></i><span>Entendido</span>'
+            + '    </button>'
+            + '  </div>'
+            + '</article>';
+    }
+
+    /* Hora corta (HH:MM a. m./p. m.) para la fila 1 de la tarjeta. */
+    function notifFechaCorta(iso) {
+        var t = instanteDeBit(iso);
+        if (!t) return "";
+        try {
+            return new Date(t).toLocaleTimeString("es-CO", {
+                hour: "numeric", minute: "2-digit", hour12: true,
+                timeZone: "America/Bogota"
+            });
+        } catch (e) { return ""; }
+    }
+
+    /* Ids que ya estaban pintados: evita re-animar lo ya mostrado en cada
+       refresco de datos. */
+    var notifPintados = Object.create(null);
+
+    /* El panel ya NO es flotante: vive en el flujo del panel derecho, debajo
+       de la matriz. No hace falta recolocarlo al redimensionar. */
+    function notifAjustarTop() {
+        var panel = document.getElementById("rd-alerta");
+        if (!panel) return;
+        panel.style.top = "";
+    }
+
+    /* Repinta la pila: contador, tarjetas y visibilidad.
+       La MAS RECIENTE va ARRIBA (orden por fecha descendente). */
+    function notifPintar() {
+        var panel = document.getElementById("rd-alerta");
+        var lista = $("[data-rd-alerta-lista]");
+        if (!panel || !lista) return;
+
+        var pend = notifEstado.pendientes || [];
+        if (!pend.length) {
+            panel.hidden = true;
+            lista.innerHTML = "";
+            notifPintados = Object.create(null);
+            return;
+        }
+        /* Mas reciente arriba: la que llega toma el primer lugar. */
+        var orden = pend.slice().sort(function (a, b) {
+            var ta = instanteDeBit(a.cuando), tb = instanteDeBit(b.cuando);
+            if (ta !== tb) return tb - ta;
+            return (b.itemId || 0) - (a.itemId || 0);
+        });
+        orden.forEach(function (n) {
+            n.__nueva = !notifPintados[n.id];
+            notifPintados[n.id] = true;
+        });
+        lista.innerHTML = orden.map(notifTarjetaHtml).join("");
+        var cont = $("[data-rd-alerta-contador]");
+        if (cont) {
+            cont.textContent = "Notificaciones pendientes (" + orden.length + ")";
+        }
+        panel.hidden = false;
+        notifAjustarTop();
+    }
+
+    /* Carga y pinta al arrancar (pendientes de la sesion anterior). */
+    function notifIniciar() {
+        notifCargar();
+        notifPintar();
+    }
+
+    /* Accion del operador sobre UNA notificacion. `id` = id estable.
+       Se anima la salida (200 ms) y despues se retira del DOM. */
+    function notifConfirmar(id) {
+        var tarjeta = null;
+        try {
+            tarjeta = document.querySelector('[data-notif-id="'
+                + String(id).replace(/"/g, '\\"') + '"]');
+        } catch (e) { tarjeta = null; }
+        if (!tarjeta) return notifCerrar(id);
+        if (tarjeta.classList.contains("is-saliendo")) return true;
+
+        /* Se marca como atendida YA (para que un refresco no la resucite),
+           pero el repintado se hace cuando termina la animacion de salida. */
+        notifEstado.pendientes = notifEstado.pendientes.filter(function (n) {
+            return n.id !== id;
+        });
+        if (notifEstado.atendidas.indexOf(id) === -1) notifEstado.atendidas.push(id);
+        notifGuardar();
+        delete notifPintados[id];
+
+        tarjeta.classList.add("is-saliendo");
+        setTimeout(function () {
+            try { tarjeta.remove(); } catch (e) { /* ya retirada */ }
+            notifPintar();
+        }, 210);
+        return true;
+    }
+
+    /* Delegacion de clics de la pila (una sola vez). */
+    function notifEnlazar() {
+        var panel = document.getElementById("rd-alerta");
+        if (!panel || panel.__rdNotif) return;
+        panel.__rdNotif = true;
+
+        panel.addEventListener("click", function (ev) {
+            var objetivo = ev.target;
+            var tarjeta = objetivo.closest ? objetivo.closest("[data-notif-id]") : null;
+
+            /* X: cierra solo esa notificacion. */
+            if (objetivo.closest && objetivo.closest("[data-notif-cerrar]")) {
+                ev.stopPropagation();
+                if (tarjeta) notifConfirmar(tarjeta.getAttribute("data-notif-id"));
+                return;
+            }
+            /* «Entendido»: cierra solo esa notificacion. */
+            if (objetivo.closest && objetivo.closest("[data-notif-entendido]")) {
+                ev.stopPropagation();
+                if (tarjeta) notifConfirmar(tarjeta.getAttribute("data-notif-id"));
+                return;
+            }
+            /* Tocar el cuerpo enfoca la bomba, SIN cerrar la notificacion. */
+            if (tarjeta) {
+                var cod = tarjeta.querySelector(".rd-alerta-eq");
+                var texto = cod ? String(cod.textContent || "").replace(/^Bomba\s+/i, "") : "";
+                if (texto) enfocarBombaDeAlerta(texto);
+            }
+        });
+
+        /* Minimizar: conserva visible el contador. NO cierra ni confirma. */
+        var btnMin = panel.querySelector("[data-rd-alerta-min]");
+        if (btnMin) {
+            btnMin.addEventListener("click", function (ev) {
+                ev.preventDefault();
+                var min = !panel.classList.contains("is-min");
+                panel.classList.toggle("is-min", min);
+                btnMin.setAttribute("aria-expanded", min ? "false" : "true");
+                btnMin.setAttribute("aria-label",
+                    min ? "Maximizar notificaciones" : "Minimizar notificaciones");
+                var ico = btnMin.querySelector("i");
+                if (ico) {
+                    ico.className = min ? "fas fa-chevron-down" : "fas fa-chevron-up";
+                }
+            });
+        }
+
+        /* Reajuste del panel al redimensionar o girar la tablet. */
+        if (!window.__rdNotifResize) {
+            window.__rdNotifResize = true;
+            window.addEventListener("resize", notifAjustarTop);
+            window.addEventListener("orientationchange", function () {
+                setTimeout(notifAjustarTop, 260);
+            });
+        }
     }
 
     /* Eventos nuevos no avisados, del más antiguo al más nuevo.
@@ -7121,158 +7818,15 @@
             /* UN SOLO sonido por refresco: nunca N pitidos superpuestos. */
             sonarAlerta(critico.clase);
             if (!alertasActivas) return;
-            if (nuevos.length === 1) {
-                mostrarAlertaEstado(critico, 1);
-            } else {
-                mostrarAlertaLote(nuevos, critico);
-            }
+            /* Cada evento entra como una notificacion INDEPENDIENTE y
+               PERSISTENTE. Una nueva nunca reemplaza a la anterior. */
+            notifAsegurarCargado();
+            nuevos.forEach(function (e) { notifAgregar(e); });
+            notifPintar();
         } catch (error) {
             console.warn("[Registro diario] Aviso de cambio no mostrado: "
                 + ((error && error.message) || error));
         }
-    }
-
-    /* Tarjeta consolidada de un lote de cambios. Una sola tarjeta con la
-       severidad más alta, el conteo total, el desglose por estado y la
-       referencia al último evento crítico. */
-    function mostrarAlertaLote(lista, critico) {
-        var capa = document.getElementById("rd-alerta");
-        var caja = $("[data-rd-alerta-caja]");
-        if (!capa || !caja || !lista || !lista.length) return;
-
-        var clase = (critico && critico.clase) || "otro";
-        alertaActual = critico;
-        caja.setAttribute("data-estado", clase);
-
-        var cuenta = { down: 0, standby: 0, operativo: 0 };
-        lista.forEach(function (e) {
-            var c = e.clase === "down" ? "down"
-                : (e.clase === "standby" ? "standby" : "operativo");
-            cuenta[c] += 1;
-        });
-
-        var tit = $("[data-rd-alerta-tit]");
-        if (tit) {
-            tit.textContent = lista.length + " cambios de estado";
-        }
-        var ico = $("[data-rd-alerta-ico]");
-        if (ico) ico.innerHTML = icoAlerta(clase);
-
-        var eq = $("[data-rd-alerta-eq]");
-        if (eq) {
-            var piezas = [];
-            if (cuenta.down) piezas.push(cuenta.down + " Down");
-            if (cuenta.standby) piezas.push(cuenta.standby + " Standby");
-            if (cuenta.operativo) piezas.push(cuenta.operativo + " Operativo");
-            eq.textContent = piezas.join(" · ");
-        }
-
-        var det = $("[data-rd-alerta-det]");
-        if (det) {
-            var partes = [];
-            if (critico) {
-                partes.push(escapar(critico.bomba)
-                    + (critico.estado ? " &rarr; " + escapar(etiquetaEstado(critico.estado)) : ""));
-            }
-            if ((clase === "down" || clase === "standby") && critico && critico.motivo) {
-                partes.push("<b>" + escapar("Causa: " + critico.motivo) + "</b>");
-            }
-            det.innerHTML = partes.join(" &middot; ");
-        }
-
-        var prog = $("[data-rd-alerta-progreso]");
-        if (prog) {
-            prog.style.animation = "none";
-            prog.style.transform = "scaleX(1)";
-            void prog.offsetWidth;
-            prog.style.animation = "";
-        }
-
-        capa.hidden = false;
-        if (alertaTimer) clearTimeout(alertaTimer);
-        alertaTimer = setTimeout(cerrarAlerta, ALERTA_MS);
-    }
-
-    /* Marca la alerta del lote como ya enfocada: al tocar la tarjeta se salta
-       a la bomba del evento más crítico. */
-
-    /* Salta a la celda afectada: cierra el aviso y resalta la bomba. */
-    function enfocarBombaDeAlerta(codigo) {
-        cerrarAlerta();
-        var celda = document.querySelector(
-            '[data-rd-matriz-celda="' + String(codigo || "").replace(/"/g, '\\"') + '"]');
-        if (!celda) return;
-        try {
-            if (celda.scrollIntoView) celda.scrollIntoView({ block: "nearest", inline: "nearest" });
-        } catch (e) { /* sin scroll suave no pasa nada */ }
-        resaltarCeldaMatriz(codigo);
-    }
-
-    /* Tarjeta flotante estilo SweetAlert. No bloquea: el contenedor tiene
-       `pointer-events: none` y solo la tarjeta los recupera. */
-    function mostrarAlertaEstado(ev, total) {
-        var capa = document.getElementById("rd-alerta");
-        var caja = $("[data-rd-alerta-caja]");
-        if (!capa || !caja || !ev) return;
-
-        var clase = ev.clase || "otro";
-        alertaActual = ev;
-
-        caja.setAttribute("data-estado", clase);
-        var tit = $("[data-rd-alerta-tit]");
-        if (tit) {
-            tit.textContent = tituloAlerta(clase)
-                + (total > 1 ? " · +" + (total - 1) + " cambio" + (total > 2 ? "s" : "") + " más" : "");
-        }
-        var ico = $("[data-rd-alerta-ico]");
-        if (ico) ico.innerHTML = icoAlerta(clase);
-
-        var eq = $("[data-rd-alerta-eq]");
-        if (eq) {
-            var ubi = [];
-            if (ev.tajo) ubi.push(nombreTajo(ev.tajo));
-            var linea = ev.linea || lineaDeBombaPop(ev.tajo, ev.bomba);
-            if (linea) ubi.push(linea);
-            eq.textContent = ev.bomba + (ubi.length ? " · " + ubi.join(" · ") : "");
-        }
-
-        var det = $("[data-rd-alerta-det]");
-        if (det) {
-            var partes = [];
-            partes.push(ev.previo
-                ? escapar(etiquetaEstado(ev.previo)) + " &rarr; " + escapar(etiquetaEstado(ev.estado))
-                : "Estado: " + escapar(etiquetaEstado(ev.estado)));
-            /* La causa solo tiene sentido cuando hay una falla que explicar.
-               `motivo` puede llegar `null`/`undefined` en un Operativo: se
-               comprueba con `!= null` para no llamar a `.split`/`escapar`
-               sobre un nulo y romper el aviso justo al volver a servicio. */
-            if ((clase === "down" || clase === "standby") && ev.motivo != null
-                && String(ev.motivo).trim() !== "") {
-                partes.push("<b>" + escapar("Causa: " + ev.motivo) + "</b>");
-            } else if (clase === "operativo") {
-                partes.push(escapar(ev.observaciones && String(ev.observaciones).trim()
-                    ? String(ev.observaciones).trim()
-                    : "Equipo operativo / disponible"));
-            }
-            if (ev.tecnico != null && String(ev.tecnico).trim() !== "") {
-                partes.push(escapar(String(ev.tecnico).split("(")[0].trim()));
-            }
-            det.innerHTML = partes.join(" &middot; ");
-        }
-
-        var prog = $("[data-rd-alerta-progreso]");
-        if (prog) {
-            prog.style.animation = "none";
-            prog.style.transform = "scaleX(1)";
-            /* Reflow explícito: sin él el navegador no reinicia la animación
-               al reutilizar el mismo nodo para un aviso consecutivo. */
-            void prog.offsetWidth;
-            prog.style.animation = "";
-        }
-
-        capa.hidden = false;
-        if (alertaTimer) clearTimeout(alertaTimer);
-        alertaTimer = setTimeout(cerrarAlerta, ALERTA_MS);
     }
 
     /* Línea de la bomba para el aviso, tolerante a que el tajo no exista. */
@@ -7323,25 +7877,8 @@
             });
         }
 
-        var cer = $("[data-rd-alerta-cerrar]");
-        if (cer && !cer.__rdAlerta) {
-            cer.__rdAlerta = true;
-            cer.addEventListener("click", function (ev) {
-                ev.stopPropagation();
-                cerrarAlerta();
-            });
-        }
-
-        var caja = $("[data-rd-alerta-caja]");
-        if (caja && !caja.__rdAlerta) {
-            caja.__rdAlerta = true;
-            caja.addEventListener("click", function (ev) {
-                if (ev.target.closest && ev.target.closest("[data-rd-alerta-cerrar]")) return;
-                var ev0 = alertaActual;
-                if (!ev0) { cerrarAlerta(); return; }
-                enfocarBombaDeAlerta(ev0.bomba);
-            });
-        }
+        /* Pila de notificaciones persistentes (Etapa 4). */
+        notifEnlazar();
 
         /* Desbloqueo del hardware de audio. En tablets con Edge/Chrome el
            contexto nace `suspended` y solo se activa con un gesto REAL:
@@ -12304,6 +12841,9 @@
         pintarAjustes();
         pintarActualizado();
         enlazarAlertas();
+        notifIniciar();
+        enlazarCierreTurno();
+        revisarCierreTurno();
         cargarColaGuardada();
 
         /* CATÁLOGO DE MOTIVOS (`BomCod`, v15.70).
@@ -13872,6 +14412,18 @@
         /* Toast propio de la vista, para que el panel de administración use
            exactamente el mismo aviso y no un duplicado. */
         toast: mostrarToast,
+        /* Notificaciones operativas persistentes (solo lectura/llamada
+           explicita desde consola para pruebas). */
+        notificaciones: function () {
+            notifAsegurarCargado();
+            return {
+                pendientes: notifEstado.pendientes.slice(),
+                atendidas: notifEstado.atendidas.slice(),
+                clave: claveStorageNotif()
+            };
+        },
+        notificacionesConfirmar: notifConfirmar,
+        notificacionesIniciar: notifIniciar,
         /* Integrales del panel contextual de montaje/desmontaje. */
         modalEstadoAbierto: function () {
             var m = $("[data-rd-modal]");

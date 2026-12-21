@@ -7,7 +7,7 @@ const CONFIG = {
     siteTitle: "Superintendencia de Energía",
     siteSubtitle: "Mina Cerrejón",
     siteTagline: "Energía que impulsa la operación",
-    siteDescription: "Información, conocimiento y herramientas para una operación segura, confiable y eficiente.",
+    siteDescription: "Información, conocimiento y herramientas para una operación segura, confiable y eficiente",
     areaResponsable: "Energía",
     usoInterno: "Uso interno",
 
@@ -247,6 +247,18 @@ const CONFIG = {
 
        `activo: false` deja el portal estático. El intervalo mínimo aceptado
        por el módulo es 5 s; por debajo se usa 30 s. */
+    /* ---------- SESIÓN: CIERRE POR CAMBIO DE TURNO ----------
+       Horarios de cierre obligatorio en `America/Bogota` (UTC-5). El cierre
+       NO es por inactividad: ocurre siempre a las 06:15 y 18:15, con
+       independencia del tiempo conectado. `minutosAviso` anticipa la
+       notificacion con cuenta regresiva.
+       Modificar aquí los horarios: es la unica fuente. */
+    sesion: {
+        zonaHoraria: "America/Bogota",
+        horariosCierre: ["06:15", "18:15"],
+        minutosAviso: 5
+    },
+
     sync: {
         activo: true,
         /* 15 s: el chequeo es SOLO el sello de la lista (~150 bytes). Solo
@@ -1202,10 +1214,38 @@ const CONFIG = {
            otro tajo, ni inventar una cota. Solo aplica cuando el tajo aparece
            en esta lista; el resto conserva «Nivel no configurado». */
         matrizMonitoreo: {
+            /* ---------- CLASIFICACIÓN SUMIDERO / EMBALSE (Base Monitoreo) ----------
+               Regla de prioridad al pintar la etiqueta de nivel de una bomba:
+                 1. Un nivel ESPECÍFICO ("-20", "+40 N", "-180 N", ...) se
+                    conserva EXACTAMENTE.
+                 2. Sin nivel específico (vacío, genérico Fondo/Embalse/Sumidero
+                    o placeholder [POR DEFINIR]) se muestra la clasificación del
+                    TAJO que aparece en estos dos grupos.
+                 3. Si el tajo no está en la clasificación, no se toca nada.
+
+               Se compara con `normalizarClaveTajo`, que ya resuelve los alias
+               del proyecto (LA-PUENTE/LA PUENTE, RETENCION/LAGUNA RETENCION,
+               EMBALSE 140/E-140). Se usan los identificadores REALES de los
+               tajos, no las etiquetas visibles.
+
+               Es SOLO presentación: no crea tajos, no agrega posiciones ni
+               líneas, no toca BomEstaciones ni la topología. */
+            clasificacion: {
+                etiquetaSumidero: "Sumidero",
+                etiquetaEmbalse: "Embalse",
+                sumideros: [
+                    "EWP", "TABACO", "LA-PUENTE", "ANNEX", "PATILLA NORTE",
+                    "PATILLA SUR", "COMUNEROS", "TAJO 100", "831", "OREGANAL"
+                ],
+                embalses: [
+                    "LAGUNA NORTE", "EMBALSE 140", "CRS", "RETENCION",
+                    "CATAR", "EL KB"
+                ]
+            },
             /* Etiqueta de la fila cuando la bomba no tiene nivel numérico.
-               El cliente pidió mostrarla como «Fondo», que es el nombre
-               operativo de ese punto del recorrido. Solo aplica a los tajos
-               listados aquí; el resto conserva «Nivel no configurado». */
+               Se conserva la configuración anterior para los tajos FUERA de
+               la clasificación: los listados aquí reciben «Fondo»; el resto,
+               «Nivel no configurado». */
             nivelSumidero: {
                 "CRS": "Fondo",
                 "Embalse 140": "Fondo"
@@ -1823,7 +1863,7 @@ const CONFIG = {
         {
             id: "equipos-electricos",
             nombre: "Equipos Eléctricos",
-            desc: "Información técnica, documental y operacional asociada a los equipos eléctricos.",
+            desc: "Información técnica, documental y operacional asociada a los equipos eléctricos",
             icono: "fa-bolt",
             page: "pages/Equipos-Electricos.aspx",
             tieneMapa: false
@@ -1831,7 +1871,7 @@ const CONFIG = {
         {
             id: "redes-subestaciones",
             nombre: "Redes y Subestaciones",
-            desc: "Información técnica, documental y operacional de redes y subestaciones.",
+            desc: "Información técnica, documental y operacional de redes y subestaciones",
             icono: "fa-sitemap",
             page: "pages/Redes-y-Subestaciones.aspx",
             tieneMapa: false
@@ -1843,7 +1883,7 @@ const CONFIG = {
                del servicio: «Servipit» a secas no dice qué es. El nombre corto
                («Servipit») se mantiene en el menú y en las tarjetas. */
             nombreLargo: "Servicios al PIT",
-            desc: "Gestión de estándares, procedimientos, documentación técnica y recursos de formación asociados a las actividades de soporte operativo e infraestructura de los tajos mineros.",
+            desc: "Gestión de estándares, procedimientos, documentación técnica y recursos de formación asociados a las actividades de soporte operativo e infraestructura de los tajos mineros",
             icono: "fa-clipboard-check",
             page: "pages/Servipit.aspx",
             tieneMapa: false
@@ -1851,7 +1891,7 @@ const CONFIG = {
         {
             id: "bombeo",
             nombre: "Sistema de Bombeo",
-            desc: "Información técnica, documental y operacional asociada al Sistema de Bombeo.",
+            desc: "Información técnica, documental y operacional asociada al Sistema de Bombeo",
             icono: "fa-water",
             page: "pages/Bombeo.aspx",
             pageDocumental: "pages/Bombeo.aspx?tab=documentos",
@@ -1860,7 +1900,7 @@ const CONFIG = {
         {
             id: "suministro-energia",
             nombre: "Suministro de Energía",
-            desc: "Información técnica, documental y operacional del suministro de energía.",
+            desc: "Información técnica, documental y operacional del suministro de energía",
             icono: "fa-plug",
             page: "pages/Suministro-de-Energia.aspx",
             tieneMapa: false
@@ -2119,7 +2159,7 @@ const CONFIG = {
                 decision: "usuario",
                 cotaBase: "2026-06 (Level Project. - FYB27)",
                 meses: ["2026-01", "2026-02", "2026-03", "2026-04", "2026-05"],
-                nota: "Misma cota de junio en cada mes, para que la serie de objetivo sea horizontal de enero a junio."
+                nota: "Misma cota de junio en cada mes, para que la serie de objetivo sea horizontal de enero a junio"
             },
             meses: {
                 /* ---------- 2026 ----------
@@ -2451,8 +2491,8 @@ const CONFIG = {
             pie: "Semanas de Backlogs",
             rangos: [
                 { hasta: 2, color: "#BC3D17", etiqueta: "Hasta 2 semanas." },
-                { hasta: 3, color: "#E8B900", etiqueta: "Más de 2 y hasta 3 semanas." },
-                { hasta: 6, color: "#30903A", etiqueta: "Más de 3 y hasta 6 semanas." },
+                { hasta: 3, color: "#E8B900", etiqueta: "Más de 2 y hasta 3 semanas" },
+                { hasta: 6, color: "#30903A", etiqueta: "Más de 3 y hasta 6 semanas" },
                 { hasta: null, color: "#BC3D17", etiqueta: "Más de 6 semanas." }
             ]
         }
@@ -2670,7 +2710,7 @@ const CONFIG = {
 
     /* ---------- Comunicaciones (placeholders) ---------- */
     noticias: [
-        { fecha: "[FECHA]", titulo: "Nuevos contenidos disponibles", resumen: "Consulta las últimas actualizaciones publicadas por la Gerencia de Energía.", tag: "Comunicado" },
+        { fecha: "[FECHA]", titulo: "Nuevos contenidos disponibles", resumen: "Consulta las últimas actualizaciones publicadas por la Gerencia de Energía", tag: "Comunicado" },
         { fecha: "[FECHA]", titulo: "[TÍTULO DE COMUNICADO]",        resumen: "[Resumen del comunicado o noticia institucional.]",                  tag: "Noticia" },
         { fecha: "[FECHA]", titulo: "[TÍTULO DE PROYECTO]",          resumen: "[Descripción breve del proyecto o iniciativa en curso.]",            tag: "Proyecto" }
     ],

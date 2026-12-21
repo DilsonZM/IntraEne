@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="../lib/animate/animate.min.css">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
     <link href="../lib/sweetalert2/sweetalert2.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=16.90" rel="stylesheet">
+    <link href="../css/energia.css?v=16.93" rel="stylesheet">
 
     <!-- Favicon: E de Energía -->
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
@@ -73,7 +73,7 @@
                     <div class="col-lg-8">
                         <h4 style="color: var(--color-primary-light); letter-spacing: 2px; text-transform: uppercase;">Sistemas</h4>
                         <h1 class="text-white mb-3" style="font-size: 2.4rem;">Nuestros sistemas</h1>
-                        <p class="text-white mb-0 fs-5">Información técnica y operativa de los sistemas que soportan la operación.</p>
+                        <p class="text-white mb-0 fs-5">Información técnica y operativa de los sistemas que soportan la operación</p>
                     </div>
                 </div>
             </div>
@@ -85,7 +85,7 @@
             <div class="section-header wow fadeInUp">
                 <div class="eyebrow">Visión general</div>
                 <h2>Sistemas que soportan nuestra operación</h2>
-                <p>Accede a la información técnica, documental y operativa de cada sistema.</p>
+                <p>Accede a la información técnica, documental y operativa de cada sistema</p>
             </div>
 
             <!-- Jerarquía organizacional -->
@@ -108,7 +108,7 @@
                     <img src="../img/LOGO_wrhite.jpg" alt="Cerrejón" class="logo-footer">
                     <div class="footer-brand">Superintendencia de Energía</div>
                     <div class="footer-sub mb-3">Mina Cerrejón</div>
-                    <p>Información, herramientas y conocimiento para apoyar una operación segura, confiable y eficiente.</p>
+                    <p>Información, herramientas y conocimiento para apoyar una operación segura, confiable y eficiente</p>
                     <p class="small text-muted mb-0"><i class="fas fa-shield-alt me-2"></i>Uso interno — Energía</p>
                 </div>
                 <div class="col-lg-4">
@@ -126,7 +126,7 @@
                 </div>
                 <div class="col-lg-4">
                     <h5>Información</h5>
-                    <p class="small">Esta intranet es un espacio de uso interno destinado a la gestión de información técnica, documental y operativa de la Superintendencia de Energía.</p>
+                    <p class="small">Esta intranet es un espacio de uso interno destinado a la gestión de información técnica, documental y operativa de la Superintendencia de Energía</p>
                 </div>
             </div>
         </div>
@@ -145,12 +145,12 @@
     <script src="../lib/jquery/jquery.min.js"></script>
     <script src="../lib/bootstrap/bootstrap.bundle.min.js"></script>
     <script src="../lib/wow/wow.min.js"></script>
-    <script src="../js/config.js?v=16.90"></script>
-    <script src="../js/env.js?v=16.90"></script>
-    <script src="../js/sharepoint-api.js?v=16.90"></script>
+    <script src="../js/config.js?v=16.93"></script>
+    <script src="../js/env.js?v=16.93"></script>
+    <script src="../js/sharepoint-api.js?v=16.93"></script>
     <script src="../lib/sweetalert2/sweetalert2.all.min.js"></script>
-    <script src="../js/sync.js?v=16.90"></script>
-    <script src="../js/reporte.js?v=16.90"></script>
-    <script src="../js/app.js?v=16.90"></script>
+    <script src="../js/sync.js?v=16.93"></script>
+    <script src="../js/reporte.js?v=16.93"></script>
+    <script src="../js/app.js?v=16.93"></script>
 </body>
 </html>
