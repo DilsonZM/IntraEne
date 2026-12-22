@@ -1152,6 +1152,15 @@ const CONFIG = {
            TAMPOCO incluye ya ANNEX ni PATILLA: con KmlRutas6.1 se
            incorporaron sus lineas y bombas al mapa operativo. */
         tajosOcultos: ["TAJO-831", "OREGANAL"],
+        /* TORRES DE LLENADO.
+           Sus líneas (prefijo TORRE- en el id de BomLineas) y sus indicadores
+           (TipoEstacion = ind, que no tienen código de línea) NO forman parte
+           de la red principal: solo se dibujan al elegir la categoría
+           «Torres de llenado» del mapa. Los indicadores se declaran aquí
+           porque su Title es el nombre de la torre, no un código de bomba. */
+        torresLlenado: {
+            indicadores: ["TORRE ALEJA", "T. OLIMPO", "TURPIAL 1"]
+        },
         /* Rutas exactas del KML del usuario (DocExt/KmlRutas.kmz).
            Cada ruta trae el trazado real de cada tramo de la red principal.
            Se usa para pintar la red con la geometria del KML en vez del
@@ -1842,7 +1851,12 @@ const CONFIG = {
                los niveles quedan a la izquierda de su símbolo, así los rótulos
                de nivel (que van a la derecha del punto) no se cruzan con los
                códigos de las bombas. */
-            nivelesEtiquetaIzquierda: []
+            nivelesEtiquetaIzquierda: [],
+            /* Bombas concretas cuya etiqueta va a la IZQUIERDA del marcador.
+               Caso real: 5000185 está en la MISMA coordenada que el marcador
+               del embalse Laguna Norte, cuyo rótulo sale a la derecha; con la
+               etiqueta también a la derecha se leía «5000185 Norte». */
+            bombasEtiquetaIzquierda: ["5000185"]
         },
         /* DISPERSION VISUAL DE BOMBAS QUE COMPARTEN NIVEL.
            Se usa SOLO donde dos bombas declaradas comparten coordenada base.

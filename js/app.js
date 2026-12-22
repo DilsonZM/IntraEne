@@ -1646,13 +1646,15 @@
        Barra flotante sobre el lienzo con cuatro categorías: Líneas
        Principales, Torres de llenado, Incendios y Pozos.
 
-       ESTADO ACTUAL (primera etapa):
+       ESTADO ACTUAL:
          · «Líneas Principales» es la categoría por DEFECTO y muestra las
            capas operativas actuales (líneas de bombeo y bombas).
-         · Las otras tres NO tienen contenido implementado todavía: al
-           pulsarlas se retiran del mapa las capas operativas (líneas, bombas,
-           etiquetas y sus derivados) y queda solo el mapa base —fondo,
-           zoom, posición y controles generales.
+         · «Torres de llenado» muestra SOLO las líneas y bombas cuyo
+           `LineaId` empieza por `TORRE-` (las que salen de Laguna Norte
+           hacia las torres). Se retiran las capas operativas y se pintan
+           esas. Al volver a «Líneas Principales» se quitan.
+         · «Incendios» y «Pozos» siguen sin contenido: al pulsarlas se
+           retiran las capas operativas y queda solo el mapa base.
 
        REGLAS IMPORTANTES:
          · El cambio de categoría es VISUAL. No borra nada de SharePoint ni
@@ -1663,17 +1665,43 @@
          · Las actualizaciones automáticas (zoom, LOD, sincronización) NO
            deben reintroducir las capas de «Líneas Principales» mientras haya
            otra categoría seleccionada. Para eso el estado guarda la
-           categoría vigente y `updateOperationalLOD()` consulta esa bandera.
-
-       En la segunda etapa cada categoría cargará sus propios elementos
-       catalogados. Hasta entonces NO se inventan datos ni criterios. */
+           categoría vigente y `updateOperationalLOD()` consulta esa bandera. */
     const CATEGORIA_LINEAS_PRINCIPALES = "lineas-principales";
+    const CATEGORIA_TORRES_LLENADO = "torres-llenado";
     const CATEGORIAS_MAPA = [
         { id: CATEGORIA_LINEAS_PRINCIPALES, etiqueta: "Líneas Principales", operativa: true },
-        { id: "torres-llenado", etiqueta: "Torres de llenado", operativa: false },
+        { id: CATEGORIA_TORRES_LLENADO, etiqueta: "Torres de llenado", operativa: false },
         { id: "incendios", etiqueta: "Incendios", operativa: false },
         { id: "pozos", etiqueta: "Pozos", operativa: false }
     ];
+
+    /* ¿Esta línea es de torres de llenado? Se identifica por el prefijo del
+       id (`TORRE-`), que es como se nombraron al importarlas del KML 6.1.
+       Las líneas de torre NO entran al reporte ni a los KPIs: viven solo en
+       la categoría «Torres de llenado» del mapa. */
+    function esLineaTorre(line) {
+        const id = String((line && (line.id || line.Title)) || "");
+        return id.toUpperCase().indexOf("TORRE-") === 0;
+    }
+
+    /* ¿Esta estación es un indicador de TORRE DE LLENADO?
+       Se declara en CONFIG.geometria.torresLlenado.indicadores (son `ind`
+       cuyo Title es el nombre de la torre). Igual que las líneas TORRE-, no
+       se pinta en «Líneas Principales». */
+    function esIndicadorTorre(est) {
+        if (!est) return false;
+        const cfg = (CONFIG.geometria && CONFIG.geometria.torresLlenado) || {};
+        const lista = cfg.indicadores || [];
+        const clave = String(est.id || est.nombre || "").trim().toUpperCase();
+        return lista.some(n => String(n).trim().toUpperCase() === clave);
+    }
+
+    /* ¿Esta bomba/estación pertenece a una torre de llenado? */
+    function esBombaDeTorre(est) {
+        if (!est) return false;
+        if (esIndicadorTorre(est)) return true;
+        return String(est.lineaId || "").toUpperCase().indexOf("TORRE-") === 0;
+    }
 
     /* Capas que contienen la información operativa: líneas de bombeo, bombas
        (estaciones), etiquetas de tajo y sus derivados. La lista se construye
@@ -1776,12 +1804,87 @@
 
         if (def.operativa) {
             /* Volver a Líneas Principales: se restauran las capas. */
+            quitarCapasTorres();
             restaurarCapasOperativas();
+        } else if (def.id === CATEGORIA_TORRES_LLENADO) {
+            /* Torres de llenado: se retira lo operativo y se pintan SOLO las
+               líneas y bombas de torre (prefijo TORRE-). */
+            limpiarCapasOperativas();
+            pintarCapasTorres();
         } else {
             /* Categoría sin contenido: se retira todo lo operativo y queda
                el mapa base. */
+            quitarCapasTorres();
             limpiarCapasOperativas();
         }
+    }
+
+    /* ---------- CAPAS DE TORRES DE LLENADO ----------
+       Solo se dibujan en la categoría «Torres de llenado». Se crean al vuelo
+       desde las líneas y estaciones ya cargadas (no se vuelve a consultar
+       SharePoint). Se guardan en `operationalMapState.torresGroup` para poder
+       quitarlas sin tocar las capas operativas. */
+    function pintarCapasTorres() {
+        if (!operationalMapState) return;
+        const map = operationalMapState.map;
+        if (!operationalMapState.torresGroup) {
+            operationalMapState.torresGroup = L.layerGroup().addTo(map);
+        }
+        const grupo = operationalMapState.torresGroup;
+        grupo.clearLayers();
+
+        const zoom = map.getZoom();
+
+        /* Líneas de torre: las que tienen geometría propia en BomLineas. */
+        (operationalMapState.lines || []).filter(esLineaTorre).forEach(line => {
+            if (!line.geometria || line.geometria.type !== "LineString") return;
+            const latLngs = line.geometria.coordinates.map(p => [p[1], p[0]]);
+            const st = lineState(line);
+            const peso = diameterWeight(line.diametroPulgadas);
+            L.polyline(latLngs, { color: "#ffffff", weight: peso + 2, opacity: .45, interactive: false }).addTo(grupo);
+            L.polyline(latLngs, { color: st.color, weight: peso, opacity: .95 })
+                .bindTooltip(etiquetaDeLinea(line))
+                .addTo(grupo);
+        });
+
+        /* Bombas de torre: estaciones cuyo `lineaId` es una línea de torre. */
+        const idsTorre = new Set((operationalMapState.lines || []).filter(esLineaTorre).map(l => String(l.id)));
+        (operationalMapState.stations || []).filter(s => s && idsTorre.has(String(s.lineaId || ""))).forEach(station => {
+            const pos = coordenadaVisibleEstacion(station);
+            if (!pos) return;
+            const marker = L.marker(pos, {
+                icon: stationIcon(CONFIG.estadosEstacion[station.estado] || { color: "#6c757d" },
+                    station.id, 1, zoom >= CONFIG.mapa.lod.etiquetasEstacion, zoom, station.tipo, "", ladoEtiquetaEstacion(station)),
+                bubblingMouseEvents: false
+            })
+                .bindTooltip(tooltipEstacion(station))
+                .on("click", () => {
+                    if (esSoloIndicador(station)) return;
+                    if (operationalMapState.stationClickInterceptor && operationalMapState.stationClickInterceptor(station)) return;
+                    showEstacion(station.id);
+                });
+            marker.addTo(grupo);
+        });
+
+        /* Indicadores de torre (TipoEstacion = ind cuyo Title es el nombre de
+           la torre): referencia de la vista, no abren ficha. */
+        (operationalMapState.stations || []).filter(s => esIndicadorTorre(s)).forEach(station => {
+            const pos = coordenadaVisibleEstacion(station);
+            if (!pos) return;
+            L.marker(pos, {
+                icon: stationIcon(CONFIG.estadosEstacion[station.estado] || { color: "#6c757d" },
+                    station.id, 1, true, zoom, "ind"),
+                bubblingMouseEvents: false
+            }).bindTooltip(tooltipEstacion(station)).addTo(grupo);
+        });
+    }
+
+    function quitarCapasTorres() {
+        if (!operationalMapState || !operationalMapState.torresGroup) return;
+        const map = operationalMapState.map;
+        operationalMapState.torresGroup.clearLayers();
+        try { if (map.hasLayer(operationalMapState.torresGroup)) map.removeLayer(operationalMapState.torresGroup); } catch (e) {}
+        operationalMapState.torresGroup = null;
     }
 
     /* Engancha la barra de categorías. */
@@ -10826,6 +10929,9 @@
             if (!tajoTieneFlujo(line.tajo)) return;
             /* Tampoco se pinta nada de los tajos ocultos. */
             if (tajoOculto(line.tajo)) return;
+            /* Las líneas de TORRES DE LLENADO no son red principal: solo se
+               muestran al elegir la categoría «Torres de llenado». */
+            if (esLineaTorre(line)) return;
 
             /* Geometria a dibujar. Dos modos segun el corredor:
                  - "pistas": se DERIVA del trazo guia del KML (tuberias
@@ -11983,6 +12089,10 @@
         /* Vive dentro de `CONFIG.geometria` (junto al resto de claves del
            mapa). Se acepta también en la raíz por compatibilidad. */
         const cfg = (CONFIG && (CONFIG.etiquetasMapa || (CONFIG.geometria && CONFIG.geometria.etiquetasMapa))) || {};
+        /* Bombas concretas declaradas a la izquierda (por código). */
+        const porBomba = cfg.bombasEtiquetaIzquierda || [];
+        const codigo = station && station.id ? String(station.id) : "";
+        if (porBomba.indexOf(codigo) !== -1) return "izquierda";
         const porTajo = cfg.tajoEtiquetaIzquierda || [];
         const tajo = station && station.tajoId ? String(station.tajoId) : "";
         if (porTajo.indexOf(tajo) === -1) return "";
@@ -12680,7 +12790,11 @@
        activo, solo las que estan en ese estado. */
     function getFilteredStations() {
         if (!operationalMapState) return [];
-        const todas = operationalMapState.stations.slice();
+        /* Las bombas de TORRES DE LLENADO y los indicadores de torre no son
+           red principal: solo se ven al elegir la categoría «Torres de
+           llenado». Se excluyen aquí para que ni sus marcadores ni sus
+           etiquetas aparezcan en «Líneas Principales». */
+        const todas = operationalMapState.stations.slice().filter(s => !esBombaDeTorre(s));
         if (!estadoFiltroActivo()) return todas;
         return todas.filter(s => pasaFiltroEstado(s && s.estado));
     }
