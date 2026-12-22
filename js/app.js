@@ -15496,7 +15496,13 @@
                     return String(a).localeCompare(String(b), "es");
                 });
                 const lineaNombre = clavesLinea.join(sepLinea);
-                const nombreBase = nombreBaseTramo(lineaNombre, nivel);
+                /* `tramo.posicion` permite fijar el nombre de la posición.
+                   Sin esto dos tajos con el mismo esquema y el mismo nivel
+                   colisionan en el índice: `L1` + `SUMIDERO` da `L1-180` tanto
+                   en La Puente como en Patilla Norte. */
+                const nombreBase = (tramo && tramo.posicion)
+                    ? String(tramo.posicion)
+                    : nombreBaseTramo(lineaNombre, nivel);
                 const clave = nombreBase;
                 if (!clave) return;
                 if (!indice[clave]) {

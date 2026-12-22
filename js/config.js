@@ -1612,7 +1612,91 @@ const CONFIG = {
             { sistema: "EWP", esquema: "L1", lineas: ["EWP-RET-1"], origen: "EWP", destino: "Laguna Retención",
               bombas: [{ linea: "EWP-RET-1", codigo: "5000283" }], serie: { si: false, bombas: 1 } },
             { sistema: "EWP", esquema: "L2", lineas: ["EWP-RET-2"], origen: "EWP", destino: "Laguna Retención",
-              bombas: [{ linea: "EWP-RET-2", codigo: "5000284" }], serie: { si: false, bombas: 1 } }
+              bombas: [{ linea: "EWP-RET-2", codigo: "5000284" }], serie: { si: false, bombas: 1 } },
+
+            /* ================= ANNEX (KmlRutas6.1) =================
+               DOS líneas que convergen en LAGUNA NORTE y comparten el tramo
+               de salida a CRS (ANNEX-CRS) impulsado por la bomba 185 (+120).
+
+               El nodo de convergencia NO es una bomba: se declara con
+               `hito` para que el diagrama lo dibuje como punto de unión y
+               las dos líneas lleguen a ÉL. La bomba 185 se declara en las
+               DOS líneas (igual que EWP L5/L6 con la 294) y el motor la
+               deduplica por código: se dibuja y se cuenta UNA sola vez.
+
+               NIVELES: los del KML (-56 y +15) y el de la 185 (+120). El
+               origen es el sumidero de ANNEX: no se le inventa cota. */
+            { sistema: "Annex", esquema: "L1",
+              lineas: ["ANNEX-L1-T1", "ANNEX-L1-T2", "ANNEX-CRS"],
+              origen: "Sumidero Annex", destino: "CRS",
+              hito: { nombre: "Laguna Norte", antesDe: "5000185", orden: 60 },
+              bombas: [
+                  { linea: "ANNEX-L1-T1", codigo: "5000215", nivel: "-56", papel: "origen" },
+                  { linea: "ANNEX-L1-T2", codigo: "5000277", nivel: "+15", papel: "intermedia" },
+                  { linea: "ANNEX-CRS", codigo: "5000185", nivel: "+120", papel: "compartida" }
+              ],
+              serie: { si: true, bombas: 3 },
+              union: { hito: "Laguna Norte", con: "L2" },
+              posicionesCompartidas: ["L1", "L2"],
+              tramos: [
+                  { desde: "-56", hasta: "+15", linea: "ANNEX-L1-T1", bomba: "5000215" },
+                  { desde: "+15", hasta: "Laguna Norte", linea: "ANNEX-L1-T2", bomba: "5000277" },
+                  { desde: "Laguna Norte", hasta: "CRS", linea: "ANNEX-CRS", bomba: "5000185", compartido: true }
+              ] },
+            { sistema: "Annex", esquema: "L2",
+              lineas: ["ANNEX-L2-T1", "ANNEX-L2-T2", "ANNEX-CRS"],
+              origen: "Sumidero Annex", destino: "CRS",
+              hito: { nombre: "Laguna Norte", antesDe: "5000185", orden: 60 },
+              bombas: [
+                  { linea: "ANNEX-L2-T1", codigo: "5000019", nivel: "-56", papel: "origen" },
+                  { linea: "ANNEX-L2-T2", codigo: "5000342", nivel: "+15", papel: "intermedia" },
+                  { linea: "ANNEX-CRS", codigo: "5000185", nivel: "+120", papel: "compartida" }
+              ],
+              serie: { si: true, bombas: 3 },
+              union: { hito: "Laguna Norte", con: "L1" },
+              posicionesCompartidas: ["L1", "L2"],
+              tramos: [
+                  { desde: "-56", hasta: "+15", linea: "ANNEX-L2-T1", bomba: "5000019" },
+                  { desde: "+15", hasta: "Laguna Norte", linea: "ANNEX-L2-T2", bomba: "5000342" },
+                  { desde: "Laguna Norte", hasta: "CRS", linea: "ANNEX-CRS", bomba: "5000185", compartido: true }
+              ] },
+
+            /* ================= PATILLA NORTE / PATILLA SUR =================
+               Dos vistas INDEPENDIENTES del mismo tajo PATILLA. El nombre del
+               `sistema` es el que muestra el selector; el `tajoOrigen` sigue
+               siendo PATILLA para que el mapa y el reporte no cambien.
+
+               Patilla Norte: 291 (SUMIDERO) -> Incendios Cuña Sur.
+               Patilla Sur:   197 (-60) -> N30 (+30).
+
+               Las torres de llenado (330, 305) NO están aquí: viven en la
+               categoría «Torres de llenado» del mapa y no son red principal. */
+            { sistema: "Patilla Norte", esquema: "L1",
+              tajoOrigen: "PATILLA",
+              lineas: ["PATILLA-L1"],
+              origen: "Sumidero Patilla Norte", destino: "Incendios Cuña Sur",
+              hitoOrigen: "Sumidero Patilla Norte",
+              bombas: [
+                  { linea: "PATILLA-L1", codigo: "5000291", nivel: "SUMIDERO", papel: "origen" }
+              ],
+              serie: { si: false, bombas: 1 },
+              tramos: [
+                  { desde: "SUMIDERO", hasta: "Incendios Cuña Sur", linea: "PATILLA-L1", bomba: "5000291",
+                    posicion: "PATILLA-NORTE-SUMIDERO" }
+              ] },
+            { sistema: "Patilla Sur", esquema: "L2",
+              tajoOrigen: "PATILLA",
+              lineas: ["PATILLA-L2"],
+              origen: "Sumidero Patilla Sur", destino: "N30",
+              hitoOrigen: "Sumidero Patilla Sur",
+              bombas: [
+                  { linea: "PATILLA-L2", codigo: "5000197", nivel: "-60", papel: "origen" }
+              ],
+              serie: { si: false, bombas: 1 },
+              tramos: [
+                  { desde: "-60", hasta: "N30", linea: "PATILLA-L2", bomba: "5000197",
+                    posicion: "PATILLA-SUR-60" }
+              ] }
         ],
 
         /* ================= CONJUNTOS DE BOMBEO =================

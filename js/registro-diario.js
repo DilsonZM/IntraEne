@@ -158,8 +158,7 @@
        Se compara con `normalizarClaveTajo` para tolerar alias y tildes. */
     function tajoPermitido(tajo) {
         if (!permisos.tajos.length) return true;
-        var clave = normalizarClaveTajo(tajo);
-        return permisos.tajos.some(function (t) { return normalizarClaveTajo(t) === clave; });
+        return permisos.tajos.some(function (t) { return mismoTajoLista(t, tajo); });
     }
 
     function etiquetaRol(rol) {
@@ -1050,11 +1049,11 @@
             return { ok: false, motivo: "No hay fila en BomEstaciones para la bomba " + cod + "." };
         }
         if (cands.length > 1) {
-            var tajo = normalizarClaveTajo(estado.tajo || "");
+            var tajo = claveTajoLista(estado.tajo || "");
             var linea = String(b.lineaTramo || "").trim().toUpperCase();
             var nivel = String(b.nivel || "").trim().toUpperCase();
             var porContexto = cands.filter(function (f) {
-                var ft = normalizarClaveTajo(f.Tajo || "");
+                var ft = claveTajoLista(f.Tajo || "");
                 var fl = String(f.LineaId || "").trim().toUpperCase();
                 var fn = String(f.Nivel == null ? "" : f.Nivel).trim().toUpperCase();
                 if (tajo && ft && ft !== tajo) return false;
@@ -1105,7 +1104,11 @@
         "LA PUENTE": "La Puente",
         "RETENCION": "Laguna Retención",
         "COMUNEROS": "Comuneros",
-        "EJEMPLO": "El Ejemplo"
+        "EJEMPLO": "El Ejemplo",
+        "ANNEX": "Annex",
+        "PATILLA": "Patilla",
+        "PATILLA NORTE": "Patilla Norte",
+        "PATILLA SUR": "Patilla Sur"
     };
 
     /* Nombre legible del tajo, respetando los alias del sistema. */
@@ -1498,7 +1501,7 @@
             var codGeo = codigoNumerico(b.codigo);
             var linea = String(b.linea || "").trim().toUpperCase();
             var nivel = String(b.nivel || "").trim().toUpperCase();
-            var tajoClave = normalizarClaveTajo(tajo);
+            var tajoClave = claveTajoLista(tajo);
             function coincidePosicion(f) {
                 var ft = normalizarClaveTajo(f.Tajo || "");
                 var fl = String(f.LineaId || "").trim().toUpperCase();
@@ -1631,7 +1634,15 @@
                 conjunto: null,
                 equipos: equipos,
                 serie: r.serie || null,
-                compartida: false
+                compartida: false,
+                /* NODO DE CONVERGENCIA (ANNEX en Laguna Norte). Es un punto
+                   hidráulico, no un equipo: las dos líneas llegan a él y desde
+                   ahí sale una sola conexión hacia la bomba compartida. */
+                hito: r.hito && r.hito.nombre ? {
+                    nombre: String(r.hito.nombre).trim(),
+                    antesDe: String(r.hito.antesDe || "").trim(),
+                    orden: r.hito.orden != null ? Number(r.hito.orden) : null
+                } : null
             };
         });
 
@@ -1655,10 +1666,14 @@
             });
         });
 
-        /* Caso EWP L5/L6: en `recorridos` son dos recorridos con tramos
-           compartidos. Se documenta en el modelo que comparten continuación,
-           pero NO se fusionan: la bomba del nivel −20 ya aparece una sola vez
-           gracias a la deduplicación por código. */
+        /* Bombas COMPARTIDAS entre líneas del mismo conjunto.
+           Dos casos reales:
+             · EWP L5/L6: confluyen en la bomba 231 y siguen por 231→294.
+             · ANNEX L1/L2: confluyen en Laguna Norte (hito) y comparten la
+               bomba 185 y el tramo ANNEX-CRS.
+           Se marca `compartida` en la bomba y en la línea, pero NO se fusionan
+           los recorridos: la bomba se dibuja y se cuenta UNA sola vez gracias
+           a la deduplicación por código. */
         var l5 = lineas.filter(function (l) { return l.esquema === "L5"; })[0];
         var l6 = lineas.filter(function (l) { return l.esquema === "L6"; })[0];
         if (l5 && l6) {
@@ -1676,6 +1691,31 @@
             l5.compartida = true;
             l6.compartida = true;
         }
+
+        /* Conjuntos con HITO común (ANNEX L1/L2 en Laguna Norte). */
+        var porHito = Object.create(null);
+        lineas.forEach(function (l) {
+            if (!l.hito || !l.hito.nombre) return;
+            if (!porHito[l.hito.nombre]) porHito[l.hito.nombre] = [];
+            porHito[l.hito.nombre].push(l);
+        });
+        Object.keys(porHito).forEach(function (nombreHito) {
+            var grupo = porHito[nombreHito];
+            if (grupo.length < 2) return;
+            var conteo = Object.create(null);
+            grupo.forEach(function (l) {
+                l.equipos.forEach(function (e) {
+                    conteo[e.codigo] = (conteo[e.codigo] || 0) + 1;
+                });
+            });
+            grupo.forEach(function (l) {
+                l.equipos.forEach(function (e) {
+                    if (conteo[e.codigo] > 1) e.compartida = true;
+                });
+                l.conjunto = grupo.map(function (x) { return x.esquema || x.id; }).join("/");
+                l.compartida = true;
+            });
+        });
 
         /* Bombas únicas: la identidad es el CÓDIGO del equipo, no la posición
            ni la línea. Una bomba que sirve a dos recorridos se cuenta UNA vez. */
@@ -1778,7 +1818,7 @@
                 if (dia !== fecha) return;
                 /* El histórico trae el tajo en mayúsculas tal como lo escribe
                    el formulario. Se compara normalizado para tolerar alias. */
-                if (normalizarClaveTajo(f.tajo) !== normalizarClaveTajo(tajo)) return;
+                if (!mismoTajoLista(f.tajo, tajo)) return;
                 var cod = String(f.estacionId || "").trim();
                 if (!cod) return;
                 var turnoFila = normalizarTurno(f.turno);
@@ -1812,6 +1852,32 @@
         if (s === "RETENCION" || s === "LAGUNA RETENCION") return "RETENCION";
         if (s === "EMBALSE 140" || s === "E-140") return "EMBALSE 140";
         return s;
+    }
+
+    /* Vistas del diagrama que comparten el MISMO tajo en SharePoint.
+       Patilla Norte y Patilla Sur son dos vistas independientes del módulo de
+       registro, pero en las listas (`BomRegistrosForm.TAJO`,
+       `BomEstaciones.Tajo` y `TajosPermitidos`) el tajo es uno solo: PATILLA.
+       Se usa para leer, escribir y validar permisos; el diagrama se elige con
+       el nombre de la vista, no con esta clave. */
+    var VISTA_A_TAJO = {
+        "PATILLA NORTE": "PATILLA",
+        "PATILLA SUR": "PATILLA"
+    };
+
+    /* Tajo REAL de SharePoint al que pertenece una vista del diagrama. */
+    function claveTajoLista(t) {
+        var clave = normalizarClaveTajo(t);
+        return VISTA_A_TAJO[clave] || clave;
+    }
+
+    /* ¿La vista `a` y la vista `b` son el MISMO tajo persistido? Compara la
+       clave de lista, no el nombre de la vista: Patilla Norte y Patilla Sur
+       comparten filas en SharePoint, y EWP/Tabaco conservan su comparación
+       de siempre. Se usa donde se cruzan datos guardados (permisos, histórico,
+       cola y caché), NUNCA para elegir el diagrama. */
+    function mismoTajoLista(a, b) {
+        return claveTajoLista(a) === claveTajoLista(b);
     }
 
     /* ---------- Render: barra de contexto ---------- */
@@ -2156,6 +2222,8 @@
     var LANE_H = 112;             // alto de carril
     var TARJETA_W = 168;
     var TARJETA_H = 92;
+    var HITO_W = 96;
+    var HITO_H = 44;
 
     var SUM_X = 20, SUM_W = 138, SUM_H = 96;
     var DEST_W = 166, DEST_H = 88, DEST_X = 1052;
@@ -2285,19 +2353,45 @@
             return;
         }
 
-        /* ---- Columnas: niveles presentes, de Fondo hacia arriba ---- */
+        /* ---- Columnas: niveles presentes, de Fondo hacia arriba ----
+           Un `hito` (Laguna Norte en ANNEX) es una COLUMNA más del eje, sin
+           bomba: la colocan las dos líneas que convergen en él. Su orden lo
+           declara la configuración (`hito.orden`), porque el nombre no es
+           numérico y `nivelOrden` lo mandaría al final. */
         var niveles = [];
+        var ordenNivel = Object.create(null);
         bombas.forEach(function (b) {
             var n = nivelTexto(b.nivel, "");
-            if (n && niveles.indexOf(n) === -1) niveles.push(n);
+            if (n && niveles.indexOf(n) === -1) {
+                niveles.push(n);
+                ordenNivel[n] = nivelOrden(n);
+            }
         });
-        niveles.sort(function (a, b) { return nivelOrden(a) - nivelOrden(b); });
+        modelos.forEach(function (m) {
+            var h = m.hito;
+            if (!h || !h.nombre) return;
+            if (niveles.indexOf(h.nombre) === -1) {
+                niveles.push(h.nombre);
+                ordenNivel[h.nombre] = h.orden != null ? h.orden : 9998;
+            }
+        });
+        niveles.sort(function (a, b) { return ordenNivel[a] - ordenNivel[b]; });
 
         var colX = Object.create(null);
         var paso = niveles.length > 1
             ? Math.min(190, (COL_X1 - COL_X0) / (niveles.length - 1))
             : 0;
         niveles.forEach(function (n, i) { colX[n] = COL_X0 + paso * i; });
+
+        /* VISTA DE UN SOLO NIVEL (Patilla Norte / Patilla Sur).
+           Con una sola columna, `paso` es 0 y la tarjeta quedaba pegada al
+           sumidero, con todo el lienzo vacío a la derecha. Se centra la
+           columna en el espacio real entre el sumidero y el destino. */
+        if (niveles.length === 1) {
+            var xSumidero = SUM_X + SUM_W;
+            var xDestino = DEST_X - DEST_W / 2;
+            colX[niveles[0]] = xSumidero + (xDestino - xSumidero) / 2;
+        }
 
         /* ---- Carriles: una fila por línea completa ---- */
         var carrilY = modelos.map(function (m, i) {
@@ -2346,6 +2440,44 @@
             }
         });
 
+        /* ---- NODOS DE CONVERGENCIA (`hito`) ----
+           Laguna Norte en ANNEX: es un punto hidráulico, no un equipo. Se
+           dibuja UNA vez en la columna de su nombre y en el promedio de los
+           carriles que llegan a él, igual que una bomba compartida. Su clave
+           va con prefijo para no colisionar con ningún código de bomba. */
+        modelos.forEach(function (m, i) {
+            var h = m.hito;
+            if (!h || !h.nombre) return;
+            var claveH = "HITO:" + h.nombre;
+            var n = nodos[claveH];
+            if (!n) {
+                n = nodos[claveH] = {
+                    codigo: "",
+                    claveNodo: claveH,
+                    esHito: true,
+                    nombreHito: h.nombre,
+                    vacante: false,
+                    posicionClave: "",
+                    nivel: h.nombre,
+                    x: colX[h.nombre] != null ? colX[h.nombre] : COL_X0,
+                    y: carrilY[i],
+                    lineas: [],
+                    equipo: null,
+                    compartida: false
+                };
+            }
+            if (n.lineas.indexOf(i) === -1) n.lineas.push(i);
+        });
+        Object.keys(nodos).forEach(function (k) {
+            var n = nodos[k];
+            if (!n.esHito) return;
+            if (n.lineas.length > 1) {
+                var sumaH = 0;
+                n.lineas.forEach(function (i) { sumaH += carrilY[i]; });
+                n.y = sumaH / n.lineas.length;
+            }
+        });
+
         /* ---- Grupos por destino: sumidero y bloque de destino a la derecha ---- */
         var destinos = [];
         var grupos = Object.create(null);
@@ -2364,14 +2496,29 @@
             g.y = suma / g.lineas.length;
         });
 
-        /* ---- Secuencia ordenada de nodos por línea ---- */
+        /* ---- Secuencia ordenada de nodos por línea ----
+           El hito se intercala ANTES de la bomba que declara `antesDe`: así la
+           tubería de L1 y L2 llega a Laguna Norte y desde Laguna Norte sale una
+           sola conexión hacia la bomba compartida (185). */
         var secuencias = modelos.map(function (m) {
             var seq = [];
+            var claveHito = m.hito && m.hito.nombre ? ("HITO:" + m.hito.nombre) : "";
+            var puestoHito = false;
             m.equipos.forEach(function (e) {
                 var k = claveNodoEquipo(e);
+                if (claveHito && !puestoHito && m.hito.antesDe
+                    && String(e.codigo) === String(m.hito.antesDe)) {
+                    if (!seq.length || seq[seq.length - 1] !== claveHito) seq.push(claveHito);
+                    puestoHito = true;
+                }
                 if (seq.length && seq[seq.length - 1] === k) return;
                 seq.push(k);
             });
+            /* Si `antesDe` no coincide con ninguna bomba, el hito va al final:
+               es el punto de convergencia antes del destino. */
+            if (claveHito && !puestoHito && (!seq.length || seq[seq.length - 1] !== claveHito)) {
+                seq.push(claveHito);
+            }
             return seq;
         });
 
@@ -2412,9 +2559,13 @@
             }
             var n = nodos[clave];
             if (!n) return null;
+            /* El hito no tiene tarjeta: es una pastilla estrecha. Su borde se
+               calcula con su propio ancho para que la tubería no quede
+               flotando a 84 px del nodo. */
+            var ancho = n.esHito ? HITO_W : TARJETA_W;
             return salida
-                ? { x: n.x + TARJETA_W / 2, y: n.y, tipo: "bomba" }
-                : { x: n.x - TARJETA_W / 2 - 2, y: n.y, tipo: "bomba" };
+                ? { x: n.x + ancho / 2, y: n.y, tipo: n.esHito ? "hito" : "bomba" }
+                : { x: n.x - ancho / 2 - 2, y: n.y, tipo: n.esHito ? "hito" : "bomba" };
         }
 
         function dTramo(x1, y1, x2, y2) {
@@ -2547,6 +2698,7 @@
         /* ---- Tarjetas de bomba, al final para quedar sobre la tubería ---- */
         Object.keys(nodos).forEach(function (k) {
             var n = nodos[k];
+            if (n.esHito) { partes.push(nodoHito(n)); return; }
             partes.push(tarjetaBomba(n));
         });
 
@@ -2584,6 +2736,28 @@
         var s = String(txt == null ? "" : txt).trim();
         if (s.length <= max) return s;
         return s.slice(0, max - 1).replace(/[\s,.]+\S*$/, "") + "…";
+    }
+
+    /* Nodo de CONVERGENCIA (hito): Laguna Norte en ANNEX.
+       No es un equipo y no se puede reportar: es el punto donde las dos
+       líneas se unen y desde el cual sale una sola tubería hacia la bomba
+       compartida. Se dibuja como una pileta compacta, con el mismo lenguaje
+       visual del sumidero pero sin líneas asociadas. */
+    function nodoHito(n) {
+        var w = HITO_W;
+        var h = HITO_H;
+        var x = n.x - w / 2;
+        var y = n.y - h / 2;
+        return '<g class="rd-hito" pointer-events="none">'
+            + '<title>' + escapar("Convergencia · " + n.nombreHito) + "</title>"
+            + '<rect class="rd-sup-caja" x="' + x + '" y="' + y + '" width="' + w
+            + '" height="' + h + '" rx="12"/>'
+            + '<ellipse cx="' + (x + w / 2) + '" cy="' + (y + h - 14) + '" rx="'
+            + (w / 2 - 10) + '" ry="11" fill="url(#rd-laguna)" stroke="#00649E" '
+            + 'stroke-width="1.2"/>'
+            + '<text class="rd-sup-nombre" x="' + (x + w / 2) + '" y="' + (y + 18)
+            + '" text-anchor="middle">' + escapar(acortar(n.nombreHito, 15)) + "</text>"
+            + "</g>";
     }
 
     /* Sumidero: pileta con espejo de agua, el NOMBRE DEL TAJO y TODAS las
@@ -4757,6 +4931,8 @@
            quedan en «No reportado». */
         if (matrizFilTajo) {
             tajos = tajos.filter(function (t) {
+                /* Exacto, no por clave de lista: Patilla Norte y Patilla Sur son
+                   dos VISTAS distintas y el filtro debe separarlas. */
                 return normalizarClaveTajo(t) === normalizarClaveTajo(matrizFilTajo);
             });
         }
@@ -4904,7 +5080,7 @@
             var opciones = ['<option value="">Todos</option>'];
             tajos.forEach(function (t) {
                 opciones.push('<option value="' + escapar(t) + '"'
-                    + (normalizarClaveTajo(t) === normalizarClaveTajo(matrizFilTajo)
+                    + (mismoTajoLista(t, matrizFilTajo)
                         ? " selected" : "")
                     + ">" + escapar(nombreTajo(t)) + "</option>");
             });
@@ -4923,6 +5099,9 @@
         var todas = bombasDeTodosLosTajos();
         var lista = todas.filter(function (b) {
             if (!matrizFilTajo) return true;
+            /* Exacto por VISTA: al filtrar Patilla Norte solo deben quedar sus
+               bombas, no las de Patilla Sur (que comparten el tajo PATILLA en
+               SharePoint pero son otro diagrama). */
             return normalizarClaveTajo(b.tajo) === normalizarClaveTajo(matrizFilTajo);
         });
 
@@ -6546,8 +6725,7 @@
             if (bitFiltro && e.clase !== bitFiltro) return false;
             /* Filtros de la barra del panel: se combinan con los del historial
                (píldoras de estado y filtro por bomba). */
-            if (matrizFilTajo && normalizarClaveTajo(e.tajo)
-                !== normalizarClaveTajo(matrizFilTajo)) return false;
+            if (matrizFilTajo && !mismoTajoLista(e.tajo, matrizFilTajo)) return false;
             if (matrizFilBomba && String(e.bomba) !== String(matrizFilBomba)) return false;
             if (matrizFilFecha && diaBogotaDe(e.cuando) !== matrizFilFecha) return false;
             /* SIN FECHA ELEGIDA: el historial muestra SOLO los movimientos de
@@ -11006,7 +11184,9 @@
        lote, y único por corrección. NO reutiliza los lotes históricos MIG-*. */
     function idEnvio(fecha, tajo, turno) {
         var f = String(fecha || "").replace(/-/g, "");
-        var t = String(tajo || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 8);
+        /* Clave de LISTA: Patilla Norte y Patilla Sur son el mismo tajo
+           PATILLA en SharePoint, así que el lote debe ser el mismo. */
+        var t = String(claveTajoLista(tajo) || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 8);
         var tn = normalizarTurno(turno || estado.turno);
         var sufijo = tn === "Nocturno" ? "NOCT" : (tn === "Diurno" ? "DIUR" : "");
         return PREFIJO_ENVIO + "-" + f + "-" + t + (sufijo ? "-" + sufijo : "");
@@ -11047,7 +11227,7 @@
        colisiona con ninguna fila de turno real. */
     function claveCola(tajo, fecha, bomba, turno) {
         var tn = normalizarTurno(turno);
-        return [normalizarClaveTajo(tajo), String(fecha || ""), tn, String(bomba || "")]
+        return [claveTajoLista(tajo), String(fecha || ""), tn, String(bomba || "")]
             .join("|");
     }
 
@@ -11539,7 +11719,7 @@
                        `estado.registros` usando `estado.tajo`/`estado.fecha`,
                        y aplicarlo con otro tajo/día/turno contaminaría la
                        vista activa. */
-                    var coincide = normalizarClaveTajo(actual.tajo) === normalizarClaveTajo(estado.tajo)
+                    var coincide = mismoTajoLista(actual.tajo, estado.tajo)
                         && actual.fecha === estado.fecha
                         && normalizarTurno(actual.turno) === normalizarTurno(estado.turno);
 
@@ -11851,7 +12031,7 @@
         function hacerDescarte() {
             quitarDeCola(clave);
             /* La tarjeta vuelve a "Pendiente" si era de la vista activa. */
-            if (normalizarClaveTajo(item.tajo) === normalizarClaveTajo(estado.tajo)
+            if (mismoTajoLista(item.tajo, estado.tajo)
                 && item.fecha === estado.fecha
                 && normalizarTurno(item.turno) === normalizarTurno(estado.turno)) {
                 pintarDiagrama();
@@ -12624,7 +12804,13 @@
         "LA PUENTE": "LA PUENTE",
         "RETENCION": "CRS",
         "COMUNEROS": "COMUNEROS",
-        "EJEMPLO": "COMUNEROS"
+        "EJEMPLO": "COMUNEROS",
+        "ANNEX": "ANNEX",
+        /* Patilla Norte y Patilla Sur son dos vistas del MISMO tajo en la
+           lista: el Choice de `BomRegistrosForm.TAJO` solo admite PATILLA. */
+        "PATILLA": "PATILLA",
+        "PATILLA NORTE": "PATILLA",
+        "PATILLA SUR": "PATILLA"
     };
     function tajoParaLista(t) {
         return TAJO_A_LISTA[String(t || "").toUpperCase()] || String(t || "").toUpperCase();
@@ -12910,7 +13096,7 @@
         estado.estadosPorBomba = (cache && cache.estadosPorBomba) || {};
         estado.registros = {};
         if (cache && cache.registros && cache.tajo
-            && normalizarClaveTajo(cache.tajo) === normalizarClaveTajo(estado.tajo)
+            && mismoTajoLista(cache.tajo, estado.tajo)
             && cache.fecha === estado.fecha
             && normalizarTurno(cache.turno || "") === normalizarTurno(estado.turno)) {
             estado.registros = cache.registros;
@@ -12946,7 +13132,7 @@
         /* Y al revés: si hay ítems en cola para este tajo y fecha que no
            estaban en la caché, se reflejan como "en cola" igual. */
         (cola.items || []).forEach(function (it) {
-            if (normalizarClaveTajo(it.tajo) !== normalizarClaveTajo(estado.tajo)) return;
+            if (!mismoTajoLista(it.tajo, estado.tajo)) return;
             if (it.fecha !== estado.fecha) return;
             if (normalizarTurno(it.turno) !== normalizarTurno(estado.turno)) return;
             aplicarEstadoEnModelo(it.bomba, it.estado);
@@ -13077,7 +13263,7 @@
                devuelva SharePoint: el ítem en cola manda hasta que su POST
                confirme 200/201. Esto mantiene la insignia «⏳ En cola». */
             (cola.items || []).forEach(function (it) {
-                if (normalizarClaveTajo(it.tajo) !== normalizarClaveTajo(estado.tajo)) return;
+                if (!mismoTajoLista(it.tajo, estado.tajo)) return;
                 if (it.fecha !== estado.fecha) return;
                 if (normalizarTurno(it.turno) !== normalizarTurno(estado.turno)) return;
                 delete estado.registros[it.bomba];
