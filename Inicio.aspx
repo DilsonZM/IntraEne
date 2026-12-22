@@ -21,7 +21,7 @@
 
     <!-- Estilos institucionales -->
 <link href="lib/sweetalert2/sweetalert2.min.css" rel="stylesheet">
-    <link href="css/energia.css?v=17.46" rel="stylesheet">
+    <link href="css/energia.css?v=17.47" rel="stylesheet">
 
     <!-- Favicon: E de Energía -->
     <link rel="icon" type="image/svg+xml" href="img/favicon.svg">
@@ -379,12 +379,12 @@
     <script src="lib/owlcarousel/owl.carousel.min.js"></script>
 
     <!-- Config + App -->
-    <script src="js/config.js?v=17.46"></script>
-    <script src="js/env.js?v=17.46"></script>
-    <script src="js/sharepoint-api.js?v=17.46"></script>
+    <script src="js/config.js?v=17.47"></script>
+    <script src="js/env.js?v=17.47"></script>
+    <script src="js/sharepoint-api.js?v=17.47"></script>
 <script src="lib/sweetalert2/sweetalert2.all.min.js"></script>
-    <script src="js/sync.js?v=17.46"></script>
-    <script src="js/reporte.js?v=17.46"></script>
-    <script src="js/app.js?v=17.46"></script>
+    <script src="js/sync.js?v=17.47"></script>
+    <script src="js/reporte.js?v=17.47"></script>
+    <script src="js/app.js?v=17.47"></script>
 </body>
 </html>

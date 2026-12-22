@@ -181,7 +181,10 @@
 .rd-app-refrescar.is-cargando-largo::after {
     content: "";
     position: absolute;
-    inset: -3px;
+    top: -3px;
+    right: -3px;
+    bottom: -3px;
+    left: -3px;
     border-radius: 50%;
     background: conic-gradient(#00AFAA var(--rd-progreso, 0%), transparent 0);
     -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
@@ -298,7 +301,10 @@
 
 .rd-drawer-velo {
     position: fixed;
-    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     z-index: 60;
     background: rgba(15, 23, 42, .38);
     opacity: 0;
@@ -324,7 +330,10 @@
     z-index: 61;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    /* v17.47: sin `gap` propio. El ritmo vertical lo dan los grupos con su
+       padding, y el pie se separa con margen. Antes `gap: 2px` apilaba todo
+       y en la tablet el menú se veía como una lista pegada. */
+    gap: 0;
     width: min(344px, 88vw);
     padding: calc(10px + env(safe-area-inset-top)) 0 calc(10px + env(safe-area-inset-bottom));
     border-right: 1px solid #E2E8EC;
@@ -362,7 +371,10 @@
 }
 .rd-perfil-iniciales {
     position: absolute;
-    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -374,7 +386,10 @@
 }
 .rd-perfil-foto {
     position: absolute;
-    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
@@ -483,8 +498,9 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding: 12px 10px;
+    padding: 14px 12px;
     border-bottom: 1px solid #F1F5F8;
+    flex: 0 0 auto;
 }
 .rd-drawer-grupo[hidden] { display: none; }
 .rd-drawer-grupo:last-of-type { border-bottom: 0; }
@@ -835,12 +851,12 @@
    viewport menos la cabecera propia, para repartir el espacio entre las dos
    filas de tajos y no dejar media pantalla vacía. */
 .rd-modo-matriz {
-    height: 100dvh;
+    height: 100vh; height: 100dvh;
     overflow: hidden;
 }
 .rd-modo-matriz .rd-main {
     /* 100dvh − cabecera propia − paddings de seguridad iOS */
-    height: calc(100dvh - 56px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    height: calc(100vh - 56px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); height: calc(100dvh - 56px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     padding: 8px 10px 10px;
     gap: 8px;
     max-width: none;
@@ -2085,7 +2101,7 @@
     min-width: 0;
     min-height: 0;
     height: 100%;
-    max-height: calc(100dvh - 135px);
+    max-height: calc(100vh - 135px); max-height: calc(100dvh - 135px);
     border: 1px solid #E2E8EC;
     border-radius: 12px;
     background: #ffffff;
@@ -2522,7 +2538,10 @@
 
 .rd-matriz-pop {
     position: fixed;
-    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     z-index: 80;
     display: flex;
     align-items: center;
@@ -2537,7 +2556,7 @@
 .rd-matriz-pop-caja {
     width: 100%;
     max-width: 340px;
-    max-height: calc(100dvh - 36px);
+    max-height: calc(100vh - 36px); max-height: calc(100dvh - 36px);
     overflow-y: auto;
     padding: 14px 16px 16px;
     border-radius: 14px;
@@ -2645,7 +2664,7 @@
    confort sin llegar a desbordar. */
 @media (max-height: 800px) {
     .rd-modo-matriz .rd-main {
-        height: calc(100dvh - 50px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+        height: calc(100vh - 50px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); height: calc(100dvh - 50px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
         padding: 6px 9px 8px;
         gap: 6px;
     }
@@ -2698,7 +2717,7 @@
     /* Al apilar, el main ya no se recorta al viewport: se desplaza entero para
        que el historial (debajo de la matriz) sea alcanzable con scroll normal
        en lugar de quedar cortado por el borde inferior. */
-    .rd-modo-matriz { height: auto; min-height: 100dvh; overflow: visible; }
+    .rd-modo-matriz { height: auto; min-height: 100vh; min-height: 100dvh; overflow: visible; }
     .rd-modo-matriz .rd-main {
         height: auto;
         max-height: none;
@@ -2759,7 +2778,10 @@
    lo necesario. Se retira sola en cuanto el repintado termina. */
 .rd-cortina {
     position: fixed;
-    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     z-index: 70;
     display: flex;
     align-items: center;
@@ -3020,7 +3042,10 @@
    doble toque mientras SharePoint confirma. */
 .rd-guardando {
     position: fixed;
-    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     z-index: 1250;
     display: flex;
     align-items: center;
@@ -3744,7 +3769,10 @@
 
 .rd-modal {
     position: fixed;
-    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     z-index: 1080;
     display: flex;
     align-items: center;
@@ -3761,7 +3789,11 @@
     position: relative;          /* ancla la capa de confirmación de salida */
     width: 100%;
     max-width: 1180px;
-    max-height: calc(100dvh - 28px);
+    max-height: calc(100vh - 28px); max-height: calc(100dvh - 28px);
+    /* Centrado SEGURO: si la caja es más alta que el viewport, `margin: auto`
+       la pega al borde superior en vez de recortarla por arriba, que es lo
+       que hace `align-items: center` cuando el contenido desborda. */
+    margin: auto;
     border-radius: 14px;
     background: #fff;
     box-shadow: 0 22px 60px rgba(16, 28, 38, .38);
@@ -4379,7 +4411,10 @@
 
 .rd-confirma {
     position: absolute;
-    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     z-index: 10;
     display: flex;
     align-items: center;
@@ -4441,7 +4476,7 @@
 @media (max-width: 1180px) and (orientation: landscape),
        (min-width: 900px) and (max-height: 820px) {
     .rd-modal { padding: 8px; }
-    .rd-modal-caja { max-height: calc(100dvh - 16px); }
+    .rd-modal-caja { max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); }
     .rd-modal-head { padding: 8px 12px 7px; }
     .rd-modal-titulo { font-size: .92rem; }
     .rd-modal-meta { font-size: .68rem; }
@@ -4476,14 +4511,14 @@
     .rd-modal { padding: 0; }
     .rd-modal-caja {
         max-width: 100%;
-        max-height: 100dvh;
-        height: 100dvh;
+        max-height: 100vh; max-height: 100dvh;
+        height: 100vh; height: 100dvh;
         border-radius: 0;
     }
     .rd-modal-cuerpo { flex-direction: column; }
     .rd-visor {
         flex: 0 0 auto;
-        height: 34dvh;
+        height: 34vh; height: 34dvh;
         min-height: 170px;
     }
     .rd-visor-canvas { min-height: 0; }
@@ -4504,7 +4539,7 @@
 /* ---------- Celular ----------
    Una columna: los campos de horas y motivos se apilan. */
 @media (max-width: 560px) {
-    .rd-visor { height: 28dvh; min-height: 140px; }
+    .rd-visor { height: 28vh; height: 28dvh; min-height: 140px; }
     .rd-form {
         grid-template-columns: minmax(0, 1fr);
         overflow-y: auto;
@@ -4639,6 +4674,13 @@
 .rd-modal-caja-estado {
     width: min(460px, 94vw);
     max-width: 460px;
+    /* v17.47: el modal compacto NO debe ocupar toda la pantalla. En tableta
+       vertical la regla del modal de registro (`.rd-modal-caja`) le aplicaba
+       `height: 100dvh` y `border-radius: 0`, y el modal de estado se veía como
+       una hoja a pantalla completa. Aquí se restablece su tamaño natural. */
+    height: auto;
+    max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px);
+    border-radius: 14px;
 }
 
 /* Badge del estado VIGENTE en la cabecera.
@@ -4984,7 +5026,10 @@
    la derecha. Se pinta dentro de `.rd-lienzo` para no mover la página. */
 .rd-esq-diagrama {
     position: absolute;
-    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -5359,7 +5404,7 @@ html:not([data-rd-cargando-listo]) [data-rd-error] { display: none; }
     z-index: 9999;
     width: min(360px, calc(100vw - 32px));
     max-height: calc(100vh - 88px);
-    max-height: calc(100dvh - 88px);
+    max-height: calc(100vh - 88px); max-height: calc(100dvh - 88px);
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -5463,7 +5508,7 @@ html:not([data-rd-cargando-listo]) [data-rd-error] { display: none; }
         right: 10px;
         width: min(340px, calc(100vw - 20px));
         max-height: calc(100vh - 78px);
-        max-height: calc(100dvh - 78px);
+        max-height: calc(100vh - 78px); max-height: calc(100dvh - 78px);
     }
 }
 
@@ -5475,7 +5520,7 @@ html:not([data-rd-cargando-listo]) [data-rd-error] { display: none; }
         top: calc(58px + env(safe-area-inset-top));
         width: auto;
         max-height: calc(100vh - 72px);
-        max-height: calc(100dvh - 72px);
+        max-height: calc(100vh - 72px); max-height: calc(100dvh - 72px);
     }
     .rd-alerta-caja { padding: 10px 12px 10px 14px; }
     .rd-alerta-tit { font-size: .72rem; }
@@ -5555,7 +5600,10 @@ html:not([data-rd-cargando-listo]) [data-rd-error] { display: none; }
 /* --- Bloqueo tras el cierre obligatorio --- */
 .rd-bloqueo {
     position: fixed;
-    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     /* Escala centralizada en panel-admin.css (--rd-z-bloqueo). */
     z-index: var(--rd-z-bloqueo, 10002);
     display: flex; align-items: center; justify-content: center;
@@ -5623,7 +5671,7 @@ html:not([data-rd-cargando-listo]) [data-rd-error] { display: none; }
     z-index: 9999;
     width: min(360px, calc(100vw - 28px));
     max-height: calc(100vh - 80px);
-    max-height: calc(100dvh - 80px);
+    max-height: calc(100vh - 80px); max-height: calc(100dvh - 80px);
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -5776,7 +5824,7 @@ html:not([data-rd-cargando-listo]) [data-rd-error] { display: none; }
         right: 10px;
         width: min(340px, calc(100vw - 20px));
         max-height: calc(100vh - 76px);
-        max-height: calc(100dvh - 76px);
+        max-height: calc(100vh - 76px); max-height: calc(100dvh - 76px);
     }
 }
 
@@ -5787,7 +5835,7 @@ html:not([data-rd-cargando-listo]) [data-rd-error] { display: none; }
         top: calc(58px + env(safe-area-inset-top));
         width: auto;
         max-height: calc(100vh - 70px);
-        max-height: calc(100dvh - 70px);
+        max-height: calc(100vh - 70px); max-height: calc(100dvh - 70px);
     }
     .rd-alerta-caja { padding: 10px 11px 10px 12px; }
     .rd-alerta-tit { font-size: .7rem; }
@@ -6067,7 +6115,7 @@ html:not([data-rd-cargando-listo]) [data-rd-error] { display: none; }
     z-index: 9999;
     width: min(360px, calc(100vw - 32px));
     max-height: calc(100vh - 96px);
-    max-height: calc(100dvh - 96px);
+    max-height: calc(100vh - 96px); max-height: calc(100dvh - 96px);
     display: flex;
     flex-direction: column;
     gap: 0;
@@ -6257,7 +6305,7 @@ html:not([data-rd-cargando-listo]) [data-rd-error] { display: none; }
         right: 12px;
         width: min(350px, calc(100vw - 24px));
         max-height: calc(100vh - 88px);
-        max-height: calc(100dvh - 88px);
+        max-height: calc(100vh - 88px); max-height: calc(100dvh - 88px);
     }
 }
 
@@ -6274,7 +6322,7 @@ html:not([data-rd-cargando-listo]) [data-rd-error] { display: none; }
         top: calc(58px + env(safe-area-inset-top));
         width: auto;
         max-height: calc(100vh - 76px);
-        max-height: calc(100dvh - 76px);
+        max-height: calc(100vh - 76px); max-height: calc(100dvh - 76px);
     }
     .rd-alerta-caja { padding: 11px 12px; }
     .rd-alerta-eq { font-size: .96rem; }
@@ -6370,3 +6418,112 @@ html:not([data-rd-cargando-listo]) [data-rd-error] { display: none; }
 }
 .rd-bloqueo-btn.is-cargando { opacity: .6; cursor: progress; }
 .rd-bloqueo-btn[hidden] { display: none; }
+
+/* ============================================================
+   RESPALDO DE `gap` EN FLEXBOX (Safari / iPadOS antiguo)
+   ------------------------------------------------------------
+   Safari antiguo reporta `gap` como soportado pero NO lo aplica en
+   contenedores flex. La deteccion real se hace en Registro-Diario.aspx
+   midiendo un contenedor real: si no hay separacion, se agrega la clase
+   `rd-sin-flex-gap` a <html> y estas reglas sustituyen el `gap` por
+   margenes equivalentes en los contenedores criticos.
+
+   TECNICA: margen en cada hijo (excepto el primero) + margen negativo en
+   el contenedor. Es la unica forma de reproducir `gap` con margenes sin
+   duplicar la separacion en la primera fila de un contenedor que envuelve.
+
+   Solo se activan con la clase: en navegadores modernos no cambia nada.
+   ============================================================ */
+
+/* --- Columnas: margen superior entre hijos --- */
+.rd-sin-flex-gap .rd-drawer > * + * { margin-top: 2px; }
+.rd-sin-flex-gap .rd-drawer-grupo > * + * { margin-top: 2px; }
+.rd-sin-flex-gap .rd-eb > * + * { margin-top: 6px; }
+.rd-sin-flex-gap .rd-avance > * + * { margin-top: 3px; }
+.rd-sin-flex-gap .rd-estado-botones > * + * { margin-top: 9px; }
+.rd-sin-flex-gap .rd-campo > * + * { margin-top: 4px; }
+
+/* --- Filas: margen izquierdo entre hijos --- */
+.rd-sin-flex-gap .rd-nav-item > * + * { margin-left: 11px; }
+.rd-sin-flex-gap .rd-perfil > * + * { margin-left: 11px; }
+.rd-sin-flex-gap .rd-app-head > * + * { margin-left: 12px; }
+.rd-sin-flex-gap .rd-app-marca > * + * { margin-left: 9px; }
+.rd-sin-flex-gap .rd-conexion > * + * { margin-left: 6px; }
+.rd-sin-flex-gap .rd-modal-head > * + * { margin-left: 12px; }
+.rd-sin-flex-gap .rd-drawer-etq > * + * { margin-left: 8px; }
+.rd-sin-flex-gap .rd-drawer-pie > * + * { margin-left: 10px; }
+.rd-sin-flex-gap .rd-modal-pie > * + * { margin-left: 8px; }
+.rd-sin-flex-gap .rd-estado > * + * { margin-left: 10px; }
+.rd-sin-flex-gap .rd-leyenda-item > * + * { margin-left: 6px; }
+.rd-sin-flex-gap .rd-leyenda-grupo > * + * { margin-left: 12px; }
+.rd-sin-flex-gap .rd-leyenda-bloque > * + * { margin-left: 16px; }
+.rd-sin-flex-gap .rd-modal-caja-estado .rd-btn > * + * { margin-left: 6px; }
+
+/* --- Filas que envuelven: margen negativo para compensar la 1a linea --- */
+.rd-sin-flex-gap .rd-barra,
+.rd-sin-flex-gap .rd-barra-campos,
+.rd-sin-flex-gap .rd-leyenda-barra,
+.rd-sin-flex-gap .rd-leyenda-bloque,
+.rd-sin-flex-gap .rd-leyenda-grupo { margin-top: -10px; }
+.rd-sin-flex-gap .rd-barra > * { margin-left: 18px; margin-top: 10px; }
+.rd-sin-flex-gap .rd-barra-campos > * { margin-left: 12px; margin-top: 10px; }
+.rd-sin-flex-gap .rd-leyenda-barra > * { margin-left: 20px; margin-top: 12px; }
+.rd-sin-flex-gap .rd-leyenda-bloque > * { margin-left: 16px; margin-top: 12px; }
+.rd-sin-flex-gap .rd-leyenda-grupo > * { margin-left: 12px; margin-top: 12px; }
+.rd-sin-flex-gap .rd-barra > *:first-child,
+.rd-sin-flex-gap .rd-barra-campos > *:first-child,
+.rd-sin-flex-gap .rd-leyenda-barra > *:first-child,
+.rd-sin-flex-gap .rd-leyenda-bloque > *:first-child,
+.rd-sin-flex-gap .rd-leyenda-grupo > *:first-child { margin-left: 0; }
+
+/* ============================================================
+   MODAL «LIMPIAR CACHÉ Y ACTUALIZAR» (v17.47)
+   Confirmación con progreso REAL por pasos. Mismo lenguaje visual
+   que el resto de emergentes de la vista.
+   ============================================================ */
+
+.rd-modal-caja-limpieza { max-width: 460px; }
+.rd-limpieza-cuerpo {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 18px 18px 16px;
+    background: #fff;
+}
+.rd-limpieza-paso {
+    margin: 0;
+    font-size: .9rem;
+    font-weight: 700;
+    color: #101C26;
+}
+.rd-limpieza-detalle {
+    margin: 0;
+    min-height: 1.1rem;
+    font-size: .74rem;
+    line-height: 1.4;
+    color: #5B6675;
+}
+.rd-limpieza-pista {
+    position: relative;
+    height: 8px;
+    border-radius: 999px;
+    background: #E8EEF2;
+    overflow: hidden;
+}
+.rd-limpieza-barra {
+    display: block;
+    width: 0;
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #00AFAA, #00649E);
+    transition: width .28s ease;
+}
+.rd-modal-caja-limpieza .rd-modal-pie {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 12px 18px;
+    border-top: 1px solid #EEF3F6;
+    background: #FBFCFD;
+}
+.rd-modal-caja-limpieza .rd-btn { min-height: 44px; }

@@ -27,19 +27,51 @@
             document.documentElement.setAttribute("data-modo", m);
         })();
     </script>
+
+    <!-- ============================================================
+         COMPATIBILIDAD DE NAVEGADOR — DETECCIÓN DE `flex gap`.
+         ------------------------------------------------------------
+         `inset` y `dvh` ya tienen respaldo declarativo en el CSS
+         (`top/right/bottom/left` y una copia con `vh`). `gap` en
+         contenedores FLEX no se puede respaldar con @supports: Safari lo
+         reporta como soportado aunque NO lo aplique en flex, así que la
+         única detección fiable es MEDIR un contenedor real.
+         Si no hay separación, se marca `rd-sin-flex-gap` en <html> y el
+         CSS aplica márgenes equivalentes. Se resuelve antes del primer
+         pintado para no ver el salto de layout.
+         ============================================================ -->
+    <script>
+        (function () {
+            try {
+                var c = document.createElement("div");
+                c.style.cssText = "position:absolute;top:-9999px;left:-9999px;"
+                    + "display:flex;flex-direction:column;row-gap:10px";
+                c.appendChild(document.createElement("span"));
+                c.appendChild(document.createElement("span"));
+                document.documentElement.appendChild(c);
+                var hijos = c.children;
+                var separacion = hijos[1].getBoundingClientRect().top
+                    - hijos[0].getBoundingClientRect().bottom;
+                c.parentNode.removeChild(c);
+                if (!(separacion > 0)) {
+                    document.documentElement.className += " rd-sin-flex-gap";
+                }
+            } catch (e) { /* sin detección se asume soporte */ }
+        })();
+    </script>
     <link rel="stylesheet" href="../lib/fontawesome/all.css">
     <link href="../lib/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
     <link href="../lib/sweetalert2/sweetalert2.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=17.46" rel="stylesheet">
+    <link href="../css/energia.css?v=17.47" rel="stylesheet">
     <!-- Estilos EXCLUSIVOS de esta vista. Se cargan solo aqui y todas las
          reglas van prefijadas con .rd- para que no alcancen al mapa, a los
          reportes ni a las demas paginas. -->
-    <link href="../css/registro-diario.css?v=17.46" rel="stylesheet">
+    <link href="../css/registro-diario.css?v=17.47" rel="stylesheet">
     <!-- Panel de administración. Solo esta vista lo carga. -->
-    <link href="../css/panel-admin.css?v=17.46" rel="stylesheet">
-    <link href="../css/panel-montaje.css?v=17.46" rel="stylesheet">
-    <link href="../css/confirmar.css?v=17.46" rel="stylesheet">
+    <link href="../css/panel-admin.css?v=17.47" rel="stylesheet">
+    <link href="../css/panel-montaje.css?v=17.47" rel="stylesheet">
+    <link href="../css/confirmar.css?v=17.47" rel="stylesheet">
 
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
     <link rel="alternate icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
@@ -48,7 +80,7 @@
          negro, por eso se usa un archivo RGB dedicado y no el favicon.
          Ruta relativa directa, sin redirecciones. El `?v=` lo versiona
          tools\subir-version.ps1 junto con el resto de los assets. -->
-    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.46">
+    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.47">
 
     <!-- ============================================================
          PWA — Sistema de Bombeo (instalable en tablet, celular y PC).
@@ -60,7 +92,7 @@
          al login, con lo que el manifiesto se ignora y la app se instala como
          un marcador sin ícono ni nombre.
          ============================================================ -->
-    <link rel="manifest" href="manifest-registro-diario.json?v=17.46" crossorigin="use-credentials">
+    <link rel="manifest" href="manifest-registro-diario.json?v=17.47" crossorigin="use-credentials">
     <meta name="theme-color" content="#00649E">
     <meta name="application-name" content="Sistema de Bombeo">
 
@@ -422,6 +454,25 @@
                 </span>
                 <span class="rd-ajuste-estado" aria-hidden="true">
                     <span class="rd-ajuste-pista"><span class="rd-ajuste-bola"></span></span>
+                </span>
+            </button>
+
+            <!-- v17.47: limpieza de caché con UN toque. Antes solo se podía
+                 mantener 3 s el botón de la cabecera, que en la tablet no
+                 resultaba fiable. No borra la cola offline ni el rol. -->
+            <button type="button" class="rd-nav-item" id="rd-btn-limpiar-cache"
+                    data-rd-limpiar-cache>
+                <span class="rd-nav-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none"
+                         stroke="currentColor" stroke-width="1.9" stroke-linecap="round"
+                         stroke-linejoin="round">
+                        <path d="M21 12a9 9 0 11-3.2-6.9"/>
+                        <path d="M21 3v6h-6"/>
+                    </svg>
+                </span>
+                <span class="rd-nav-txt">
+                    <span class="rd-nav-tit">Limpiar caché y actualizar</span>
+                    <span class="rd-nav-sub">Descarga de nuevo la aplicación</span>
                 </span>
             </button>
         </section>
@@ -1092,20 +1143,20 @@
     <script src="../lib/jquery/jquery.min.js"></script>
     <script src="../lib/bootstrap/bootstrap.bundle.min.js"></script>
     <script src="../lib/sweetalert2/sweetalert2.all.min.js"></script>
-    <script src="../js/confirmar.js?v=17.46"></script>
+    <script src="../js/confirmar.js?v=17.47"></script>
     <!-- Three.js LOCAL. Se usa solo en el visor 3D de esta vista; ninguna
          otra pagina lo carga. Sin CDN: el sitio debe funcionar en la red
          corporativa sin salida a Internet. -->
     <script src="../lib/three/three.min.js"></script>
-    <script src="../js/config.js?v=17.46"></script>
-    <script src="../js/env.js?v=17.46"></script>
-    <script src="../js/montaje-core.js?v=17.46"></script>
-    <script src="../js/montaje-repo.js?v=17.46"></script>
-    <script src="../js/sharepoint-api.js?v=17.46"></script>
-    <script src="../js/panel-montaje.js?v=17.46"></script>
+    <script src="../js/config.js?v=17.47"></script>
+    <script src="../js/env.js?v=17.47"></script>
+    <script src="../js/montaje-core.js?v=17.47"></script>
+    <script src="../js/montaje-repo.js?v=17.47"></script>
+    <script src="../js/sharepoint-api.js?v=17.47"></script>
+    <script src="../js/panel-montaje.js?v=17.47"></script>
     <!-- Script EXCLUSIVO de esta vista. No lo carga ninguna otra página. -->
-    <script src="../js/registro-diario.js?v=17.46"></script>
+    <script src="../js/registro-diario.js?v=17.47"></script>
     <!-- Panel de administración. Depende de SPApi y de la vista. -->
-    <script src="../js/panel-admin.js?v=17.46"></script>
+    <script src="../js/panel-admin.js?v=17.47"></script>
 </body>
 </html>

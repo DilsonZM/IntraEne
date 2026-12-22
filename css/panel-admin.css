@@ -6,7 +6,10 @@
 
 .rd-admin-modal {
     position: fixed;
-    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     /* Escala centralizada (ver el bloque al final de este archivo):
        --rd-z-notif 9999 < --rd-z-admin 10000 < --rd-z-cierre 10001
        < --rd-z-bloqueo 10002 < --rd-z-swal 10100. Asi las tarjetas de
@@ -654,7 +657,10 @@
 .rd-avatar-ini { line-height: 1; }
 .rd-avatar-img {
     position: absolute;
-    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;

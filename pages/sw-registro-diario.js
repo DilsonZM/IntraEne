@@ -144,13 +144,12 @@ self.addEventListener('install', function (evento) {
 
 self.addEventListener('activate', function (evento) {
     evento.waitUntil(
-        caches.keys().then(function (nombres) {
-            return Promise.all(
-                nombres.map(function (n) {
-                    return CACHES_PROPIOS.indexOf(n) === -1 ? caches.delete(n) : null;
-                })
-            );
-        }).then(function () { return self.clients.claim(); })
+        /* NO se borran cachés ajenas. Antes este bloque eliminaba toda caché
+           del origen que no estuviera en `CACHES_PROPIOS`, y el origen es el
+           del sitio de SharePoint: activar esta versión dejaba sin caché a
+           cualquier otra app de la Intranet. Las cachés propias las versiona
+           el propio nombre de caché; aquí solo se toma el control. */
+        self.clients.claim()
     );
 });
 

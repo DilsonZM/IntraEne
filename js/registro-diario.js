@@ -3798,7 +3798,9 @@
                 + '  <div class="rd-modal-pie"><button type="button" class="rd-btn rd-btn-secundario" data-rd-cerrar>Cerrar</button></div>'
                 + "</div>";
             modal.hidden = false;
+            cerrarDrawerSiAbierto();
             document.body.classList.add("rd-modal-abierto");
+            sincronizarCapas();
             return;
         }
         var d = [
@@ -3838,7 +3840,9 @@
             + "</div>";
         modal.hidden = false;
         modal.removeAttribute("aria-hidden");
+        cerrarDrawerSiAbierto();
         document.body.classList.add("rd-modal-abierto");
+        sincronizarCapas();
     }
 
     function resolverEnlaceMovimiento() {
@@ -8877,7 +8881,9 @@
 
         modal.hidden = false;
         modal.removeAttribute("aria-hidden");
+        cerrarDrawerSiAbierto();
         document.body.classList.add("rd-modal-abierto");
+        sincronizarCapas();
 
         var sel = { estado: sel0 };
 
@@ -9020,7 +9026,9 @@
             + "</div>";
         modal.hidden = false;
         modal.removeAttribute("aria-hidden");
+        cerrarDrawerSiAbierto();
         document.body.classList.add("rd-modal-abierto");
+        sincronizarCapas();
         if (!modal.__rdAcciones) {
             modal.__rdAcciones = true;
             modal.addEventListener("click", function (ev) {
@@ -9126,7 +9134,9 @@
                 + "</div>";
             modal.hidden = false;
             modal.removeAttribute("aria-hidden");
+            cerrarDrawerSiAbierto();
             document.body.classList.add("rd-modal-abierto");
+            sincronizarCapas();
             modal.__vacantes = vacantes;
             if (!modal.__rdVacantes) {
                 modal.__rdVacantes = true;
@@ -9174,6 +9184,7 @@
         modal.innerHTML = "";
         modal.__rdCerrarEstado = null;
         document.body.classList.remove("rd-modal-abierto");
+        sincronizarCapas();
     }
 
     /* Confirmación + escritura (o encolado) de un evento de estado. */
@@ -10047,7 +10058,9 @@
 
         modal.hidden = false;
         modal.removeAttribute("aria-hidden");
+        cerrarDrawerSiAbierto();
         document.body.classList.add("rd-modal-abierto");
+        sincronizarCapas();
 
         /* CIERRE DEL AVISO. Este modal se construye aquí y NO pasa por
            `abrirModal`, que es el único sitio donde se llamaba a
@@ -11898,16 +11911,76 @@
 
     /* ---------- Drawer ---------- */
 
+    /* ============================================================
+       GESTIÓN CENTRALIZADA DE CAPAS (v17.47)
+       ------------------------------------------------------------
+       En la tablet podían quedar abiertos a la vez el menú lateral, un
+       emergente de bomba y el aviso de instalación PWA, cada uno con su
+       propio fondo. No se resuelve subiendo z-index: se resuelve con una
+       única compuerta que decide QUÉ capa puede estar visible.
+
+       Reglas:
+         · Al abrir un emergente se cierra el menú lateral.
+         · Con un emergente activo no se abre el menú ni el aviso PWA.
+         · El aviso PWA se oculta mientras haya menú o emergente abierto.
+         · `capasActivas()` es la única fuente de verdad; el resto de la
+           interfaz consulta aquí en lugar de mirar el DOM por su cuenta.
+       ============================================================ */
+
+    /* ¿Hay algún emergente abierto? Se leen TODOS los contenedores de
+       emergente de la vista, no solo el principal: el aviso de instalación
+       y el panel de administración tienen su propio contenedor. */
+    function hayModalAbierto() {
+        var modal = $("[data-rd-modal]");
+        if (modal && !modal.hidden) return true;
+        var instalar = document.getElementById("rd-instalar-modal");
+        if (instalar && !instalar.hidden) return true;
+        var admin = document.getElementById("rd-admin-modal");
+        if (admin && !admin.hidden) return true;
+        return false;
+    }
+
+    function drawerEstaAbierto() {
+        var d = $("#rd-drawer");
+        return !!(d && d.classList.contains("is-abierto"));
+    }
+
+    /* Oculta el aviso de instalación mientras otra capa esté encima.
+       No lo descarta ni lo marca como rechazado: al cerrar el menú o el
+       emergente vuelve a estar disponible si corresponde. */
+    function sincronizarCapas() {
+        var instalar = document.getElementById("rd-instalar-modal");
+        if (!instalar) return;
+        var tapado = hayModalAbierto() || drawerEstaAbierto();
+        if (tapado) {
+            if (!instalar.hidden) {
+                instalar.hidden = true;
+                instalar.__rdOcultoPorCapa = true;
+            }
+        } else if (instalar.__rdOcultoPorCapa) {
+            /* Se reabre SOLO si fue la capa la que lo escondió y la app no
+               está instalada. Nunca se reabre si el usuario lo descartó. */
+            instalar.__rdOcultoPorCapa = false;
+            if (!estaInstalada() && !descartadoEnSesion()) {
+                mostrarModalInstalar(true);
+            }
+        }
+    }
+
     function abrirDrawer() {
         var d = $("#rd-drawer");
         var v = $("#rd-drawer-velo");
         var b = $("#rd-btn-menu");
         if (!d) return;
+        /* Con un emergente abierto, el menú NO se abre: el emergente manda.
+           Antes ambos podían estar visibles a la vez y se apilaban los fondos. */
+        if (hayModalAbierto()) return;
         pintarCola();
         d.classList.add("is-abierto");
         d.setAttribute("aria-hidden", "false");
         if (v) { v.hidden = false; requestAnimationFrame(function () { v.classList.add("is-visible"); }); }
         if (b) b.setAttribute("aria-expanded", "true");
+        sincronizarCapas();
         var cerrar = $("#rd-drawer-cerrar");
         if (cerrar) cerrar.focus();
     }
@@ -11924,6 +11997,26 @@
             setTimeout(function () { v.hidden = true; }, 200);
         }
         if (b) { b.setAttribute("aria-expanded", "false"); b.focus(); }
+        sincronizarCapas();
+    }
+
+    /* Cierra el menú solo si está abierto. Se llama al abrir un emergente:
+       antes el menú y el emergente podían quedar visibles a la vez. No mueve
+       el foco (lo toma el propio emergente). */
+    function cerrarDrawerSiAbierto() {
+        if (!drawerEstaAbierto()) return;
+        var d = $("#rd-drawer");
+        var v = $("#rd-drawer-velo");
+        var b = $("#rd-btn-menu");
+        if (d) {
+            d.classList.remove("is-abierto");
+            d.setAttribute("aria-hidden", "true");
+        }
+        if (v) {
+            v.classList.remove("is-visible");
+            setTimeout(function () { v.hidden = true; }, 200);
+        }
+        if (b) b.setAttribute("aria-expanded", "false");
     }
 
     function enlazarDrawer() {
@@ -13588,6 +13681,7 @@
         enlazarGate();
         enlazarPestanas();
         enlazarRefresco();
+        enlazarLimpieza();
         enlazarModo();
         enlazarMatriz();
         enlazarBitacora();
@@ -14539,16 +14633,37 @@
         } catch (e) { /* nada que hacer */ }
     }
 
-    /* Borra TODAS las cachés del origen (Cache API). Devuelve una promesa que
-       resuelve con el número de cachés eliminadas. `localStorage` no se toca. */
-    function borrarTodasLasCaches() {
+    /* Borra SOLO las cachés de esta aplicación (Cache API).
+       Devuelve una promesa que resuelve con el número de cachés eliminadas.
+
+       v17.47 — ANTES borraba TODAS las cachés del origen (`caches.keys()` sin
+       filtrar). El origen es el del sitio de SharePoint: cualquier otra app
+       de la Intranet con Service Worker veía su caché destruida por abrir
+       Registro Diario y pulsar recargar. Ahora solo se tocan las tres cachés
+       propias y, de las de teselas del mapa, SOLO se eliminan si se pide
+       explícitamente (`incluirTiles`), porque son descargas caras que el
+       técnico necesita sin conexión.
+
+       `localStorage` y `sessionStorage` NO se tocan nunca: la cola offline
+       (`rd_cola_offline_v1`), el usuario (`rd_usuario_v1`) y el rol
+       (`rd_rol_v1`) sobreviven. */
+    var CACHES_PROPIAS_RD = ["bombeo-rd-v1", "bombeo-rd-shell-v1"];
+    var CACHE_TILES_RD = "bombeo-tiles-v1";
+
+    function borrarTodasLasCaches(incluirTiles) {
         try {
             if (!window.caches || typeof window.caches.keys !== "function") {
                 return Promise.resolve(0);
             }
+            var permitidas = CACHES_PROPIAS_RD.slice();
+            if (incluirTiles === true) permitidas.push(CACHE_TILES_RD);
             return window.caches.keys().then(function (nombres) {
                 if (!nombres || !nombres.length) return 0;
-                return Promise.all(nombres.map(function (n) {
+                var objetivo = nombres.filter(function (n) {
+                    return permitidas.indexOf(n) !== -1;
+                });
+                if (!objetivo.length) return 0;
+                return Promise.all(objetivo.map(function (n) {
                     return window.caches.delete(n).then(function (ok) { return ok ? 1 : 0; })
                         .catch(function () { return 0; });
                 })).then(function (res) {
@@ -14661,6 +14776,204 @@
                    colgada: se recarga igual. */
                 try { window.location.reload(); } catch (e) { /* sin acción */ }
             });
+    }
+
+    /* ============================================================
+       LIMPIAR CACHÉ Y ACTUALIZAR (v17.47)
+       ------------------------------------------------------------
+       Acción explícita, con UN toque, dentro de Ajustes del menú. Antes
+       solo existía la pulsación de 3 s del botón de la cabecera, que en
+       la tablet no era fiable.
+
+       Pasos REALES (no simulados): cada uno espera a que la operación
+       termine antes de marcar el siguiente. Si algo falla, se informa y
+       se permite reintentar; nunca se muestra un éxito falso.
+
+       DATOS: no se toca localStorage ni sessionStorage. La cola offline
+       (`rd_cola_offline_v1`), el usuario (`rd_usuario_v1`) y el rol
+       (`rd_rol_v1`) sobreviven. Solo se borran las cachés PROPIAS de esta
+       app (ver `borrarTodasLasCaches`).
+       ============================================================ */
+
+    var limpieza = { enCurso: false };
+
+    function pasoLimpieza(txt, detalle) {
+        var el = document.getElementById("rd-limpieza-paso");
+        if (el) {
+            el.textContent = txt;
+            el.setAttribute("data-paso", txt);
+        }
+        var d = document.getElementById("rd-limpieza-detalle");
+        if (d && detalle != null) d.textContent = detalle;
+    }
+
+    function pintarProgresoLimpieza(n) {
+        var barra = document.getElementById("rd-limpieza-barra");
+        if (barra) barra.style.width = Math.max(0, Math.min(100, n)) + "%";
+    }
+
+    function abrirModalLimpieza() {
+        var modal = $("[data-rd-modal]");
+        if (!modal) return;
+        cerrarDrawerSiAbierto();
+        modal.innerHTML = ''
+            + '<div class="rd-modal-caja rd-modal-caja-estado rd-modal-caja-limpieza" role="document">'
+            + '  <div class="rd-modal-head">'
+            + '    <div class="rd-modal-head-txt">'
+            + '      <h2 class="rd-modal-titulo">Limpiar caché y actualizar</h2>'
+            + '      <p class="rd-modal-meta">Se descargarán nuevamente los archivos de la aplicación. '
+            + 'Tus reportes pendientes y configuraciones se conservarán.</p>'
+            + '    </div>'
+            + '    <button type="button" class="rd-modal-cerrar" data-rd-limpieza-cerrar '
+            + 'aria-label="Cerrar"><i class="fas fa-times" aria-hidden="true"></i></button>'
+            + '  </div>'
+            + '  <div class="rd-modal-cuerpo">'
+            + '    <div class="rd-limpieza-cuerpo">'
+            + '      <p class="rd-limpieza-paso" id="rd-limpieza-paso">Listo para actualizar</p>'
+            + '      <div class="rd-limpieza-pista"><span class="rd-limpieza-barra" '
+            + 'id="rd-limpieza-barra"></span></div>'
+            + '      <p class="rd-limpieza-detalle" id="rd-limpieza-detalle"></p>'
+            + '    </div>'
+            + '  </div>'
+            + '  <div class="rd-modal-pie">'
+            + '    <button type="button" class="rd-btn rd-btn-secundario" '
+            + 'data-rd-limpieza-cancelar>Cancelar</button>'
+            + '    <button type="button" class="rd-btn rd-btn-primario" '
+            + 'id="rd-limpieza-aceptar" data-rd-limpieza-aceptar>Limpiar y actualizar</button>'
+            + '  </div>'
+            + '</div>';
+        modal.hidden = false;
+        modal.removeAttribute("aria-hidden");
+        cerrarDrawerSiAbierto();
+        document.body.classList.add("rd-modal-abierto");
+        sincronizarCapas();
+        var aceptar = document.getElementById("rd-limpieza-aceptar");
+        if (aceptar) aceptar.focus();
+    }
+
+    function cerrarModalLimpieza() {
+        if (limpieza.enCurso) return;
+        cerrarModalEstado();
+    }
+
+    /* Ejecuta la secuencia REAL. Cada paso espera a su operación. */
+    function ejecutarLimpieza() {
+        if (limpieza.enCurso) return;
+        limpieza.enCurso = true;
+        var aceptar = document.getElementById("rd-limpieza-aceptar");
+        var cancelar = document.querySelector("[data-rd-limpieza-cancelar]");
+        if (aceptar) { aceptar.disabled = true; aceptar.textContent = "Actualizando…"; }
+        if (cancelar) cancelar.disabled = true;
+
+        pintarProgresoLimpieza(4);
+        pasoLimpieza("Verificando conexión", "");
+
+        /* 1) Conexión. Sin red no se puede descargar nada: se informa y se
+           conserva la app operativa con los archivos disponibles. */
+        if (navigator.onLine === false) {
+            return falloLimpieza("Sin conexión: no se pueden descargar archivos nuevos. "
+                + "La aplicación sigue disponible con lo que ya está en el dispositivo.");
+        }
+
+        /* 2) Versión disponible en el servidor. Se lee el HTML actual sin
+           caché y se extrae el `?v=` del script de la vista. */
+        pasoLimpieza("Comprobando versión disponible", "");
+        pintarProgresoLimpieza(18);
+        var versionAntes = versionActiva();
+        var urlHtml = window.location.href.split("#")[0]
+            .replace(/[?&]_v=\d+/, "");
+        return fetch(urlHtml, { cache: "no-store", credentials: "include" })
+            .then(function (r) {
+                if (!r.ok) throw new Error("HTTP " + r.status);
+                return r.text();
+            })
+            .then(function (html) {
+                var m = /registro-diario\.js\?v=([0-9][0-9.]*)/.exec(html || "");
+                var versionServidor = m ? "v" + m[1].replace(/\.$/, "") : "";
+                pasoLimpieza("Actualizando archivos",
+                    versionServidor
+                        ? ("Instalada " + versionAntes + " · disponible " + versionServidor)
+                        : "");
+                pintarProgresoLimpieza(38);
+
+                /* 3) Archivos: se invalidan las cachés de la capa REST y se
+                   borran SOLO las cachés propias de esta app. */
+                var api = window.SPApi;
+                try {
+                    if (api && typeof api.invalidarTodo === "function") api.invalidarTodo();
+                } catch (e) { /* opcional */ }
+                histFormCache = null;
+                histFormEnCurso = null;
+
+                return borrarTodasLasCaches(false);
+            })
+            .then(function (nCaches) {
+                pasoLimpieza("Actualizando caché de la aplicación",
+                    nCaches ? (nCaches + " caché(s) propia(s) renovada(s)") : "Sin cachés propias");
+                pintarProgresoLimpieza(60);
+
+                /* 4) Service Worker. Si el tenant lo bloquea, el paso no
+                   falla: la app sigue funcionando sin SW. */
+                return forzarActualizacionSW().catch(function () { return 0; });
+            })
+            .then(function () {
+                pintarProgresoLimpieza(82);
+                pasoLimpieza("Recargando aplicación", "");
+                /* Copia de seguridad de lo crítico antes de recargar. */
+                var copia = capturarDatosCriticos();
+                restaurarDatosCriticos(copia);
+                setTimeout(function () {
+                    try {
+                        var u = new URL(window.location.href);
+                        u.searchParams.set("_v", String(Date.now()));
+                        window.location.replace(u.toString());
+                    } catch (e) {
+                        try { window.location.reload(); } catch (e2) { /* sin acción */ }
+                    }
+                }, 320);
+            })
+            .catch(function (error) {
+                falloLimpieza("No se pudo completar la actualización: "
+                    + ((error && error.message) || "error de red")
+                    + ". La aplicación sigue operativa con los archivos disponibles.");
+            });
+    }
+
+    function falloLimpieza(mensaje) {
+        limpieza.enCurso = false;
+        pasoLimpieza("Actualización no completada", mensaje);
+        pintarProgresoLimpieza(0);
+        var aceptar = document.getElementById("rd-limpieza-aceptar");
+        var cancelar = document.querySelector("[data-rd-limpieza-cancelar]");
+        if (aceptar) { aceptar.disabled = false; aceptar.textContent = "Reintentar"; }
+        if (cancelar) cancelar.disabled = false;
+        mostrarToast(mensaje, "error");
+    }
+
+    function enlazarLimpieza() {
+        var btn = document.getElementById("rd-btn-limpiar-cache");
+        if (btn && !btn.__rdEnlazado) {
+            btn.__rdEnlazado = true;
+            btn.addEventListener("click", function (ev) {
+                ev.preventDefault();
+                abrirModalLimpieza();
+            });
+        }
+        var modal = $("[data-rd-modal]");
+        if (!modal || modal.__rdLimpiezaEnlazada) return;
+        modal.__rdLimpiezaEnlazada = true;
+        modal.addEventListener("click", function (ev) {
+            if (ev.target.closest("[data-rd-limpieza-aceptar]")) {
+                ev.preventDefault();
+                ejecutarLimpieza();
+                return;
+            }
+            if (ev.target.closest("[data-rd-limpieza-cancelar]")
+                || ev.target.closest("[data-rd-limpieza-cerrar]")) {
+                ev.preventDefault();
+                cerrarModalLimpieza();
+            }
+        });
     }
 
     /* Al arrancar, si la URL trae `_v` o `_reload`, se limpian para que
@@ -14897,7 +15210,9 @@
         var m = document.getElementById("rd-instalar-modal");
         if (!m) return;
         // Refuerzo: en modo app nunca se muestra, aunque llegue un evento.
-        m.hidden = !mostrar || estaInstalada();
+        // Y nunca encima de otro emergente ni del menú lateral (v17.47).
+        var bloqueado = mostrar && (hayModalAbierto() || drawerEstaAbierto());
+        m.hidden = !mostrar || estaInstalada() || bloqueado;
     }
 
     /* La opción del menú lateral solo aparece si la app NO está instalada.
@@ -15236,7 +15551,9 @@
             if (!m) return;
             m.innerHTML = "";
             m.hidden = false;
+            cerrarDrawerSiAbierto();
             document.body.classList.add("rd-modal-abierto");
+            sincronizarCapas();
         }
     };
 })();
