@@ -1,0 +1,1700 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2" xmlns:kml="http://www.opengis.net/kml/2.2" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:ex="http://earth.google.com/kml/ext">
+<Document id="document">
+	<ex:extension>base64;CooBCoEBCn8KAggBEnkKdwokCiAKAwjQDxoHCNLtZRD_ASEAAAAAAADwPykAAAAAAAAAABgAEg8KCAitgO8HEP8BEKAfGAAaGgoHCP___wcQQBIICK2A7wcQ_wEYoB8gACgAIgkIARIFCP___wcqFwgBEggI____BxD_ARkAAAAAAADwPyAAEgQIARAA</ex:extension>
+	<name>KmlRutas6.1</name>
+	<Schema name="__managed_schema" id="__managed_schema">
+		<SimpleField type="string" name="COL60B1496BD75BE5B6">
+			<displayName>styleUrl</displayName>
+		</SimpleField>
+		<SimpleField type="string" name="COL60B1496BD7CC5890">
+			<displayName>fill-opacity</displayName>
+		</SimpleField>
+		<SimpleField type="string" name="COL60B1496BD71DF259">
+			<displayName>fill</displayName>
+		</SimpleField>
+		<SimpleField type="string" name="COL60B1496BD7B9A7C5">
+			<displayName>stroke-opacity</displayName>
+		</SimpleField>
+		<SimpleField type="string" name="COL60B1496BD77C91EC">
+			<displayName>stroke</displayName>
+		</SimpleField>
+		<SimpleField type="string" name="COL60B1496BD7385C23">
+			<displayName>stroke-width</displayName>
+		</SimpleField>
+		<SimpleField type="string" name="COL60B1496BD72FBA35">
+			<displayName>icon-offset</displayName>
+		</SimpleField>
+		<SimpleField type="string" name="COL60B1496BD7769DB2">
+			<displayName>icon-offset-units</displayName>
+		</SimpleField>
+		<SimpleField type="string" name="COL60B1496BD7C4450B">
+			<displayName>icon</displayName>
+		</SimpleField>
+		<SimpleField type="string" name="COL60B1496BD7AF7C2E">
+			<displayName>COL5FDD9332B93DA058</displayName>
+		</SimpleField>
+		<SimpleField type="string" name="COL60B1496BD728C522">
+			<displayName>COL5FDD9332B97AB83A</displayName>
+		</SimpleField>
+		<SimpleField type="string" name="COL60B1496BD7F0F323">
+			<displayName>COL5FDD9332B9A3E857</displayName>
+		</SimpleField>
+		<SimpleField type="string" name="COL60B1496BD74846BD">
+			<displayName>COL5FDD9332B988D1DC</displayName>
+		</SimpleField>
+		<SimpleField type="string" name="COL60B1496BD78DACB1">
+			<displayName>COL5FDD9332B9CD21FE</displayName>
+		</SimpleField>
+		<SimpleField type="string" name="COL60B1496BD774C8C5">
+			<displayName>COL5FDD9332B9D74940</displayName>
+		</SimpleField>
+		<SimpleField type="string" name="COL60B1496BD7D8B655">
+			<displayName>COL5FDD9332B92E1211</displayName>
+		</SimpleField>
+		<SimpleField type="string" name="COL60B1496BD71F94C3">
+			<displayName>COL5FDD9332B98E2CB0</displayName>
+		</SimpleField>
+		<SimpleField type="string" name="COL60B1496BD78D8563">
+			<displayName>COL5FDD9332B931C8A5</displayName>
+		</SimpleField>
+	</Schema>
+	<gx:CascadingStyle kml:id="__managed_style_07B566DD5243D39A1189_highlight">
+		<ex:extension>base64;Eq4BGAEiqQEKpgEKT2h0dHBzOi8vZWFydGguZ29vZ2xlLmNvbS9iYWxsb29uX2NvbXBvbmVudHMvYmFzZS8xLjEuMC4wL2NhcmRfdGVtcGxhdGUua21sI21haW4SUwpPaHR0cHM6Ly9lYXJ0aC5nb29nbGUuY29tL2JhbGxvb25fY29tcG9uZW50cy9iYXNlL2N1cnJlbnQvY2FyZF90ZW1wbGF0ZS5rbWwjbWFpbhgA</ex:extension>
+		<styleUrl>https://earth.google.com/balloon_components/base/1.1.0.0/card_template.kml#main</styleUrl>
+		<Style>
+			<IconStyle>
+				<scale>1.2</scale>
+				<Icon>
+					<href>https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</href>
+				</Icon>
+				<hotSpot x="64" y="128" xunits="pixels" yunits="insetPixels"/>
+			</IconStyle>
+			<LabelStyle>
+			</LabelStyle>
+			<LineStyle>
+				<color>ff2dc0fb</color>
+				<width>9</width>
+			</LineStyle>
+			<PolyStyle>
+				<color>40ffffff</color>
+			</PolyStyle>
+			<BalloonStyle>
+			</BalloonStyle>
+		</Style>
+	</gx:CascadingStyle>
+	<gx:CascadingStyle kml:id="__managed_style_07B566DD5243D39A1189_normal">
+		<ex:extension>base64;Eq4BGAEiqQEKpgEKT2h0dHBzOi8vZWFydGguZ29vZ2xlLmNvbS9iYWxsb29uX2NvbXBvbmVudHMvYmFzZS8xLjEuMC4wL2NhcmRfdGVtcGxhdGUua21sI21haW4SUwpPaHR0cHM6Ly9lYXJ0aC5nb29nbGUuY29tL2JhbGxvb25fY29tcG9uZW50cy9iYXNlL2N1cnJlbnQvY2FyZF90ZW1wbGF0ZS5rbWwjbWFpbhgA</ex:extension>
+		<styleUrl>https://earth.google.com/balloon_components/base/1.1.0.0/card_template.kml#main</styleUrl>
+		<Style>
+			<IconStyle>
+				<Icon>
+					<href>https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</href>
+				</Icon>
+				<hotSpot x="64" y="128" xunits="pixels" yunits="insetPixels"/>
+			</IconStyle>
+			<LabelStyle>
+			</LabelStyle>
+			<LineStyle>
+				<color>ff2dc0fb</color>
+				<width>6</width>
+			</LineStyle>
+			<PolyStyle>
+				<color>40ffffff</color>
+			</PolyStyle>
+			<BalloonStyle>
+			</BalloonStyle>
+		</Style>
+	</gx:CascadingStyle>
+	<StyleMap id="__managed_style_07B566DD5243D39A1189">
+		<Pair>
+			<key>normal</key>
+			<styleUrl>#__managed_style_07B566DD5243D39A1189_normal</styleUrl>
+		</Pair>
+		<Pair>
+			<key>highlight</key>
+			<styleUrl>#__managed_style_07B566DD5243D39A1189_highlight</styleUrl>
+		</Pair>
+	</StyleMap>
+	<gx:CascadingStyle kml:id="__managed_style_0EF6BF583E43D39A1186_highlight">
+		<ex:extension>base64;EgIYAQ</ex:extension>
+		<Style>
+			<IconStyle>
+				<scale>1.2</scale>
+				<Icon>
+					<href>https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</href>
+				</Icon>
+				<hotSpot x="64" y="128" xunits="pixels" yunits="insetPixels"/>
+			</IconStyle>
+			<LabelStyle>
+			</LabelStyle>
+			<LineStyle>
+				<color>ff2dc0fb</color>
+				<width>6</width>
+			</LineStyle>
+			<PolyStyle>
+				<color>40ffffff</color>
+			</PolyStyle>
+			<BalloonStyle>
+				<displayMode>hide</displayMode>
+			</BalloonStyle>
+		</Style>
+	</gx:CascadingStyle>
+	<gx:CascadingStyle kml:id="__managed_style_0EF6BF583E43D39A1186_normal">
+		<ex:extension>base64;EgIYAQ</ex:extension>
+		<Style>
+			<IconStyle>
+				<Icon>
+					<href>https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</href>
+				</Icon>
+				<hotSpot x="64" y="128" xunits="pixels" yunits="insetPixels"/>
+			</IconStyle>
+			<LabelStyle>
+			</LabelStyle>
+			<LineStyle>
+				<color>ff2dc0fb</color>
+				<width>4</width>
+			</LineStyle>
+			<PolyStyle>
+				<color>40ffffff</color>
+			</PolyStyle>
+			<BalloonStyle>
+				<displayMode>hide</displayMode>
+			</BalloonStyle>
+		</Style>
+	</gx:CascadingStyle>
+	<StyleMap id="__managed_style_0EF6BF583E43D39A1186">
+		<Pair>
+			<key>normal</key>
+			<styleUrl>#__managed_style_0EF6BF583E43D39A1186_normal</styleUrl>
+		</Pair>
+		<Pair>
+			<key>highlight</key>
+			<styleUrl>#__managed_style_0EF6BF583E43D39A1186_highlight</styleUrl>
+		</Pair>
+	</StyleMap>
+	<Placemark id="60B1496ACD000001">
+		<name>117 - L1 (-90)</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<Point>
+			<coordinates>-72.5520887,11.1483165,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD000002">
+		<name>Tabaco-Emabalse140</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_0E647E8B9E4348238B3B</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+				<SimpleData name="COL60B1496BD7AF7C2E">#__managed_style_040428E1E742B2B40C48</SimpleData>
+				<SimpleData name="COL60B1496BD728C522">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD7F0F323">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD74846BD">1</SimpleData>
+				<SimpleData name="COL60B1496BD78DACB1">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD774C8C5">3</SimpleData>
+				<SimpleData name="COL60B1496BD7D8B655">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD71F94C3">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD78D8563">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<LineString>
+			<coordinates>
+				-72.57260557612,11.12131827173957,0 -72.57220826012869,11.12130384994662,0 -72.5719946321677,11.12106449681701,0 -72.57171834608785,11.12032731425648,0 -72.57148411517417,11.11999459503569,0 -72.57092737274026,11.12018804668991,0 -72.57082085881625,11.12001407460037,0 -72.57066972636007,11.11987423165579,0 -72.57048991587732,11.11990768667165,0 -72.56911788361695,11.11889801054031,0 -72.56870331496792,11.11882800655915,0 -72.56807488096248,11.11909869747721,0 -72.56714353089914,11.11905755383674,0 -72.5660613752213,11.1206023242529,0 -72.56577125936494,11.12085229042708,0 -72.56475270035804,11.12030305407681,0 -72.56422970114409,11.1202341655625,0 -72.56398787835613,11.12024685734314,0 -72.56365122564571,11.12016964428656,0 -72.56348027744295,11.12018794254288,0 -72.56285493621787,11.12010596242363,0 -72.56212389395621,11.12176589557918,0 -72.56199005670311,11.12239118552949,0 -72.56201456215318,11.12277394992485,0 -72.56182778582242,11.12354705365692,0 -72.56110752224802,11.12569645386856,0 -72.56097793723923,11.12617058566152,0 -72.56104037970029,11.12646897665436,0 -72.56118269397857,11.12678487806269,0 -72.5615000010407,11.12775582269788,0 -72.56220794907682,11.12907761644981,0 -72.56267207737787,11.13080522927965,0 -72.56304824297646,11.13292960955126,0 -72.56317278333948,11.13343817972139,0 -72.56287532545625,11.13456085812498,0 -72.56121950165907,11.135080865783,0 -72.5606653212181,11.13537968100612,0 -72.56040461178885,11.13542686641164,0 -72.55943403538113,11.13578001358485,0 -72.55908448739625,11.13661652956697,0 -72.55909255945654,11.13701178585852,0 -72.55959000799137,11.13805476888172,0 -72.56062535817603,11.13909418154127,0 -72.5608834011052,11.13937027446799,0 -72.56121601843736,11.13995857470976,0 -72.56153583739973,11.14135282137692,0 -72.56145608280875,11.14196865750752,0 -72.56088840362908,11.14284124526472,0 -72.5612065655765,11.14411436259097,0 -72.56174399272702,11.14567101654517,0 -72.56210443603337,11.14652766698493,0 -72.5627830394365,11.14726249569202,0 -72.56342259481927,11.1481418060235,0 -72.56401644027065,11.14912566204877,0 -72.56438098014131,11.14977966773936,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD000003">
+		<name>CRS-Retencion</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_0E647E8B9E4348238B3B</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+				<SimpleData name="COL60B1496BD7AF7C2E">#__managed_style_040428E1E742B2B40C48</SimpleData>
+				<SimpleData name="COL60B1496BD728C522">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD7F0F323">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD74846BD">1</SimpleData>
+				<SimpleData name="COL60B1496BD78DACB1">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD774C8C5">3</SimpleData>
+				<SimpleData name="COL60B1496BD7D8B655">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD71F94C3">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD78D8563">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<LineString>
+			<coordinates>
+				-72.63411140117863,11.11001142210231,0 -72.6342083186447,11.10665076679928,0 -72.63693016310984,11.10142625984562,0 -72.64324120081623,11.10011718859389,0 -72.6482364736509,11.09542157143109,0 -72.65177259958377,11.09240076083042,0 -72.65458561070139,11.09044192181329,0 -72.65778916680215,11.08800802332255,0 -72.66138143632865,11.08426388693735,0 -72.66747309475278,11.08156807170128,0 -72.67051732565612,11.08058788274061,0 -72.6743632433368,11.08006651279616,0 -72.67582536182884,11.0795341959629,0 -72.67660770773062,11.07887771651467,0 -72.67705806277559,11.07843411492702,0 -72.67686722513444,11.07807073329792,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD000004">
+		<name>Retencion-Tajo100</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_0E647E8B9E4348238B3B</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+				<SimpleData name="COL60B1496BD7AF7C2E">#__managed_style_040428E1E742B2B40C48</SimpleData>
+				<SimpleData name="COL60B1496BD728C522">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD7F0F323">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD74846BD">1</SimpleData>
+				<SimpleData name="COL60B1496BD78DACB1">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD774C8C5">3</SimpleData>
+				<SimpleData name="COL60B1496BD7D8B655">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD71F94C3">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD78D8563">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<LineString>
+			<coordinates>
+				-72.67704247107801,11.07773623682479,0 -72.67753922793054,11.07773484826075,0 -72.67984348187638,11.07363365989478,0 -72.68467438100849,11.06991392917331,0 -72.68992202940464,11.06578471442497,0 -72.69048643044627,11.06607364094893,0 -72.69559532890645,11.06237648657534,0 -72.69898294982033,11.06017408207502,0 -72.70036661617802,11.05835745344449,0 -72.70541984095306,11.05137097306698,0 -72.71155845100927,11.04430799741704,0 -72.71254936848665,11.04269754065569,0 -72.71332612776555,11.04076866400142,0 -72.71183475847069,11.03786677136928,0 -72.71164495331573,11.03498962509384,0 -72.71190768451315,11.03306860822842,0 -72.71178724072954,11.03097904505644,0 -72.7110910456835,11.03038610727432,0 -72.70886846325226,11.03147122088138,0 -72.7066982003212,11.03307141334055,0 -72.70436221664995,11.03388019206383,0 -72.70361295184907,11.03289321933259,0 -72.70328952742562,11.03164200311634,0 -72.70484253433226,11.03067801666723,0 -72.7061118929655,11.02970819454978,0 -72.70728564427404,11.02817855029196,0 -72.70823600277183,11.0277159484662,0 -72.7098411059802,11.02764568749714,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD000005">
+		<name>Emablse140-CRS</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_0E647E8B9E4348238B3B</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+				<SimpleData name="COL60B1496BD7AF7C2E">#__managed_style_040428E1E742B2B40C48</SimpleData>
+				<SimpleData name="COL60B1496BD728C522">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD7F0F323">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD74846BD">1</SimpleData>
+				<SimpleData name="COL60B1496BD78DACB1">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD774C8C5">3</SimpleData>
+				<SimpleData name="COL60B1496BD7D8B655">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD71F94C3">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD78D8563">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<LineString>
+			<coordinates>
+				-72.56467976290125,11.14987907419306,0 -72.56538266390193,11.14960534259006,0 -72.56529752317132,11.14881662568735,0 -72.56592566976884,11.14734354373863,0 -72.56891636686363,11.14765554772877,0 -72.57416754104987,11.14487031779274,0 -72.57623776611045,11.14394816104044,0 -72.57766860042719,11.14112782691842,0 -72.58365741219517,11.13895397069372,0 -72.58420972097755,11.13817961061176,0 -72.59739119608102,11.13299220154128,0 -72.59779675500015,11.1326721026689,0 -72.59845880933047,11.13279195663107,0 -72.60570485123925,11.1293701270659,0 -72.6058638255858,11.12888268921575,0 -72.60647010802258,11.12883330320354,0 -72.61734649744567,11.11945638617965,0 -72.62337523992971,11.11409286373594,0 -72.62537034582346,11.11399900457518,0 -72.62852492810067,11.11735819069409,0 -72.6309963528924,11.11633490555971,0 -72.63202301794756,11.11538147942432,0 -72.63253684919805,11.11376549134175,0 -72.63277583299764,11.11274989329548,0 -72.63431719341173,11.11154024382295,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD000006">
+		<name>B1-LAPUENTE-180-FONDO</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_061CE25DED4348238B38</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<Point>
+			<coordinates>-72.5401715,11.1478955,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD000007">
+		<name>-90-LAPUENTE</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_061CE25DED4348238B38</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<Point>
+			<coordinates>-72.5521002,11.1487813,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD000008">
+		<name>+20-LAPUENTE</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_061CE25DED4348238B38</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<Point>
+			<coordinates>-72.5587137,11.1526006,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD00000A">
+		<name>B1-EWP</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_061CE25DED4348238B38</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<Point>
+			<coordinates>-72.66279295321439,11.09552886063141,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD00000B">
+		<name>-20-EWP</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_061CE25DED4348238B38</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<Point>
+			<coordinates>-72.6622125300382,11.09903934408667,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD00000C">
+		<name>+40-EWP</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_061CE25DED4348238B38</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<Point>
+			<coordinates>-72.66033833093185,11.10063003836083,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD00000D">
+		<name>+80-EWP</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_061CE25DED4348238B38</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<Point>
+			<coordinates>-72.65753473415649,11.09833494538227,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD00000E">
+		<name>270</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_061CE25DED4348238B38</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<Point>
+			<coordinates>-72.66355888346213,11.09586580500438,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD00000F">
+		<name>113</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_061CE25DED4348238B38</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<Point>
+			<coordinates>-72.66344492778939,11.09563627389282,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD000010">
+		<name>216</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_061CE25DED4348238B38</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<Point>
+			<coordinates>-72.6633129807054,11.09538320080412,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD000011">
+		<name>235</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_061CE25DED4348238B38</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<Point>
+			<coordinates>-72.66316903930779,11.09508892964081,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD000012">
+		<name>221</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_061CE25DED4348238B38</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<Point>
+			<coordinates>-72.66303709287577,11.09482408566345,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD000013">
+		<name>247</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_061CE25DED4348238B38</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<Point>
+			<coordinates>-72.66290514715699,11.09454158460994,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD000014">
+		<name>169</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_061CE25DED4348238B38</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<Point>
+			<coordinates>-72.66330040092117,11.09915475254693,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD000015">
+		<name>110</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_061CE25DED4348238B38</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<Point>
+			<coordinates>-72.66314359031593,11.09894317146708,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD000016">
+		<name>214</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_061CE25DED4348238B38</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<Point>
+			<coordinates>-72.66296717926834,11.09872197313315,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD000017">
+		<name>284</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_061CE25DED4348238B38</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<Point>
+			<coordinates>-72.66277116664814,11.09852962684991,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD000018">
+		<name>231</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_061CE25DED4348238B38</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<Point>
+			<coordinates>-72.66260455662146,11.09834689740844,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD000019">
+		<name>283</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_061CE25DED4348238B38</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<Point>
+			<coordinates>-72.66092337317194,11.10078661142386,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD00001A">
+		<name>294</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_061CE25DED4348238B38</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<Point>
+			<coordinates>-72.66087428008731,11.10047748379864,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD00001B">
+		<name>183</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_061CE25DED4348238B38</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<Point>
+			<coordinates>-72.65784091533648,11.09882985108238,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD00001C">
+		<name>193</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_061CE25DED4348238B38</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<Point>
+			<coordinates>-72.65793800396349,11.0985988220342,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD00001D">
+		<name>269</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_061CE25DED4348238B38</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#fbc02d</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<Point>
+			<coordinates>-72.65802967255034,11.09836900654011,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD00001E">
+		<name>270-169</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_08A84618494349036F8E</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#388e3c</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<LineString>
+			<coordinates>
+				-72.66346896680939,11.09601128156932,0 -72.66311002535264,11.09643874155015,0 -72.66299333291991,11.09677409854204,0 -72.66307668750686,11.09728940051523,0 -72.66342677176904,11.09778834210839,0 -72.66360182002562,11.09870443434855,0 -72.66331008710158,11.09920338029176,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD00001F">
+		<name>113-110</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_08A84618494349036F8E</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#388e3c</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<LineString>
+			<coordinates>
+				-72.66335607049048,11.09578971046458,0 -72.66297188490378,11.09630977034479,0 -72.66279165727867,11.09672899219929,0 -72.66285840994692,11.09731852048153,0 -72.66323889408834,11.09787529507813,0 -72.66335905209893,11.09872683525693,0 -72.6631721490449,11.09896919768597,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD000020">
+		<name>216-214</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_08A84618494349036F8E</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#388e3c</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<LineString>
+			<coordinates>
+				-72.66321683194755,11.09554228932268,0 -72.66280500700704,11.09621151599987,0 -72.66258472886693,11.09668314092557,0 -72.66261142992005,11.09741022575905,0 -72.66297188935937,11.09800630216678,0 -72.66306534383986,11.09849757515428,0 -72.66298524304651,11.09872683636793,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD000021">
+		<name>235-284</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_08A84618494349036F8E</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#388e3c</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<LineString>
+			<coordinates>
+				-72.663085120221,11.09523947468245,0 -72.66261099884517,11.0960670170407,0 -72.66239739652255,11.09660414567937,0 -72.66240407634727,11.09742948543484,0 -72.66278457009659,11.09815002053685,0 -72.66285800064847,11.09842513489569,0 -72.66281127586294,11.09855614222854,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD000022">
+		<name>221-231</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_08A84618494349036F8E</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#388e3c</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<LineString>
+			<coordinates>
+				-72.66293835497122,11.09495881668498,0 -72.66239071861679,11.09597531422961,0 -72.66215041607798,11.09655174482678,0 -72.66217044576537,11.09748843921025,0 -72.66256428798172,11.09815002097349,0 -72.66259766671095,11.09841203475956,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD000023">
+		<name>247-231</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_08A84618494349036F8E</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#388e3c</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<LineString>
+			<coordinates>
+				-72.66280664304695,11.0946781578452,0 -72.6622638908936,11.09570020124941,0 -72.66192346188296,11.09649279327813,0 -72.6619368157392,11.09749499034315,0 -72.66232398066816,11.09824172619171,0 -72.662570965648,11.09839238367816,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD000024">
+		<name>284-283</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_08A84618494349036F8E</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#388e3c</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<LineString>
+			<coordinates>
+				-72.66270723548098,11.09870992589871,0 -72.66258695883479,11.09898532256692,0 -72.66176507516568,11.10018526108129,0 -72.66095655145106,11.10082129247673,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD000025">
+		<name>231-294</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_08A84618494349036F8E</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#388e3c</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<LineString>
+			<coordinates>
+				-72.66255354800268,11.09853944404618,0 -72.66163811581811,11.10003445009471,0 -72.66089641294812,11.10055901165217,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD000026">
+		<name>294-RETENCION</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_08A84618494349036F8E</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#388e3c</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<LineString>
+			<coordinates>
+				-72.6608338528775,11.10046356785915,0 -72.65855674373199,11.09865973691024,0 -72.65857771129261,11.09846784416243,0 -72.65852906151926,11.09826933644799,0 -72.65836430137622,11.09809235460448,0 -72.6581356937008,11.09802360621354,0 -72.65793687792593,11.09798420640567,0 -72.65771928101516,11.097983175049,0 -72.6561731,11.0966582,0 -72.6556878,11.0948613,0 -72.6548789,11.094865,0 -72.654212,11.0941523,0 -72.6538647,11.0928623,0 -72.6535775,11.0926681,0 -72.65734380000001,11.0897403,0 -72.6585278,11.0887242,0 -72.6619187,11.0849988,0 -72.6679704,11.0824826,0 -72.67076160000001,11.0814172,0 -72.6745085,11.080904,0 -72.67661579999999,11.08023,0 -72.6776253,11.0794127,0 -72.6777316,11.0791519,0 -72.6778683,11.0788614,0 -72.67785309999999,11.0784665,0 -72.6777391,11.0781327,0 -72.6775418,11.0780344,0 -72.67731310000001,11.0779587,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD000027">
+		<name>283-RETENCION</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_08A84618494349036F8E</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#388e3c</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<LineString>
+			<coordinates>
+				-72.66085197752166,11.10082901520089,0 -72.65835501588138,11.09873201576969,0 -72.65841111417765,11.09844664843692,0 -72.65834548633704,11.0982546656227,0 -72.65818330882823,11.09816472600336,0 -72.65795527764544,11.0981640822812,0 -72.65772567738625,11.09813397310529,0 -72.65602871485625,11.09676519554775,0 -72.6555575,11.0950306,0 -72.65477716406447,11.09502458317892,0 -72.6540643800335,11.09430446865272,0 -72.653653064796,11.09293859285252,0 -72.6532584,11.0926917,0 -72.657084,11.0896167,0 -72.6583747,11.0884797,0 -72.6617499,11.0848429,0 -72.66780009999999,11.0823341,0 -72.6707048,11.0812315,0 -72.6743915,11.0806974,0 -72.6764639,11.0800545,0 -72.6774169,11.0792915,0 -72.6776495,11.078847,0 -72.67765919999999,11.0784659,0 -72.6776125,11.0782422,0 -72.6775557,11.0782116,0 -72.6774734,11.0781726,0 -72.6774138,11.0781447,0 -72.67736549999999,11.078128,0 -72.6772277,11.0780657,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD000028">
+		<name>214-269</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_08A84618494349036F8E</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#388e3c</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<LineString>
+			<coordinates>
+				-72.66289024643757,11.09893081927593,0 -72.66194701677099,11.10029516393337,0 -72.66138965363218,11.10065578310633,0 -72.6613529052925,11.10097432950881,0 -72.66113853426816,11.10116064943095,0 -72.66086291402711,11.1011907004765,0 -72.66059954285964,11.10107650483688,0 -72.66047704543968,11.10079402028263,0 -72.66020142581857,11.10054759796014,0 -72.65823494459217,11.09894236184173,0 -72.65804788271886,11.09844838965022,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD000029">
+		<name>110-193</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_08A84618494349036F8E</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#388e3c</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<LineString>
+			<coordinates>
+				-72.66311921515602,11.09915144439904,0 -72.66228852501717,11.10043123882857,0 -72.66164058910405,11.10088772582996,0 -72.66151598800262,11.10124639031049,0 -72.66125847515495,11.10142572338064,0 -72.66068529778846,11.1014420277669,0 -72.66033640783796,11.10122193992148,0 -72.66024503072184,11.10101815461195,0 -72.65812005463509,11.09918130285569,0 -72.65798690605105,11.09883394036322,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD00002A">
+		<name>169-183</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_08A84618494349036F8E</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD7B9A7C5">1</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#388e3c</SimpleData>
+				<SimpleData name="COL60B1496BD7385C23">4</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<LineString>
+			<coordinates>
+				-72.66330197505559,11.0994367443142,0 -72.66252592923983,11.10065819966048,0 -72.66189460494039,11.1010820805369,0 -72.66170354998197,11.10150595789233,0 -72.66123836339534,11.10171789702003,0 -72.66054888866734,11.10169344392521,0 -72.66010031486294,11.10144890153627,0 -72.65998401707877,11.10113914761055,0 -72.65794225559696,11.09945240106611,0 -72.65784175866926,11.09909263936846,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD00002B">
+		<name>269-CRS</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_08A84618494349036F8E</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#388e3c</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<LineString>
+			<coordinates>
+				-72.65799130851401,11.09837111748936,0 -72.65764546272044,11.09831784859413,0 -72.65589472794295,11.09683026135883,0 -72.65541408715491,11.09518018305894,0 -72.65468868198077,11.09516524780148,0 -72.65388858758283,11.09438738606115,0 -72.6533721,11.093032,0 -72.6530719,11.0928475,0 -72.6528555,11.092735,0 -72.6526187,11.0929009,0 -72.65220480000001,11.0932347,0 -72.6435018,11.1005761,0 -72.63750760000001,11.1019505,0 -72.6352479,11.106596,0 -72.63525559999999,11.1103699,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD00002C">
+		<name>193-CRS</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_08A84618494349036F8E</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#388e3c</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<LineString>
+			<coordinates>
+				-72.65784134421355,11.09866821646176,0 -72.65739365915648,11.09850638328969,0 -72.6557293,11.0969485,0 -72.65525959999999,11.0953364,0 -72.6546012,11.0953552,0 -72.65374512085437,11.094542863156,0 -72.65339539999999,11.0937992,0 -72.653184,11.0932059,0 -72.65284370000001,11.0929786,0 -72.65257,11.0931829,0 -72.64363109999999,11.1007452,0 -72.63760720000001,11.102093,0 -72.6353845,11.1066505,0 -72.6353725,11.1104044,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD00002D">
+		<name>183-CRS</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<ExtendedData>
+			<SchemaData schemaUrl="#__managed_schema">
+				<SimpleData name="COL60B1496BD75BE5B6">#__managed_style_08A84618494349036F8E</SimpleData>
+				<SimpleData name="COL60B1496BD7CC5890">0.25098039215686274</SimpleData>
+				<SimpleData name="COL60B1496BD71DF259">#ffffff</SimpleData>
+				<SimpleData name="COL60B1496BD77C91EC">#388e3c</SimpleData>
+				<SimpleData name="COL60B1496BD72FBA35">[64,128]</SimpleData>
+				<SimpleData name="COL60B1496BD7769DB2">[&quot;pixels&quot;,&quot;insetPixels&quot;]</SimpleData>
+				<SimpleData name="COL60B1496BD7C4450B">https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</SimpleData>
+			</SchemaData>
+		</ExtendedData>
+		<LineString>
+			<coordinates>
+				-72.65765306961079,11.09889524453635,0 -72.65726105815689,11.09873947313826,0 -72.65557219999999,11.0970468,0 -72.6551363,11.0955449,0 -72.65451849999999,11.0955385,0 -72.65359890000001,11.0946726,0 -72.6530322,11.0934117,0 -72.6528658,11.0932982,0 -72.64374456677174,11.10096137790525,0 -72.63769360000001,11.1022195,0 -72.63552890312855,11.10669789091179,0 -72.63548379637169,11.11043012795302,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD00002E">
+		<name>L1 - LA PUENTE - SUMIDERO</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<LineString>
+			<coordinates>
+				-72.53987100000001,11.1472526,0 -72.5423229,11.1468098,0 -72.54493840000001,11.1487019,0 -72.5466878,11.1478789,0 -72.5480831,11.1477954,0 -72.5491311,11.1481628,0 -72.5509938,11.1485208,0 -72.5519984,11.1482215,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD00002F">
+		<name>L2 - LA PUENTE - SUMIDERO</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<LineString>
+			<coordinates>
+				-72.5398249,11.1471794,0 -72.5423392,11.1467145,0 -72.5449452,11.1485822,0 -72.54667139999999,11.1477868,0 -72.5480677,11.1477155,0 -72.5491514,11.14809,0 -72.55099420000001,11.1484576,0 -72.55200139999999,11.1481508,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD000030">
+		<name>L1 - LA PUENTE (- 90)</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<LineString>
+			<coordinates>
+				-72.5521415,11.1482686,0 -72.55277030000001,11.1488856,0 -72.5529818,11.1497697,0 -72.5535665,11.1501794,0 -72.5541293,11.1494826,0 -72.5546248,11.1486866,0 -72.5558223,11.1492324,0 -72.55682090000001,11.1499375,0 -72.55813070000001,11.1518872,0 -72.55855080000001,11.1520629,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD000031">
+		<name>L2 - LA PUENTE (- 90)</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<LineString>
+			<coordinates>
+				-72.5521995,11.1482443,0 -72.55282990000001,11.1488488,0 -72.55295700000001,11.1494211,0 -72.55304510000001,11.1497288,0 -72.55355539999999,11.1500929,0 -72.554074,11.1494569,0 -72.5546037,11.1485942,0 -72.5558613,11.1491768,0 -72.55687039999999,11.1498941,0 -72.5581899,11.1518397,0 -72.5585786,11.1520058,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD000032">
+		<name>L1 - LA PUENTE (-+20)</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<LineString>
+			<coordinates>
+				-72.55858619999999,11.1521993,0 -72.5580152,11.1535172,0 -72.55799759999999,11.1543678,0 -72.55830349999999,11.1551181,0 -72.5587288,11.155451,0 -72.560005,11.1555917,0 -72.5603778,11.155526,0 -72.5613432,11.1538754,0 -72.5624722,11.153294,0 -72.5633516,11.152675,0 -72.5644652,11.1502573,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD000033">
+		<name>L2 - LA PUENTE (+20)</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<LineString>
+			<coordinates>
+				-72.558662,11.1522241,0 -72.5580901,11.1535156,0 -72.5580739,11.1543304,0 -72.5583689,11.1550773,0 -72.55876069999999,11.1553859,0 -72.5599824,11.1555148,0 -72.5603148,11.1554601,0 -72.5612855,11.1538236,0 -72.5624313,11.1532375,0 -72.56326970000001,11.1526419,0 -72.5643779,11.1502368,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD000034">
+		<name>154- L1 - SUMIDERO</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<Point>
+			<coordinates>-72.5395058,11.1473654,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD000035">
+		<name>266 - L2 - SUMIDERO</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<Point>
+			<coordinates>-72.53950039999999,11.1472053,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD000036">
+		<name>129 - L2 (-90)</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<Point>
+			<coordinates>-72.55208570000001,11.1480971,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD000037">
+		<name>119 - L1 (+20)</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<Point>
+			<coordinates>-72.55870040000001,11.15212,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD000038">
+		<name>109 - L2 (+20)</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<Point>
+			<coordinates>-72.55869250000001,11.1518909,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD000039">
+		<name>215 - (-56 ANNEX)</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<Point>
+			<coordinates>-72.6404414,11.0492255,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD00003A">
+		<name>277 - (+15 ANNEX)</name>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<Point>
+			<coordinates>-72.6362364,11.0506788,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD00003B">
+		<name>019 - (-56 ANNEX)</name>
+		<LookAt>
+			<longitude>-72.63935383260156</longitude>
+			<latitude>11.05504315309854</latitude>
+			<altitude>127.104021831354</altitude>
+			<heading>0.07574450510648921</heading>
+			<tilt>0</tilt>
+			<gx:fovy>35</gx:fovy>
+			<range>4766.486658633803</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<Point>
+			<coordinates>-72.64040695993066,11.04846311733531,130.4323542524911</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD00003C">
+		<name>342 - (+15 ANNEX)</name>
+		<LookAt>
+			<longitude>-72.63755102946396</longitude>
+			<latitude>11.05759947015779</latitude>
+			<altitude>125.5608478005682</altitude>
+			<heading>0.0757445040912066</heading>
+			<tilt>0</tilt>
+			<gx:fovy>35</gx:fovy>
+			<range>4768.030101330369</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<Point>
+			<coordinates>-72.63618426044187,11.04988301650982,136.983434195864</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD00003D">
+		<name>185 +120 (LAGUNA NORTE)</name>
+		<LookAt>
+			<longitude>-72.6317062181359</longitude>
+			<latitude>11.06429093919544</latitude>
+			<altitude>122.9142270935329</altitude>
+			<heading>0.07574450112715872</heading>
+			<tilt>0</tilt>
+			<gx:fovy>35</gx:fovy>
+			<range>4770.67679775646</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<Point>
+			<coordinates>-72.62707870529302,11.06391020378478,123.3158928590026</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD00003E">
+		<name>LAGUNA NORTE CRS</name>
+		<LookAt>
+			<longitude>-72.63352428218035</longitude>
+			<latitude>11.08634236252732</latitude>
+			<altitude>104.520923388093</altitude>
+			<heading>0.07574449585346285</heading>
+			<tilt>0</tilt>
+			<gx:fovy>35</gx:fovy>
+			<range>28047.3694804078</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<LineString>
+			<coordinates>
+				-72.62709398791171,11.06390906115951,0 -72.62616999444654,11.06530401475607,0 -72.62521969511673,11.06898638343676,0 -72.62314384300286,11.07974400974736,0 -72.6211767620962,11.08823890782733,0 -72.62441163789272,11.098232411015,0 -72.62526623808012,11.10673507938119,0 -72.62576052611945,11.11210861650336,0 -72.6269193550724,11.11382072159385,0 -72.62850421914273,11.11565859945722,0 -72.63110426992708,11.1148079638234,0 -72.63162919766114,11.11211376818815,0 -72.63311046988701,11.11084641596159,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD00003F">
+		<name>173 L. NORTE - ALEJA</name>
+		<LookAt>
+			<longitude>-72.64790285738397</longitude>
+			<latitude>11.06093057290256</latitude>
+			<altitude>121.7187704136811</altitude>
+			<heading>0.07574448765421232</heading>
+			<tilt>0</tilt>
+			<gx:fovy>35</gx:fovy>
+			<range>5663.930351834279</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<LineString>
+			<coordinates>
+				-72.62720597543407,11.06326220959555,0 -72.62738803683553,11.06259238812778,0 -72.62817927761054,11.06241382252599,0 -72.63381444430135,11.05461256995092,0 -72.63551797174573,11.0545757596739,0 -72.63656640072918,11.05380400883211,0 -72.63739500692255,11.05474469954839,0 -72.64084334448307,11.05702982679967,0 -72.64381206663911,11.05745623286979,0 -72.64603895677455,11.05679200384865,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD000040">
+		<name>TORRE ALEJA</name>
+		<LookAt>
+			<longitude>-72.640776293857</longitude>
+			<latitude>11.06091284242733</latitude>
+			<altitude>120.8721108788128</altitude>
+			<heading>0.07574448611444688</heading>
+			<tilt>0</tilt>
+			<gx:fovy>35</gx:fovy>
+			<range>8011.308663901875</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<Point>
+			<coordinates>-72.64610953035981,11.05693067834793,123.4435847442824</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD000042">
+		<name>T. OLIMPO</name>
+		<LookAt>
+			<longitude>-72.6412501220675</longitude>
+			<latitude>11.05231540866189</latitude>
+			<altitude>129.3021911405465</altitude>
+			<heading>0.07574448291462169</heading>
+			<tilt>0</tilt>
+			<gx:fovy>35</gx:fovy>
+			<range>8002.878692883532</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<Point>
+			<coordinates>-72.6400336114456,11.04033648017476,149.3314848748851</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD000043">
+		<name>173 A T. OLIMPO</name>
+		<LookAt>
+			<longitude>-72.62697149119208</longitude>
+			<latitude>11.05229689444975</latitude>
+			<altitude>138.3506867971818</altitude>
+			<heading>0.07574448261148035</heading>
+			<tilt>0</tilt>
+			<gx:fovy>35</gx:fovy>
+			<range>7993.830158093479</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<LineString>
+			<coordinates>
+				-72.63947922092218,11.0407648968459,0 -72.63713932559787,11.04185639064637,0 -72.63386290123496,11.04540920120222,0 -72.63295825058069,11.04601363371093,0 -72.63110882269295,11.04564985812124,0 -72.63018769573917,11.0452800325857,0 -72.62667127394869,11.046181138354,0 -72.6209998143985,11.04781328106587,0 -72.61995242224077,11.05029277506365,0 -72.61951362881523,11.05113753244771,0 -72.61951013238689,11.05222660104457,0 -72.6277649101548,11.05951320698618,0 -72.62640356298843,11.06120761270056,0 -72.62720399111717,11.06327921977233,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD000044">
+		<name>218 L. NORTE - T. TURPIAL</name>
+		<LookAt>
+			<longitude>-72.6284544288567</longitude>
+			<latitude>11.06179561476396</latitude>
+			<altitude>128.0724469031622</altitude>
+			<heading>0.07574447607228829</heading>
+			<tilt>0</tilt>
+			<gx:fovy>35</gx:fovy>
+			<range>2877.870358367509</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<LineString>
+			<coordinates>
+				-72.62758606373242,11.06281990002933,0 -72.62834207569246,11.0626683635302,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD000045">
+		<name>308</name>
+		<LookAt>
+			<longitude>-72.6284544288567</longitude>
+			<latitude>11.06179561476396</latitude>
+			<altitude>128.0724469031622</altitude>
+			<heading>0.07574447607228829</heading>
+			<tilt>0</tilt>
+			<gx:fovy>35</gx:fovy>
+			<range>2877.870358367509</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_07B566DD5243D39A1189</styleUrl>
+		<Point>
+			<coordinates>-72.62758430358728,11.06292066989488,126.523736034741</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD000046">
+		<name>197 P SUR N 30 (-60)</name>
+		<LookAt>
+			<longitude>-72.71180209159733</longitude>
+			<latitude>11.05288349476761</latitude>
+			<altitude>127.7784558415014</altitude>
+			<heading>0.07574447133269693</heading>
+			<tilt>0</tilt>
+			<gx:fovy>35</gx:fovy>
+			<range>9467.930669157067</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<Point>
+			<coordinates>-72.71363469242588,11.04979924271684,122.8066991439342</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD000047">
+		<name>197 P SUR  A N30</name>
+		<LookAt>
+			<longitude>-72.71130974608367</longitude>
+			<latitude>11.05462053157603</latitude>
+			<altitude>128.9482431588898</altitude>
+			<heading>0.07574446720901161</heading>
+			<tilt>0</tilt>
+			<gx:fovy>35</gx:fovy>
+			<range>2692.482012128457</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<LineString>
+			<coordinates>
+				-72.71375310356358,11.05061530924257,0 -72.71316187724426,11.05376563760035,0 -72.711121877851,11.05521188696132,0 -72.7108712908115,11.05588548622016,0 -72.707744092398,11.05383798740633,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD000048">
+		<name>N30 - T. MORENAZA</name>
+		<LookAt>
+			<longitude>-72.71305078481184</longitude>
+			<latitude>11.04802143018149</latitude>
+			<altitude>123.1766100534849</altitude>
+			<heading>0.07574446568928783</heading>
+			<tilt>0</tilt>
+			<gx:fovy>35</gx:fovy>
+			<range>2698.253419789835</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<LineString>
+			<coordinates>
+				-72.70722509645073,11.05363312039134,0 -72.70632942051427,11.05391854343118,0 -72.70493188083242,11.05317856316168,0 -72.70482909844017,11.05278966623917,0 -72.70685672777356,11.05086909179549,0 -72.70729550080623,11.05035818184687,0 -72.70740010176921,11.04972279296344,0 -72.70821477241789,11.04864141718808,0 -72.70850765264935,11.04827078278666,0 -72.70987545738289,11.04703365721091,0 -72.71050313220778,11.04625882360101,0 -72.71161597141204,11.04540315534764,0 -72.7115528066237,11.04511314153022,0 -72.7120959969765,11.04435520119658,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD000049">
+		<name>330</name>
+		<LookAt>
+			<longitude>-72.71060183460206</longitude>
+			<latitude>11.05515119962922</latitude>
+			<altitude>129.0715631680757</altitude>
+			<heading>0.07574446488011573</heading>
+			<tilt>0</tilt>
+			<gx:fovy>35</gx:fovy>
+			<range>2692.358521879069</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<Point>
+			<coordinates>-72.7074758441297,11.05361211180282,120.4709604796572</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD00004A">
+		<name>305 P SUR -T. PROVINCIAL &amp; PIZZA</name>
+		<LookAt>
+			<longitude>-72.71275475612497</longitude>
+			<latitude>11.05162963411472</latitude>
+			<altitude>123.2373100840407</altitude>
+			<heading>0.07574446296503186</heading>
+			<tilt>0</tilt>
+			<gx:fovy>35</gx:fovy>
+			<range>2698.192972610705</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<Point>
+			<coordinates>-72.71357089540319,11.04899272343917,122.7775607919854</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD00004B">
+		<name>305 TORRES P &amp; P</name>
+		<LookAt>
+			<longitude>-72.71275475612497</longitude>
+			<latitude>11.05162963411472</latitude>
+			<altitude>123.2373100840407</altitude>
+			<heading>0.07574446296503186</heading>
+			<tilt>0</tilt>
+			<gx:fovy>35</gx:fovy>
+			<range>2698.192972610705</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<LineString>
+			<coordinates>
+				-72.71378602714672,11.0495312587563,0 -72.71413859803963,11.05006514817107,0 -72.71337542694144,11.05403897844553,0 -72.71285485463034,11.05452865826753,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="60B1496ACD00004C">
+		<name>291 P NORTE</name>
+		<LookAt>
+			<longitude>-72.69696618849694</longitude>
+			<latitude>11.07461984724746</latitude>
+			<altitude>119.3851425137425</altitude>
+			<heading>0.0757444587932284</heading>
+			<tilt>0</tilt>
+			<gx:fovy>35</gx:fovy>
+			<range>5548.033083995689</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<Point>
+			<coordinates>-72.69236293002861,11.07237175741607,93.91071756412185</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="60B1496ACD00004D">
+		<name>291 P NORTE - INCENDIOS CUNA SUR</name>
+		<LookAt>
+			<longitude>-72.69721040156703</longitude>
+			<latitude>11.07531098141844</latitude>
+			<altitude>119.6754490670637</altitude>
+			<heading>0.4612315424042909</heading>
+			<tilt>0</tilt>
+			<gx:fovy>35</gx:fovy>
+			<range>5547.743085872499</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<LineString>
+			<coordinates>
+				-72.69263335224657,11.07226464848981,0 -72.6940738598543,11.07055828603633,0 -72.69531513178812,11.07077926083346,0 -72.69595643701656,11.07090964237485,0 -72.69698823324714,11.07049606538031,0 -72.69858581297406,11.06895584783128,0 -72.69979914721189,11.06724212649877,0 -72.69861533586231,11.06542154754377,0 -72.69851417385554,11.06383487500665,0 -72.69760788407115,11.06344655260462,0 -72.69657544819619,11.06390899080016,0 -72.69523743312031,11.06507579095148,0 -72.69419823892758,11.06645717625151,0 -72.6923013201525,11.06753081549046,0 -72.6907483015064,11.06869642799295,0 -72.69146251937941,11.07017249601616,0 -72.69080857686967,11.07140405713547,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="0D339B267843D3A10771">
+		<name>215 a 277</name>
+		<LookAt>
+			<longitude>-72.63672502275877</longitude>
+			<latitude>11.05100643206698</latitude>
+			<altitude>133.6845503802893</altitude>
+			<heading>0</heading>
+			<tilt>0</tilt>
+			<gx:fovy>30.00000384759215</gx:fovy>
+			<range>2416.969146855699</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<LineString>
+			<coordinates>
+				-72.64031305303008,11.04965198258235,0 -72.63917337775948,11.05202921476536,0 -72.63801677299926,11.05205266625326,0 -72.63642455357426,11.05103100656932,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="096C32908D43D3A18EEB">
+		<name>019 a 342</name>
+		<LookAt>
+			<longitude>-72.63672502275877</longitude>
+			<latitude>11.05100643206698</latitude>
+			<altitude>133.6845503802893</altitude>
+			<heading>0</heading>
+			<tilt>0</tilt>
+			<gx:fovy>30.00000384759215</gx:fovy>
+			<range>2416.969146855699</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<LineString>
+			<coordinates>
+				-72.64012436320886,11.04950445188481,0 -72.63902227138234,11.05180725308752,0 -72.63808654497231,11.0518200483808,0 -72.63628689289746,11.05065014076559,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="03AC1FF06143D3A24B04">
+		<name>277 a Laguna Norte</name>
+		<LookAt>
+			<longitude>-72.63438973584002</longitude>
+			<latitude>11.06110807514236</latitude>
+			<altitude>123.6214892009971</altitude>
+			<heading>0</heading>
+			<tilt>0</tilt>
+			<gx:fovy>30.00000384759215</gx:fovy>
+			<range>3582.223325509694</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<LineString>
+			<coordinates>
+				-72.6362514444004,11.05116471913987,0 -72.6347740514905,11.05390650752068,0 -72.63363328442526,11.05404228340159,0 -72.62743999612148,11.06085807240809,0 -72.62756680130586,11.06186316008185,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="045B200F4A43D3A3923F">
+		<name>342 a Laguna Norte</name>
+		<LookAt>
+			<longitude>-72.63558394393802</longitude>
+			<latitude>11.05673647027649</latitude>
+			<altitude>127.8259453435023</altitude>
+			<heading>0</heading>
+			<tilt>0</tilt>
+			<gx:fovy>30.00000384759215</gx:fovy>
+			<range>3852.129622207722</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<LineString>
+			<coordinates>
+				-72.63615576681455,11.05083925316049,0 -72.63461133277602,11.05369875225119,0 -72.63356154643004,11.05382226364734,0 -72.62718558207987,11.06080284025392,0 -72.62733451217235,11.06205400221915,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="0423CA6C9B43D3AC6670">
+		<name>173 A T. OLIMPO Y T. ALEJA</name>
+		<LookAt>
+			<longitude>-72.6284544288567</longitude>
+			<latitude>11.06179561476396</latitude>
+			<altitude>128.0724469031622</altitude>
+			<heading>0.07574447607228829</heading>
+			<tilt>0</tilt>
+			<gx:fovy>35</gx:fovy>
+			<range>2877.870358367509</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_07B566DD5243D39A1189</styleUrl>
+		<Point>
+			<coordinates>-72.62720412011322,11.06326972426194,126.523736034741</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="0D92E6CB9A43D3AFDD97">
+		<name>308 L. NORTE - T. TURPIAL</name>
+		<LookAt>
+			<longitude>-72.62765258700762</longitude>
+			<latitude>11.06308305153819</latitude>
+			<altitude>125.4834709086819</altitude>
+			<heading>0</heading>
+			<tilt>0</tilt>
+			<gx:fovy>30.00000384759215</gx:fovy>
+			<range>507.5925781324622</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<LineString>
+			<coordinates>
+				-72.62759743911577,11.06290521802103,0 -72.62833823849785,11.06275819769328,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="06E8E93DC543D3B01797">
+		<name>313 L. NORTE - T. TURPIAL</name>
+		<LookAt>
+			<longitude>-72.62765258700762</longitude>
+			<latitude>11.06308305153819</latitude>
+			<altitude>125.4834709086819</altitude>
+			<heading>0</heading>
+			<tilt>0</tilt>
+			<gx:fovy>30.00000384759215</gx:fovy>
+			<range>507.5925781324622</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_0EF6BF583E43D39A1186</styleUrl>
+		<LineString>
+			<coordinates>
+				-72.6276228361982,11.06298677850181,0 -72.62835978625662,11.06284437194423,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+	<Placemark id="069F1A7FD243D3B5115F">
+		<name>218</name>
+		<LookAt>
+			<longitude>-72.6284544288567</longitude>
+			<latitude>11.06179561476396</latitude>
+			<altitude>128.0724469031622</altitude>
+			<heading>0.07574447607228829</heading>
+			<tilt>0</tilt>
+			<gx:fovy>35</gx:fovy>
+			<range>2877.870358367509</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_07B566DD5243D39A1189</styleUrl>
+		<Point>
+			<coordinates>-72.62758574014812,11.06280595353076,126.523736034741</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark id="02C5F60C8A43D3B53EE8">
+		<name>313</name>
+		<LookAt>
+			<longitude>-72.6284544288567</longitude>
+			<latitude>11.06179561476396</latitude>
+			<altitude>128.0724469031622</altitude>
+			<heading>0.07574447607228829</heading>
+			<tilt>0</tilt>
+			<gx:fovy>35</gx:fovy>
+			<range>2877.870358367509</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_07B566DD5243D39A1189</styleUrl>
+		<Point>
+			<coordinates>-72.62758688130157,11.06303146369923,126.523736034741</coordinates>
+		</Point>
+	</Placemark>
+</Document>
+</kml>

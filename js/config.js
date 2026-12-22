@@ -587,6 +587,43 @@ const CONFIG = {
             nombre: "L5 · Laguna Retención → Tajo 100",
             origen: "Laguna Retención", destino: "Tajo 100",
             tramos: ["RET-T100-5"], bombas: ["L5-FONDO"]
+        },
+        /* ---------- ANNEX (KmlRutas6.1) ----------
+           DOS lineas efectivas que comparten el tramo de salida a CRS y la
+           bomba 185 (+120, Laguna Norte). Igual que EWP L5/L6: los ramales
+           L1 y L2 convergen en Laguna Norte y siguen por una sola tuberia
+           (ANNEX-CRS) impulsada por la 185. La bomba compartida se cuenta
+           UNA vez en el total (el reporte usa un Set de codigos). */
+        {
+            id: "ANNEX-L1", tajoOrigen: "ANNEX", sistema: "Annex", esquema: "L1",
+            nombre: "L1 · Annex → CRS",
+            origen: "Annex -56", destino: "CRS",
+            tramos: ["ANNEX-L1-T1", "ANNEX-L1-T2", "ANNEX-CRS"],
+            tramosCompartidos: ["ANNEX-CRS"],
+            bombas: ["215", "277", "185"]
+        },
+        {
+            id: "ANNEX-L2", tajoOrigen: "ANNEX", sistema: "Annex", esquema: "L2",
+            nombre: "L2 · Annex → CRS",
+            origen: "Annex -56", destino: "CRS",
+            tramos: ["ANNEX-L2-T1", "ANNEX-L2-T2", "ANNEX-CRS"],
+            tramosCompartidos: ["ANNEX-CRS"],
+            bombas: ["019", "342", "185"]
+        },
+        /* ---------- PATILLA (KmlRutas6.1) ----------
+           L1: 291 P Norte -> Incendios Cuna Sur.
+           L2: 197 P Sur (-60) -> N30 (bomba 330). */
+        {
+            id: "PATILLA-L1", tajoOrigen: "PATILLA", sistema: "Patilla", esquema: "L1",
+            nombre: "L1 · Patilla Norte → Incendios Cuña Sur",
+            origen: "Patilla Norte", destino: "Incendios Cuña Sur",
+            tramos: ["PATILLA-L1"], bombas: ["291"]
+        },
+        {
+            id: "PATILLA-L2", tajoOrigen: "PATILLA", sistema: "Patilla", esquema: "L2",
+            nombre: "L2 · Patilla Sur → N30",
+            origen: "Patilla Sur", destino: "N30",
+            tramos: ["PATILLA-L2"], bombas: ["197"]
         }
     ],
     /* ---------- Reporte operativo de bombas ----------
@@ -622,7 +659,7 @@ const CONFIG = {
            informe, aunque la lista tenga su código de línea. */
         tajosHabilitados: [
             "EWP", "TABACO", "EMBALSE 140", "CRS", "LA-PUENTE",
-            "RETENCION", "COMUNEROS", "EJEMPLO"
+            "RETENCION", "COMUNEROS", "EJEMPLO", "ANNEX", "PATILLA"
         ],
         /* Meta del indicador de uso, en porcentaje. */
         metaOperatividad: 90,
@@ -1104,15 +1141,17 @@ const CONFIG = {
            KML 2.0: se añaden COMUNEROS y EJEMPLO para que los tramos
            Comuneros->El Ejemplo (5 pistas) y El Ejemplo->Tajo 100 (3 pistas)
            se pinten como tuberías reales. */
-        tajosConFlujo: ["TABACO", "LA-PUENTE", "EMBALSE-140", "CRS", "RETENCION", "EWP", "TAJO-100", "COMUNEROS", "EJEMPLO"],
+        tajosConFlujo: ["TABACO", "LA-PUENTE", "EMBALSE-140", "CRS", "RETENCION", "EWP", "TAJO-100", "COMUNEROS", "EJEMPLO", "ANNEX", "PATILLA"],
         /* TAJOS QUE NO SE DIBUJAN EN EL MAPA.
            El usuario pidio no pintar Comuneros, Patilla, Annex ni Tajo 831:
            sus datos siguen en SharePoint, pero no se trazan ni se dibujan
            hasta que entregue el KMZ de esas zonas. */
         /* Tajos que NO se trazan con geometria del plano CAD (solo se dibuja
            su punto). Ya NO incluye COMUNEROS ni TAJO-100: con el KML 2.0 se
-           incorporaron las rutas Comuneros->El Ejemplo->Tajo 100. */
-        tajosOcultos: ["PATILLA", "ANNEX", "TAJO-831", "OREGANAL"],
+           incorporaron las rutas Comuneros->El Ejemplo->Tajo 100.
+           TAMPOCO incluye ya ANNEX ni PATILLA: con KmlRutas6.1 se
+           incorporaron sus lineas y bombas al mapa operativo. */
+        tajosOcultos: ["TAJO-831", "OREGANAL"],
         /* Rutas exactas del KML del usuario (DocExt/KmlRutas.kmz).
            Cada ruta trae el trazado real de cada tramo de la red principal.
            Se usa para pintar la red con la geometria del KML en vez del
@@ -1712,7 +1751,38 @@ const CONFIG = {
             { ruta: "Comuneros-ElEjemplo",  lineas: ["COM-EJE-1", "COM-EJE-2", "COM-EJE-3", "COM-EJE-4", "COM-EJE-5"], sentido: "inicio-fin", origen: "inicio" },
             /* --- KML 2.0: tramo El Ejemplo -> Tajo 100 ---
                3 tuberias, todas en proceso (aun no instaladas). */
-            { ruta: "ELEjemplo-Tajo100",    lineas: ["EJE-T100-1", "EJE-T100-2", "EJE-T100-3"],      sentido: "inicio-fin", origen: "inicio" }
+            { ruta: "ELEjemplo-Tajo100",    lineas: ["EJE-T100-1", "EJE-T100-2", "EJE-T100-3"],      sentido: "inicio-fin", origen: "inicio" },
+
+            /* --- ANNEX (KmlRutas6.1): L1 y L2 comparten el tramo a CRS -----
+               L1: 215 (-56) -> 277 (+15) -> Laguna Norte
+               L2: 019 (-56) -> 342 (+15) -> Laguna Norte
+               Las dos convergen en Laguna Norte y siguen por UNA sola
+               tuberia (ANNEX-CRS) impulsada por la bomba 185 (+120).
+               Son DOS lineas efectivas (ANNEX-L1 y ANNEX-L2) que comparten
+               el tramo y la bomba de salida. */
+            { ruta: "ANNEX-L1-T1",          lineas: ["ANNEX-L1-T1"],  sentido: "inicio-fin", origen: "inicio", modo: "tramos" },
+            { ruta: "ANNEX-L1-T2",          lineas: ["ANNEX-L1-T2"],  sentido: "inicio-fin", origen: "inicio", modo: "tramos" },
+            { ruta: "ANNEX-L2-T1",          lineas: ["ANNEX-L2-T1"],  sentido: "inicio-fin", origen: "inicio", modo: "tramos" },
+            { ruta: "ANNEX-L2-T2",          lineas: ["ANNEX-L2-T2"],  sentido: "inicio-fin", origen: "inicio", modo: "tramos" },
+            { ruta: "ANNEX-CRS",            lineas: ["ANNEX-CRS"],    sentido: "inicio-fin", origen: "inicio", modo: "tramos",
+              compartido: ["ANNEX-L1-T1", "ANNEX-L2-T1"], etiqueta: "Compartido por L1 y L2" },
+
+            /* --- PATILLA (KmlRutas6.1) ---
+               L1: 291 P Norte -> Incendios Cuña Sur
+               L2: 197 P Sur (-60) -> N30 (bomba 330) */
+            { ruta: "PATILLA-L1",           lineas: ["PATILLA-L1"],   sentido: "inicio-fin", origen: "inicio", modo: "tramos" },
+            { ruta: "PATILLA-L2",           lineas: ["PATILLA-L2"],   sentido: "inicio-fin", origen: "inicio", modo: "tramos" },
+
+            /* --- TORRES DE LLENADO (KmlRutas6.1) ---------------------------
+               Salen de Laguna Norte hacia las torres. NO cuentan en los 34
+               del reporte: viven en la categoria «Torres de llenado». */
+            { ruta: "TORRE-ALEJA-173",      lineas: ["TORRE-ALEJA-173"],      sentido: "inicio-fin", origen: "inicio", modo: "tramos" },
+            { ruta: "TORRE-OLIMPO-173",     lineas: ["TORRE-OLIMPO-173"],     sentido: "inicio-fin", origen: "inicio", modo: "tramos" },
+            { ruta: "TORRE-TURPIAL-218",    lineas: ["TORRE-TURPIAL-218"],    sentido: "inicio-fin", origen: "inicio", modo: "tramos" },
+            { ruta: "TORRE-TURPIAL-308",    lineas: ["TORRE-TURPIAL-308"],    sentido: "inicio-fin", origen: "inicio", modo: "tramos" },
+            { ruta: "TORRE-TURPIAL-313",    lineas: ["TORRE-TURPIAL-313"],    sentido: "inicio-fin", origen: "inicio", modo: "tramos" },
+            { ruta: "TORRE-MORENAZA-330",   lineas: ["TORRE-MORENAZA-330"],   sentido: "inicio-fin", origen: "inicio", modo: "tramos" },
+            { ruta: "TORRE-PROVINCIAL-305", lineas: ["TORRE-PROVINCIAL-305"], sentido: "inicio-fin", origen: "inicio", modo: "tramos" }
         ],
         /* Separacion entre pistas paralelas, en METROS de terreno.
            A zoom 14 (vista de trabajo) 1 px ~ 9 m: con 6 m las pistas
