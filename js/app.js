@@ -9154,6 +9154,10 @@
        llama «SUMIDERO» pero cuya cota es -180 N). */
     function tooltipEstacion(station) {
         if (!station) return "";
+        /* Un indicador no tiene bomba ni línea: su tooltip es su nombre. */
+        if (esSoloIndicador(station)) {
+            return String(station.nombre || station.id || "").trim();
+        }
         const partes = [station.id];
         const linea = String(station.lineaId || "").trim();
         if (linea && linea !== String(station.id)) partes.push(linea);
@@ -11992,21 +11996,43 @@
         const estilos = (CONFIG.geometria && CONFIG.geometria.estilo) || {};
         const color = estilos.colorEstacion || estilos.color || "#F2E8D5";
         const colorEstado = (state && state.color) || "#6c757d";
-        const anillo = `box-shadow:0 0 0 calc(2px * var(--map-scale, 1)) ${colorEstado},0 1px 5px rgba(0,0,0,.4);`;
+        const esIndicador = String(tipo || "").toLowerCase() === "ind";
+        /* Un indicador NO tiene estado operativo: el anillo es teal fijo,
+           nunca el color de estado de una bomba. */
+        const colorAnillo = esIndicador ? "#075E59" : colorEstado;
+        const anillo = `box-shadow:0 0 0 calc(2px * var(--map-scale, 1)) ${colorAnillo},0 1px 5px rgba(0,0,0,.4);`;
         let html;
         if (count > 1) {
             html = `<span class="leaflet-station-count ${tipo === "grupo" ? "is-paralelo" : ""}" style="--station-color:${color};${anillo}">${count}</span>`;
         } else {
+            /* Un «ind» NO es una bomba: es un aviso de entrada/salida de
+               líneas. Lleva bandera y no abre ficha (ver `esSoloIndicador`). */
+            const icono = esIndicador
+                ? "fa-flag"
+                : (tipo === "sumidero" ? "fa-arrow-circle-down"
+                    : tipo === "empalme" ? "fa-code-branch" : "fa-water");
             const inner = innerText
                 ? `<i class="leaflet-station-letter">${innerText}</i>`
-                : (zoom >= 16 ? `<i class="fas ${tipo === "sumidero" ? "fa-arrow-circle-down" : tipo === "empalme" ? "fa-code-branch" : "fa-water"}"></i>` : "");
+                : (zoom >= 16 || esIndicador ? `<i class="fas ${icono}"></i>` : "");
             const label = (showLabel && stationId)
                 ? `<b class="${ladoEtiqueta === "izquierda" ? "is-izquierda" : (ladoEtiqueta === "derecha" ? "is-derecha" : "")}">${stationId}</b>`
                 : "";
-            const extra = [tipo === "sumidero" ? "is-sumidero" : "", tipo === "empalme" ? "is-empalme" : "", innerText ? "is-paralelo" : ""].filter(Boolean).join(" ");
+            const extra = [
+                tipo === "sumidero" ? "is-sumidero" : "",
+                tipo === "empalme" ? "is-empalme" : "",
+                esIndicador ? "is-indicador" : "",
+                innerText ? "is-paralelo" : ""
+            ].filter(Boolean).join(" ");
             html = `<span class="leaflet-station-dot ${extra}" style="--station-color:${color};${anillo}">${inner}</span>${label}`;
         }
         return L.divIcon({ className: "leaflet-station-icon", html, iconSize: [0, 0], iconAnchor: [0, 0] });
+    }
+
+    /* ¿Esta estación es solo un indicador de entrada/salida de líneas?
+       `TipoEstacion = "ind"`: no tiene bomba, no tiene estado operativo y no
+       debe abrir ficha ni contar en los KPIs. */
+    function esSoloIndicador(est) {
+        return !!est && String(est.tipo || "").toLowerCase() === "ind";
     }
 
     /* ---------- Agrupación por proximidad en píxeles + spiderfy ---------- */
@@ -12065,6 +12091,7 @@
                 })
                 .bindTooltip(tooltipEstacion(station))
                 .on("click", () => {
+                    if (esSoloIndicador(station)) return;
                     if (operationalMapState.stationClickInterceptor && operationalMapState.stationClickInterceptor(station)) return;
                     showEstacion(station.id);
                 });
@@ -12482,6 +12509,7 @@
                 })
                     .bindTooltip(tooltipEstacion(station))
                     .on("click", () => {
+                        if (esSoloIndicador(station)) return;
                         if (operationalMapState.stationClickInterceptor && operationalMapState.stationClickInterceptor(station)) return;
                         showEstacion(station.id);
                     });
@@ -12608,6 +12636,7 @@
                 })
                     .bindTooltip(tooltipEstacion(d.station))
                     .on("click", () => {
+                        if (esSoloIndicador(d.station)) return;
                         if (operationalMapState.stationClickInterceptor && operationalMapState.stationClickInterceptor(d.station)) return;
                         showEstacion(d.station.id);
                     });

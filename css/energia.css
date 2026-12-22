@@ -5766,6 +5766,28 @@ body.mapa-disponibilidad-activo .back-to-top { display: none !important; }
 .leaflet-station-dot.is-paralelo { box-shadow: 0 0 0 1.5px #763F84; }
 /* Empalmes (varias líneas comparten el punto): anillo azul corporativo. */
 .leaflet-station-dot.is-empalme { box-shadow: 0 0 0 2px #00649E; }
+
+/* Indicador de entrada/salida de líneas (TipoEstacion = "ind").
+   No es una bomba: es un aviso. Lleva bandera y un anillo discontinuo
+   para que se lea como referencia, no como estación operativa.
+   El punto es MÁS GRANDE que el de estación (20 px vs 14 px) para que la
+   bandera se distinga de un vistazo. */
+.leaflet-station-dot.is-indicador {
+    width: calc(20px * var(--map-scale, 1));
+    height: calc(20px * var(--map-scale, 1));
+    background: #fff;
+    color: #075E59;
+    border: calc(2px * var(--map-scale, 1)) solid #fff;
+    box-shadow: 0 0 0 calc(2px * var(--map-scale, 1)) #075E59,
+                0 1px 4px rgba(0, 0, 0, .3);
+    cursor: default;
+}
+.leaflet-station-dot.is-indicador i {
+    font-size: calc(10px * var(--map-scale, 1));
+    color: #075E59;
+}
+.leaflet-station-icon:has(.is-indicador) { cursor: default; }
+.leaflet-station-icon:has(.is-indicador) b { color: #075E59; font-weight: 800; }
 .line-detail-connections { margin-top: 8px; }
 .line-detail-connections .line-state-dot {
     display: inline-block;
