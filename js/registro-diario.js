@@ -4051,6 +4051,10 @@
                 pintarDiagrama();
             }
         }
+        /* La pila de notificaciones operativas solo pertenece a matriz:
+           se aplica SIN importar de dónde venga el cambio de modo (menú,
+           URL, recarga) y sin tocar las pendientes. */
+        sincronizarVisibilidadNotificaciones();
     }
 
     /* El modal rápido de estado se cierra con Escape, igual que el largo. */
@@ -7214,6 +7218,9 @@
         alertasActivas = !alertasActivas;
         guardarPreferencia(CLAVE_ALERTAS, alertasActivas);
         pintarAjustes();
+        /* Con alertas visuales apagadas la pila operativa deja de mostrarse
+           de inmediato; al encenderlas vuelve solo si estamos en matriz. */
+        sincronizarVisibilidadNotificaciones();
     }
 
     /* Hora de la última lectura correcta (formato 12 h de Colombia). */
@@ -7369,6 +7376,78 @@
         return !!leerInvalidacion();
     }
 
+    /* ------------------------------------------------------------
+       HISTORIAL TÉCNICO DE CIERRES (v17.48)
+       ------------------------------------------------------------
+       Anillo de los últimos cierres de sesión (máx. 30). Sirve para
+       diagnosticar cierres inesperados sin guardar información sensible:
+       solo fecha/hora, motivo, función que lo originó, si el cierre
+       automático estaba configurado, conectividad, versión de la app y
+       tipo de dispositivo. NUNCA credenciales, tokens ni datos de
+       navegación. Se consulta desde Administración → Cambio de turno. */
+    var CLAVE_HIST_CIERRES = "rd_historial_cierres_v1";
+    var MAX_HIST_CIERRES = 30;
+
+    function leerHistorialCierres() {
+        try {
+            var bruto = window.localStorage.getItem(CLAVE_HIST_CIERRES);
+            var arr = bruto ? JSON.parse(bruto) : [];
+            return Array.isArray(arr) ? arr : [];
+        } catch (e) { return []; }
+    }
+
+    function registrarCierreSesion(motivo, funcion) {
+        try {
+            var cfg = cierreRemoto.datos;
+            var version = "";
+            try {
+                var s = document.querySelector('script[src*="registro-diario.js"]');
+                var m = s && /[?&]v=([0-9][0-9.]*)/.exec(s.getAttribute("src") || "");
+                if (m) version = "v" + m[1].replace(/\.$/, "");
+            } catch (e) { /* sin versión */ }
+            var disp = dispositivoTablet();
+            var entrada = {
+                ms: Date.now(),
+                motivo: String(motivo || ""),
+                funcion: String(funcion || ""),
+                configActiva: cfg ? cfg.activo === true : null,
+                configConfirmada: cierreRemoto.confirmado === true,
+                enLinea: navigator.onLine !== false,
+                version: version || "v—",
+                dispositivo: disp && disp.tablet ? "tablet" : "escritorio",
+                dispositivoMotivo: (disp && disp.motivo) || ""
+            };
+            var lista = leerHistorialCierres();
+            lista.push(entrada);
+            if (lista.length > MAX_HIST_CIERRES) lista = lista.slice(-MAX_HIST_CIERRES);
+            window.localStorage.setItem(CLAVE_HIST_CIERRES, JSON.stringify(lista));
+        } catch (e) { /* el historial nunca debe romper el cierre */ }
+    }
+
+    /* Cuando el administrador DESACTIVA el cierre automático, se libera una
+       invalidación por turno que ese propio cierre hubiera dejado pendiente.
+       NO toca un cierre manual ni uno corporativo: solo el de cambio de
+       turno generado por esta función. */
+    function liberarInvalidacionPorTurno() {
+        var inv = leerInvalidacion();
+        if (!inv || String(inv.motivo || "") !== "cambio-de-turno") return false;
+        /* Un cierre que YA disparó el logout corporativo de SharePoint/M365
+           no se deshace desde aquí: la sesión de M365 ya terminó y la
+           revalidación de identidad debe seguir su cauce. */
+        if (inv.cierreCorporativo === true) return false;
+        limpiarInvalidacion();
+        cierre.vencido = false;
+        var bloq = document.getElementById("rd-bloqueo");
+        if (bloq) bloq.hidden = true;
+        try {
+            if (window.SPApi && typeof window.SPApi.invalidarPermisos === "function") {
+                window.SPApi.invalidarPermisos();
+            }
+        } catch (e) { /* opcional */ }
+        try { cargarPermisos(); } catch (e) { /* se reintenta solo */ }
+        return true;
+    }
+
     /* Configuración de cierre VIGENTE.
        ------------------------------------------------------------
        Fuente principal: la fila única de `BomConfig` (global, administrable
@@ -7383,8 +7462,80 @@
         datos: null,          // { activo, manana, tarde, minutos, ... }
         obtenidoEn: 0,        // ms de la última lectura válida
         fallo: false,         // última lectura falló
-        respaldo: true        // aún no se ha leído nada válido
+        respaldo: true,       // aún no se ha leído nada válido
+        confirmado: false     // hay una config válida (de SharePoint o persistida)
     };
+
+    /* ÚLTIMA CONFIGURACIÓN VÁLIDA CONFIRMADA (v17.48)
+       ------------------------------------------------------------
+       Se persiste en localStorage cada vez que `aplicarConfigCierre()`
+       recibe una configuración válida (lectura remota o guardado desde
+       Administración). Al arrancar se usa ANTES de pedir red, de modo que
+       un fallo de comunicación, una recarga o cerrar la pestaña NO
+       reactivan una característica que el administrador deshabilitó ni
+       aplican los valores por defecto de CONFIG mientras SharePoint aún
+       responde.
+
+       Solo contiene datos NO sensibles de presentación/programación:
+       `activo`, horarios, minutos, fecha, editor. Nunca credenciales. */
+    var CLAVE_CONFIG_CIERRE = "rd_cierre_config_v1";
+
+    function leerConfigCierreGuardada() {
+        try {
+            var bruto = window.localStorage.getItem(CLAVE_CONFIG_CIERRE);
+            if (!bruto) return null;
+            var d = JSON.parse(bruto);
+            if (!d || typeof d !== "object") return null;
+            if (!d.manana && !d.tarde) return null;
+            if (typeof d.activo !== "boolean") return null;
+            if (typeof d.master !== "boolean") d.master = false;
+            if (typeof d.inmediato !== "boolean") d.inmediato = false;
+            if (!Number.isFinite(Number(d.gracia))) d.gracia = 0;
+            return d;
+        } catch (e) { return null; }
+    }
+
+    function guardarConfigCierreGuardada(d) {
+        if (!d || typeof d.activo !== "boolean") return;
+        try {
+            window.localStorage.setItem(CLAVE_CONFIG_CIERRE, JSON.stringify({
+                activo: d.activo === true,
+                master: d.master === true,
+                inmediato: d.inmediato === true,
+                gracia: Number(d.gracia) || 0,
+                manana: String(d.manana || ""),
+                tarde: String(d.tarde || ""),
+                minutos: Number(d.minutos) || 5,
+                modificado: String(d.modificado || ""),
+                editor: String(d.editor || ""),
+                obtenidoEn: Number(d.obtenidoEn) || Date.now()
+            }));
+        } catch (e) { /* sin almacenamiento se conserva en memoria */ }
+    }
+
+    /* Hidrata `cierreRemoto` con la última configuración válida persistida.
+       Se llama UNA vez al arrancar, antes de cualquier revisión de cierre. */
+    function cargarConfigCierreGuardada() {
+        if (cierreRemoto.datos) return cierreRemoto.datos;
+        var d = leerConfigCierreGuardada();
+        if (!d) return null;
+        cierreRemoto.datos = {
+            activo: d.activo === true,
+            master: d.master === true,
+            inmediato: d.inmediato === true,
+            gracia: Number(d.gracia) || 0,
+            manana: d.manana || "",
+            tarde: d.tarde || "",
+            minutos: Number(d.minutos) || 5,
+            modificado: d.modificado || "",
+            editor: d.editor || "",
+            obtenidoEn: Number(d.obtenidoEn) || 0
+        };
+        cierreRemoto.confirmado = true;
+        cierreRemoto.respaldo = false;
+        cierreRemoto.obtenidoEn = Number(d.obtenidoEn) || 0;
+        return cierreRemoto.datos;
+    }
 
     function cfgSesionRespaldo() {
         var c = (window.CONFIG && CONFIG.sesion) || {};
@@ -7396,10 +7547,19 @@
            SharePoint y NO cambian: `manana` = 06:15 y `tarde` = 18:15.
            Semantica correcta de los turnos (ver `turnoDeCierre`):
              - Turno DIURNO   (jornada 06:00-18:00) cierra a las 18:15 -> `tarde`
-             - Turno NOCTURNO (jornada 18:00-06:00) cierra a las 06:15 -> `manana` */
+             - Turno NOCTURNO (jornada 18:00-06:00) cierra a las 06:15 -> `manana`
+
+           v17.48 — `activo: false` por defecto. Antes era `true`: mientras la
+           lectura de SharePoint estaba pendiente (o si fallaba) la app
+           asumía el cierre ACTIVADO y podía ejecutar un cierre retroactivo
+           aunque el administrador lo hubiera deshabilitado. Sin configuración
+           confirmada no se cierra nada. */
         return {
             zona: c.zonaHoraria || "America/Bogota",
-            activo: true,
+            activo: false,
+            master: false,
+            inmediato: false,
+            gracia: 0,
             manana: minutosDeHora(horas[0]) != null ? horas[0] : "06:15",
             tarde: minutosDeHora(horas[1]) != null ? horas[1] : "18:15",
             diurno: minutosDeHora(horas[1]) != null ? horas[1] : "18:15",
@@ -7407,6 +7567,7 @@
             horas: horas,
             minutosAviso: minutos,
             respaldo: true,
+            sinConfirmar: true,
             sinSincronizar: false
         };
     }
@@ -7424,7 +7585,10 @@
         if (!horas.length) return cfgSesionRespaldo();
         return {
             zona: "America/Bogota",
-            activo: d.activo !== false,
+            activo: d.activo === true,
+            master: d.master === true,
+            inmediato: d.inmediato === true,
+            gracia: Number(d.gracia) || 0,
             /* Nombres historicos de columna: manana = 06:15, tarde = 18:15. */
             manana: d.manana || "",
             tarde: d.tarde || "",
@@ -7434,6 +7598,7 @@
             horas: horas,
             minutosAviso: minutos,
             respaldo: false,
+            sinConfirmar: false,
             sinSincronizar: !!cierreRemoto.fallo
         };
     }
@@ -7467,7 +7632,10 @@
         if (!datos || (!datos.manana && !datos.tarde)) return;
         var antes = cierreRemoto.datos;
         cierreRemoto.datos = {
-            activo: datos.activo !== false,
+            activo: datos.activo === true,
+            master: datos.master === true,
+            inmediato: datos.inmediato === true,
+            gracia: Math.max(0, Number(datos.gracia) || 0),
             manana: datos.manana || "",
             tarde: datos.tarde || "",
             minutos: Number(datos.minutos) || 5,
@@ -7476,7 +7644,23 @@
         };
         cierreRemoto.fallo = false;
         cierreRemoto.respaldo = false;
+        cierreRemoto.confirmado = true;
         cierreRemoto.obtenidoEn = Date.now();
+        /* Persistir la última configuración VÁLIDA confirmada: sobrevive a
+           recargas, cierre de pestaña, reinicio del dispositivo y fallos de
+           red. Una falla de comunicación NO puede reactivar el cierre si el
+           administrador lo dejó deshabilitado. */
+        guardarConfigCierreGuardada(cierreRemoto.datos);
+        /* Si el administrador DESACTIVÓ el control maestro o el cierre
+           automático, se detiene todo: temporizadores, avisos y cualquier
+           invalidación pendiente generada por cambio de turno. La sesión
+           queda persistente. */
+        if (!cierreAutorizado()) {
+            var capaCierre = document.getElementById("rd-cierre");
+            if (capaCierre) capaCierre.hidden = true;
+            if (cierre.timer) { clearTimeout(cierre.timer); cierre.timer = 0; }
+            try { liberarInvalidacionPorTurno(); } catch (e) { /* opcional */ }
+        }
         /* Un cambio de horario NO provoca cierres retroactivos: si el nuevo
            "ultimo cierre" quedo DESPUES del inicio de la sesion vigente, se
            re-estampa el inicio para que la programacion nueva rija solo el
@@ -7484,8 +7668,11 @@
         var cambio = !antes || antes.manana !== cierreRemoto.datos.manana
             || antes.tarde !== cierreRemoto.datos.tarde
             || antes.minutos !== cierreRemoto.datos.minutos
-            || antes.activo !== cierreRemoto.datos.activo;
-        if (cambio && !cierre.vencido) {
+            || antes.activo !== cierreRemoto.datos.activo
+            || antes.master !== cierreRemoto.datos.master
+            || antes.inmediato !== cierreRemoto.datos.inmediato
+            || antes.gracia !== cierreRemoto.datos.gracia;
+        if (cambio && cierreAutorizado() && !cierre.vencido) {
             var stAhora = estadoCierre();
             var inicio = leerInicioSesion();
             if (stAhora && inicio && inicio < stAhora.ultimoCierreMs) {
@@ -7493,12 +7680,13 @@
             }
         }
         var ahora = estadoCierre();
-        if (!ahora || !ahora.enVentanaAviso) {
+        if (!ahora || !ahora.enVentanaAviso || !cierreAutorizado()) {
             var capa = document.getElementById("rd-cierre");
             if (capa) capa.hidden = true;
         }
         pintarAvisoCierre();
-        programarRevisacionCierre();
+        if (cierreAutorizado()) programarRevisacionCierre();
+        else if (cierre.timer) { clearTimeout(cierre.timer); cierre.timer = 0; }
         /* Propagar a las demas pestanas del mismo navegador. */
         if (cambio && !desdeCanal) {
             try {
@@ -7526,6 +7714,10 @@
             return Promise.resolve(null);
         }
         if (api.puedeConsultar && !api.puedeConsultar()) return Promise.resolve(null);
+        /* Antes de consultar: si aún no hay configuración en memoria, se
+           hidrata la última válida confirmada. Una caída de red NO puede
+           hacer caer el cierre a los valores por defecto de CONFIG. */
+        if (!cierreRemoto.datos) cargarConfigCierreGuardada();
         return api.getConfigCierreSesion().then(function (d) {
             if (!d || (!d.manana && !d.tarde)) {
                 cierreRemoto.fallo = true;
@@ -7534,15 +7726,46 @@
             aplicarConfigCierre(d);
             return d;
         }).catch(function () {
+            /* Fallo de comunicación: se conserva la última configuración
+               válida confirmada (memoria o persistida). No se cambia
+               `activo` ni los horarios. */
             cierreRemoto.fallo = true;
+            if (!cierreRemoto.datos) {
+                var guardada = cargarConfigCierreGuardada();
+                if (guardada) {
+                    cierreRemoto.fallo = true;
+                    var ahora = estadoCierre();
+                    if (!ahora || !ahora.enVentanaAviso || guardada.activo !== true) {
+                        var capa = document.getElementById("rd-cierre");
+                        if (capa) capa.hidden = true;
+                    }
+                    pintarAvisoCierre();
+                }
+            }
             return null;
         });
     }
 
     /* Si el cierre está desactivado no se avisa ni se cierra. */
-    function cierreActivo() {
+    /* AUTORIZACIÓN CENTRALIZADA (v17.48) — ÚNICO lugar que decide si el
+       cierre automático puede ejecutarse. Requisitos simultáneos:
+         1. Configuración CONFIRMADA (leída de SharePoint o persistida de una
+            lectura válida anterior).
+         2. Control maestro HABILITADO (`CierreMasterActivo = Si`).
+         3. Cierre automático HABILITADO (`CierreSesionActivo = Si`).
+       Si falta cualquiera, la sesión permanece activa y no se programa nada.
+       Ningún temporizador, evento ni mensaje entre pestañas puede saltar
+       esta comprobación: `ejecutarCierreTurno()` también la exige. */
+    function cierreAutorizado() {
+        if (!cierreRemoto.confirmado) return false;
         var c = cfgSesion();
-        return c.activo !== false;
+        return c.master === true && c.activo === true;
+    }
+
+    /* Se conserva el nombre por compatibilidad con los llamadores y las
+       pruebas existentes: ahora exige también el control maestro. */
+    function cierreActivo() {
+        return cierreAutorizado();
     }
 
     /* Reloj inyectable EXCLUSIVO para pruebas.
@@ -7592,10 +7815,15 @@
         return h * 60 + mi;
     }
 
-    /* Próximo cierre y estado del turno actual. */
+    /* Próximo cierre y estado del turno actual.
+
+       v17.48 — AUTORIZACIÓN CENTRALIZADA. Un único lugar decide si el
+       cierre automático está autorizado: `cierreAutorizado()`. `estadoCierre()`
+       no devuelve nada si no hay autorización, de modo que ningún consumidor
+       (aviso, cuenta regresiva, temporizador) puede actuar "a medias". */
     function estadoCierre() {
+        if (!cierreAutorizado()) return null;
         var cfg = cfgSesion();
-        if (!cfg.activo) return null;
         /* El cierre por cambio de turno es SOLO para tablets operativas. */
         if (!esTabletOperativa()) return null;
         var b = ahoraBogota();
@@ -7627,12 +7855,44 @@
         }
 
         var restanteMs = siguienteMs - b.ms;
+        /* v17.48 — TIEMPO DE GRACIA y modalidad INMEDIATA.
+           El cierre DEFINITIVO se ancla en el ÚLTIMO cierre programado
+           (`ultimaMs`), no en el próximo: si no, a las 18:15:30 el "próximo"
+           ya sería el de las 06:15 del día siguiente y la ventana se
+           perdería por completo (síntoma detectado en pruebas).
+             · Inmediato: definitivo = ultimaMs            (18:15).
+             · Con aviso: definitivo = ultimaMs + gracia   (18:15 + 2 = 18:17).
+           `vencido` = ya corresponde cerrar. */
+        var graciaMs = Math.max(0, Number(cfg.gracia) || 0) * 60000;
+        var avisoMs = Math.max(0, Number(cfg.minutosAviso) || 0) * 60000;
+        var cierreDefinitivoMs = ultimaMs + (cfg.inmediato ? 0 : graciaMs);
+        /* El AVISO mira hacia ADELANTE: empieza `avisoMs` antes del PRÓXIMO
+           cierre programado (`siguienteMs`). La GRACIA mira hacia ATRÁS: corre
+           desde el último cierre ya alcanzado (`ultimaMs`) hasta el definitivo.
+           Antes ambos se anclaban en `ultimaMs`, así que a las 18:10 (5 min
+           antes de las 18:15) no había aviso: el "último" cierre era el de las
+           06:15 y su ventana ya había expirado. */
+        var inicioAvisoMs = siguienteMs - avisoMs;
+        var enAvisoProximo = cfg.inmediato !== true
+            && b.ms >= inicioAvisoMs && b.ms < siguienteMs;
+        var enGracia = !cfg.inmediato && b.ms >= ultimaMs && b.ms < cierreDefinitivoMs;
+        var enVentana = enAvisoProximo || enGracia;
         return {
             ultimoCierreMs: ultimaMs,
             proximoCierreMs: siguienteMs,
+            cierreDefinitivoMs: cierreDefinitivoMs,
+            inicioAvisoMs: inicioAvisoMs,
             restanteMs: restanteMs,
-            enVentanaAviso: restanteMs <= cfg.minutosAviso * 60000 && restanteMs > 0,
-            vencido: restanteMs <= 0
+            restanteDefinitivoMs: cierreDefinitivoMs - b.ms,
+            inmediato: cfg.inmediato === true,
+            graciaMinutos: Math.max(0, Number(cfg.gracia) || 0),
+            enVentanaAviso: enVentana,
+            enGracia: enGracia,
+            /* Vencido: el cierre PROGRAMADO (el último que ya pasó) y su
+               tiempo de gracia ya se cumplieron. Quien decide si corresponde
+               cerrar es `sesionVencidaPorTurno()`, que exige además que la
+               sesión haya empezado ANTES de ese cierre. */
+            vencido: b.ms >= cierreDefinitivoMs
         };
     }
 
@@ -7657,15 +7917,44 @@
 
     /* ¿La sesión actual está vencida? Dos vías:
        - Invalidación persistente (ya se cerró y no se ha identificado nadie).
-       - Reloj: la sesión se inició antes del último cierre. */
+       - Reloj: la sesión se inició antes del último cierre.
+
+       v17.48 — PROTECCIÓN CONTRA CIERRES INDEBIDOS:
+         · Solo con `cierreAutorizado()` (master + automático + config
+           confirmada). Si no, nunca hay vencimiento.
+         · Una sesión iniciada DESPUÉS del último cierre no se cierra jamás
+           por esa programación: `inicio < st.ultimoCierreMs` es estricto y
+           el arranque de sesión se re-estampa al recibir config nueva.
+         · Idempotencia: si este reloj ya consumió el cierre `st.ultimoCierreMs`
+           se registra el identificador y no se repite (evita dobles cierres
+           por eventos/pestañas). */
+    var cierresProcesados = Object.create(null);
+
+    function idCierreDeTurno(st) {
+        if (!st) return "";
+        return "TURNO-" + String(st.ultimoCierreMs) + "-" + String(cfgSesion().tarde)
+            + "-" + String(cfgSesion().manana);
+    }
+
     function sesionVencidaPorTurno() {
+        if (!cierreAutorizado()) return false;
         if (sesionOperativaInvalida()) return true;
         var st = estadoCierre();
         if (!st) return false;
+        /* v17.48: el cierre SOLO puede ejecutarse cuando el reloj ya alcanzó
+           el definitivo (ultimaMs + gracia). Antes bastaba con que `inicio <
+           ultimoCierreMs`: en cuanto pasaba un horario, cualquier sesión
+           anterior quedaba "vencida" aunque fuera por segundos. */
+        if (!st.vencido) return false;
+        var id = idCierreDeTurno(st);
+        if (id && cierresProcesados[id]) return false;
         var inicio = leerInicioSesion();
         /* Sin marca de inicio, se toma el arranque de esta pestaña. */
         if (!inicio) { escribirInicioSesion(Date.now()); return false; }
-        return inicio < st.ultimoCierreMs;
+        if (inicio >= st.ultimoCierreMs) return false;
+        /* El cierre de este turno aún no ha sido consumido por una sesión
+           posterior: corresponde cerrar. Se marca al ejecutar. */
+        return true;
     }
 
     /* Texto de cuenta regresiva mm:ss. */
@@ -7719,24 +8008,43 @@
         capa.hidden = false;
         cierre.avisoVisible = true;
 
+        var cfg = cfgSesion();
         var uEl = capa.querySelector("[data-rd-cierre-usuario]");
         if (uEl) uEl.textContent = nombreUsuarioCierre();
 
         var msg = capa.querySelector("[data-rd-cierre-msg]");
         if (msg) {
-            var cfg = cfgSesion();
             var cierreMs = estadoCierre();
             var msCierre = cierreMs ? cierreMs.proximoCierreMs : null;
             var horaCierre = horaTextoDeMs(msCierre);
             var turno = etiquetaTurnoCierre(msCierre);
-            msg.textContent = "Tu sesión finalizará automáticamente en "
-                + cfg.minutosAviso + (cfg.minutosAviso === 1 ? " minuto" : " minutos")
-                + " por cambio de " + (turno || "turno")
-                + ". Guarda los cambios pendientes antes de las "
-                + horaCierre;
+            var graciaTxt = cierreMs && cierreMs.graciaMinutos > 0
+                ? (" · cierre definitivo en " + cierreMs.graciaMinutos
+                    + (cierreMs.graciaMinutos === 1 ? " minuto" : " minutos"))
+                : "";
+            /* Durante la gracia el horario programado ya pasó: el mensaje no
+               puede seguir diciendo «finalizará en N minutos» ni citar una
+               hora anterior a la actual. */
+            msg.textContent = st.enGracia
+                ? ("El turno ya cambió. Tu sesión se cerrará definitivamente al "
+                    + "terminar el tiempo de gracia. Guarda los cambios pendientes.")
+                : ("Tu sesión finalizará automáticamente en "
+                    + (cfg.minutosAviso === 1 ? "1 minuto" : cfg.minutosAviso + " minutos")
+                    + " por cambio de " + (turno || "turno")
+                    + ". Guarda los cambios pendientes antes de las "
+                    + horaCierre + graciaTxt);
         }
         var rel = capa.querySelector("[data-rd-cierre-reloj]");
-        if (rel) rel.textContent = relojTexto(st.restanteMs);
+        if (rel) {
+            /* En la ventana de aviso la cuenta regresiva apunta al cierre
+               PROGRAMADO (18:15); durante la gracia apunta al DEFINITIVO
+               (18:17). Antes siempre mostraba el definitivo, así que el
+               reloj y el texto del aviso no coincidían. */
+            var msMostrar = st.enGracia
+                ? (st.restanteDefinitivoMs != null ? st.restanteDefinitivoMs : st.restanteMs)
+                : st.restanteMs;
+            rel.textContent = relojTexto(msMostrar);
+        }
     }
 
     /* Cierre EFECTIVO: invalida la sesion operativa de forma PERSISTENTE,
@@ -7745,6 +8053,27 @@
        activa porque el estado en memoria se perdia. */
     function ejecutarCierreTurno() {
         if (cierre.vencido) return;
+        /* Guarda final: el cierre por turno solo puede ejecutarse con la
+           configuración CONFIRMADA y AUTORIZADA (master + automático).
+           Cualquier llamada desviada (evento entre pestañas atrasado,
+           message del BroadcastChannel, focus tras desactivar) se detiene
+           aquí y deja la app intacta. */
+        if (!cierreAutorizado()) return;
+        /* Idempotencia: identificador único del cierre. Si este reloj ya se
+           procesó en esta sesión o en otra pestaña, no se repite ni se
+           invalida una sesión nueva. */
+        var stCierre = estadoCierre();
+        var idCierre = idCierreDeTurno(stCierre) || ("TURNO-" + Date.now());
+        if (cierresProcesados[idCierre]) return;
+        cierresProcesados[idCierre] = true;
+        /* Nunca cerrar una sesión iniciada DESPUÉS del último cierre
+           (protección contra cierres retroactivos por respuesta tardía). */
+        var inicioCierre = leerInicioSesion();
+        if (stCierre && inicioCierre && inicioCierre >= stCierre.ultimoCierreMs
+            && !sesionOperativaInvalida()) {
+            return;
+        }
+        registrarCierreSesion("cambio-de-turno", "ejecutarCierreTurno");
         cierre.vencido = true;
         if (cierre.timer) { clearTimeout(cierre.timer); cierre.timer = 0; }
 
@@ -7969,15 +8298,22 @@
 
     /* Verifica el reloj y actúa: aviso, cierre o nada. */
     function revisarCierreTurno() {
-        if (cierre.vencido) return;
-        /* Si el cierre automático está desactivado, se retira el aviso y no
-           se programa nada. Desactivarlo NO desbloquea una sesión ya cerrada. */
-        if (!cierreActivo()) {
+        /* Si el cierre automático NO está autorizado (master o automático
+           desactivados, o configuración sin confirmar), se retira el aviso,
+           no se programa nada y se libera una invalidación pendiente por
+           turno que ese mismo mecanismo hubiera dejado. La sesión queda
+           persistente. NO desbloquea un cierre manual ni uno corporativo.
+           v17.48: esta comprobación va ANTES de `cierre.vencido`, para que
+           desactivar la función libere también el bloqueo por turno que
+           ella misma hubiera dejado. */
+        if (!cierreAutorizado()) {
             var capaOff = document.getElementById("rd-cierre");
             if (capaOff) capaOff.hidden = true;
             if (cierre.timer) { clearTimeout(cierre.timer); cierre.timer = 0; }
+            try { liberarInvalidacionPorTurno(); } catch (e) { /* opcional */ }
             return;
         }
+        if (cierre.vencido) return;
         if (sesionVencidaPorTurno()) { ejecutarCierreTurno(); return; }
         pintarAvisoCierre();
         programarRevisacionCierre();
@@ -8040,7 +8376,7 @@
                 var canal = new BroadcastChannel("rd-cierre-turno");
                 canal.addEventListener("message", function (ev) {
                     if (ev && ev.data && ev.data.tipo === "cierre") {
-                        ejecutarCierreTurno();
+                        if (cierreActivo()) ejecutarCierreTurno();
                     }
                 });
                 var canalCfg = new BroadcastChannel("rd-cierre-config");
@@ -8053,7 +8389,10 @@
         }
         window.addEventListener("storage", function (ev) {
             if (ev && ev.key === "rd_cierre_turno_v1" && ev.newValue) {
-                ejecutarCierreTurno();
+                /* Solo se ejecuta si la configuración vigente tiene el cierre
+                   ACTIVO. Un aviso de cierre atrasado de otra pestaña no puede
+                   cerrar una sesión cuando el administrador ya lo desactivó. */
+                if (cierreActivo()) ejecutarCierreTurno();
             }
         });
         /* Configuración global: se lee al arrancar y se sondea para que los
@@ -8338,6 +8677,67 @@
         panel.style.setProperty("--rd-notif-sale-ms", cfg.animacionSalidaMs + "ms");
     }
 
+    /* ============================================================
+       VISIBILIDAD CENTRALIZADA DE NOTIFICACIONES OPERATIVAS (v17.48)
+       ------------------------------------------------------------
+       Las notificaciones de cambios de estado pertenecen EXCLUSIVAMENTE a
+       Reporte Base Monitoreo (modo matriz). Antes `notifPintar()` hacía
+       `panel.hidden = false` sin mirar la vista activa: la pila y la burbuja
+       minimizada seguían flotando sobre Reportar estado, Horas operativas y
+       por encima del fondo del menú lateral (z-index 9999 vs 60).
+
+       `puedeMostrarNotificacionesOperativas()` es la ÚNICA autoridad: si
+       alguna condición deja de cumplirse, `sincronizarVisibilidadNotificaciones()`
+       oculta TODO el componente (tarjetas, burbuja, contador) sin borrar las
+       pendientes. Ninguna actualización asíncrona o temporizador puede volver
+       a mostrarlo fuera de matriz.
+
+       Las pendientes y su estado (minimizado/expandido) NO se alteran: al
+       volver a matriz reaparecen tal cual. */
+    function puedeMostrarNotificacionesOperativas() {
+        /* 1. Solo en Reporte Base Monitoreo. */
+        if (estado.modo !== "matriz") return false;
+        /* 2. Alertas visuales habilitadas por el operador. */
+        if (!alertasActivas) return false;
+        /* 3. Hay notificaciones pendientes. */
+        if (!notifEstado.pendientes || !notifEstado.pendientes.length) return false;
+        /* 4. El menú lateral debe estar CERRADO. */
+        if (drawerEstaAbierto()) return false;
+        /* 5. Ningún emergente/modal abierto. */
+        if (hayModalAbierto()) return false;
+        /* 6. Sin pantalla de bloqueo por cierre de turno. */
+        if (cierre.vencido) return false;
+        var bloq = document.getElementById("rd-bloqueo");
+        if (bloq && !bloq.hidden) return false;
+        /* 7. Sin transición entre vistas (cortina visible). */
+        var cortina = document.getElementById("rd-cortina");
+        if (cortina && !cortina.hidden) return false;
+        /* 8. El panel de administración cerrado. */
+        var admin = document.getElementById("rd-admin-modal");
+        if (admin && !admin.hidden) return false;
+        return true;
+    }
+
+    /* Aplica la autoridad de visibilidad al DOM, sin recalcular el contenido.
+       Se llama desde: notifPintar, cambiarModo/aplicarModo, abrirDrawer,
+       cerrarDrawer, sincronizarCapas, apertura/cierre de modales y
+       actualizaciones asíncronas. */
+    function sincronizarVisibilidadNotificaciones() {
+        var panel = document.getElementById("rd-alerta");
+        if (!panel) return;
+        var permitido = puedeMostrarNotificacionesOperativas();
+        panel.hidden = !permitido;
+        /* `aria-hidden` y `inert`-like: no debe recibir interacción táctil
+           mientras está oculto. La clase `is-oculto` refuerza el CSS. */
+        if (permitido) {
+            panel.removeAttribute("aria-hidden");
+            panel.classList.remove("is-oculto");
+        } else {
+            panel.setAttribute("aria-hidden", "true");
+            panel.classList.add("is-oculto");
+        }
+    }
+
     /* Repinta la pila: contador, tarjetas y visibilidad.
        El orden por defecto es DESCENDENTE: la mas reciente va ARRIBA. */
     function notifPintar() {
@@ -8371,8 +8771,11 @@
         if (cont) {
             cont.textContent = "Notificaciones pendientes (" + orden.length + ")";
         }
-        panel.hidden = false;
-        notifAjustarTop();
+        /* La VISIBILIDAD no se decide aquí: la autoridad es
+           `puedeMostrarNotificacionesOperativas()`. Se pinta el contenido y
+           enseguida se aplica la visibilidad real (matriz + sin menú/modal). */
+        sincronizarVisibilidadNotificaciones();
+        if (!panel.hidden) notifAjustarTop();
     }
 
     /* Carga y pinta al arrancar (pendientes de la sesion anterior). */
@@ -8568,14 +8971,20 @@
            —el síntoma exacto de «se bloquea al pasar a Operativo»—. Aquí se
            contiene: el historial y la matriz ya están pintados. */
         try {
-            /* UN SOLO sonido por refresco: nunca N pitidos superpuestos. */
-            sonarAlerta(critico.clase);
-            if (!alertasActivas) return;
+            /* Solo Reporte Base Monitoreo es dueño de estos avisos. En otra
+               vista NO suena ni se pinta nada; los eventos igual quedan en
+               `idsNotificados`/bitácora como procesados. `notifAgregar` se
+               registra SIEMPRE (el operador verá las pendientes al volver),
+               pero el sonido y el repintado solo ocurren en matriz. */
+            var enMatriz = estado.modo === "matriz";
+            if (enMatriz) sonarAlerta(critico.clase);
+            if (!alertasActivas && enMatriz) return;
             /* Cada evento entra como una notificacion INDEPENDIENTE y
                PERSISTENTE. Una nueva nunca reemplaza a la anterior. */
             notifAsegurarCargado();
             nuevos.forEach(function (e) { notifAgregar(e); });
-            notifPintar();
+            if (enMatriz) notifPintar();
+            else sincronizarVisibilidadNotificaciones();
         } catch (error) {
             console.warn("[Registro diario] Aviso de cambio no mostrado: "
                 + ((error && error.message) || error));
@@ -10478,6 +10887,8 @@
 
         modal.hidden = false;
         document.body.style.overflow = "hidden";
+        cerrarDrawerSiAbierto();
+        sincronizarVisibilidadNotificaciones();
 
         /* Estado previo al registro actual: se conserva en el nodo para que
            el aviso de transición no dependa de volver a leer el modelo. */
@@ -10746,6 +11157,7 @@
         modal.innerHTML = "";
         document.body.style.overflow = "";
         modal.__rdInstantanea = null;
+        sincronizarVisibilidadNotificaciones();
         /* El borrador muere aquí: `estado.registros` y `estado.estadosPorBomba`
            nunca se tocaron, así que la tarjeta del diagrama sigue intacta. */
         estado.bombaAbierta = null;
@@ -11965,6 +12377,9 @@
                 mostrarModalInstalar(true);
             }
         }
+        /* Misma compuerta para las notificaciones operativas: al abrir menú
+           o modal quedan ocultas (también la burbuja minimizada). */
+        sincronizarVisibilidadNotificaciones();
     }
 
     function abrirDrawer() {
@@ -11978,6 +12393,7 @@
         pintarCola();
         d.classList.add("is-abierto");
         d.setAttribute("aria-hidden", "false");
+        document.body.classList.add("rd-drawer-abierto");
         if (v) { v.hidden = false; requestAnimationFrame(function () { v.classList.add("is-visible"); }); }
         if (b) b.setAttribute("aria-expanded", "true");
         sincronizarCapas();
@@ -11992,6 +12408,7 @@
         if (!d) return;
         d.classList.remove("is-abierto");
         d.setAttribute("aria-hidden", "true");
+        document.body.classList.remove("rd-drawer-abierto");
         if (v) {
             v.classList.remove("is-visible");
             setTimeout(function () { v.hidden = true; }, 200);
@@ -12012,6 +12429,7 @@
             d.classList.remove("is-abierto");
             d.setAttribute("aria-hidden", "true");
         }
+        document.body.classList.remove("rd-drawer-abierto");
         if (v) {
             v.classList.remove("is-visible");
             setTimeout(function () { v.hidden = true; }, 200);
@@ -12544,6 +12962,7 @@
             }
             estado.bombaAbierta = null;
             estado.sucio = false;
+            sincronizarVisibilidadNotificaciones();
 
             /* `pintarDiagrama` no toca `vista.zoom` ni `vista.x/y`: el encuadre
                elegido por el usuario se mantiene. `repintarVistaActiva` respeta
@@ -12693,6 +13112,7 @@
         }
         estado.bombaAbierta = null;
         estado.sucio = false;
+        sincronizarVisibilidadNotificaciones();
 
         pintarDiagrama();
         pintarAvance();
@@ -13694,6 +14114,12 @@
         enlazarAlertas();
         notifIniciar();
         enlazarCierreTurno();
+        /* ORDEN CRÍTICO (v17.48): primero se hidrata la última configuración
+           CONFIRMADA y solo después se revisa el turno. Antes `revisarCierreTurno()`
+           corría con el respaldo (`activo: true`) mientras SharePoint aún no
+           había respondido: una tablet podía ejecutar un cierre por turno
+           aunque el administrador lo hubiera deshabilitado. */
+        cargarConfigCierreGuardada();
         revisarCierreTurno();
         /* Si el arranque encuentra una invalidacion activa (por ejemplo
            despues del cierre de sesion de Microsoft 365 y un nuevo inicio de
@@ -15400,8 +15826,30 @@
            lo fija y lo limpia con `null`. */
         cierreConfig: function () { return cfgSesion(); },
         cierreEstado: function () { return estadoCierre(); },
+        cierreAutorizado: cierreAutorizado,
         cierreRecargarConfig: leerConfigCierreRemota,
         cierreAplicarConfig: aplicarConfigCierre,
+        cierreHistorial: leerHistorialCierres,
+        notifSincronizarVisibilidad: sincronizarVisibilidadNotificaciones,
+        cierreDiagnostico: function () {
+            var st = estadoCierre();
+            var hist = leerHistorialCierres();
+            var ult = hist.length ? hist[hist.length - 1] : null;
+            var c = cfgSesion();
+            return {
+                autorizado: cierreAutorizado(),
+                master: c.master === true,
+                activo: c.activo === true,
+                inmediato: c.inmediato === true,
+                gracia: c.gracia,
+                proximo: (cierreAutorizado() && st)
+                    ? ("Turno " + (etiquetaTurnoCierre(st.cierreDefinitivoMs) || "—")
+                        + " · " + horaTextoDeMs(st.cierreDefinitivoMs))
+                    : "",
+                ultimoCierre: ult ? horaTextoDeMs(ult.ms) + " (" + new Date(ult.ms).toLocaleDateString("es-CO", { timeZone: "America/Bogota" }) + ")" : "",
+                motivoUltimo: ult ? ult.motivo : ""
+            };
+        },
         /* Diagnóstico del dispositivo y override para pruebas. */
         dispositivoTablet: dispositivoTablet,
         __tabletPrueba: function (v) {

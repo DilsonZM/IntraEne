@@ -492,7 +492,11 @@
 
     function cierreAdmin() {
         return ui.cierre || {
-            activo: true, manana: "06:15", tarde: "18:15", minutos: 5,
+            /* v17.48: por defecto DESACTIVADO hasta leer SharePoint. Antes
+               era `true` y, si la lectura fallaba, el panel mostraba el
+               cierre habilitado sin serlo. */
+            master: false, activo: false, inmediato: false, gracia: 2,
+            manana: "06:15", tarde: "18:15", minutos: 5,
             etag: "", editor: "", modificado: "", cargando: true,
             guardando: false, error: "", errores: {}, sinConexion: false
         };
@@ -508,6 +512,9 @@
 
     function validarCierre(c) {
         var err = {};
+        /* v17.48: los horarios se validan siempre que el cierre automático
+           esté marcado (aunque el master esté desactivado, el valor se
+           conserva y debe ser coherente si luego se habilita). */
         if (c.activo) {
             if (!/^\d{2}:\d{2}$/.test(String(c.manana || ""))) {
                 err.manana = "Indica una hora válida en formato HH:mm.";
@@ -523,6 +530,10 @@
         var n = Number(c.minutos);
         if (!Number.isFinite(n) || Math.floor(n) !== n || n < 1 || n > 60) {
             err.minutos = "El aviso previo debe ser un número entero entre 1 y 60 minutos.";
+        }
+        var g = Number(c.gracia);
+        if (!Number.isFinite(g) || Math.floor(g) !== g || g < 0 || g > 30) {
+            err.gracia = "El tiempo de gracia debe ser un número entero entre 0 y 30 minutos.";
         }
         if (!err.manana && !err.tarde && !err.minutos) {
             var avisoManana = horaMenosMinutos(c.manana, n);
@@ -595,22 +606,73 @@
             ? "Última modificación: " + esc(c.editor || "—") + " · "
               + esc(formatearFechaCorta(c.modificado))
             : "";
+        /* v17.48 — TRES NIVELES INDEPENDIENTES:
+             · master  → habilita la funcionalidad de cierre forzado.
+             · activo  → habilita el cierre programado por cambio de turno.
+             · inmediato → modalidad (cierre directo vs. aviso + gracia).
+           El estado real de SharePoint manda la vista. */
+        var master = c.master === true;
+        var activo = c.activo === true;
+        var inmediato = c.inmediato === true;
+        var cierreActivoReal = master && activo;
+        var gracia = Number(c.gracia);
+        if (!Number.isFinite(gracia) || gracia < 0) gracia = 0;
+        gracia = Math.min(30, Math.floor(gracia));
+        var diag = (window.RegistroDiario && typeof window.RegistroDiario.cierreDiagnostico === "function")
+            ? window.RegistroDiario.cierreDiagnostico() : null;
+
+        /* --- Interruptor reutilizable (mismo patrón en los tres) --- */
+        function filaSwitch(id, etiqueta, estado, extraCls) {
+            return ''
+                + '<div class="rd-admin-cierre-switch-fila' + (extraCls ? " " + extraCls : "") + '">'
+                + '  <label class="rd-admin-cierre-switch-tit" for="' + id + '">'
+                + esc(etiqueta) + '</label>'
+                + '  <label class="rd-admin-switch">'
+                + '    <input type="checkbox" id="' + id + '"' + (estado ? " checked" : "")
+                + '      role="switch" aria-checked="' + (estado ? "true" : "false") + '"'
+                + '      aria-label="' + esc(etiqueta) + '">'
+                + '    <span class="rd-admin-switch-pista" aria-hidden="true">'
+                + '      <span class="rd-admin-switch-bola"></span></span>'
+                + '  </label>'
+                + '  <span class="rd-admin-switch-etq">' + (estado ? "ON" : "OFF") + "</span>"
+                + "</div>";
+        }
 
         return ''
-            + '<div class="rd-admin-cierre">'
+            + '<div class="rd-admin-cierre' + (cierreActivoReal ? "" : " is-inactivo") + '">'
             + '  <div class="rd-admin-cierre-head">'
             + '    <i class="fas fa-clock" aria-hidden="true"></i>'
-            + '    <div><h3>Cierre de sesión por cambio de turno</h3>'
+            + '    <div><h3>Gestión de sesión y cambio de turno</h3>'
             + '      <p>Configuración global de la aplicación</p></div>'
             + '  </div>'
             + estadoSync
-            + '  <div class="rd-admin-cierre-campos">'
-            + '    <label class="rd-admin-cierre-switch">'
-            + '      <input type="checkbox" id="rd-cierre-activo"' + (c.activo ? " checked" : "")
-            + '        aria-label="Activar cierre automático de sesión">'
-            + '      <span>Activar cierre automático de sesión</span>'
-            + '    </label>'
-            + '    <div class="rd-admin-cierre-grid">'
+
+            /* ============ A. CONTROL GENERAL ============ */
+            + '  <section class="rd-admin-cierre-sec">'
+            + '    <h4 class="rd-admin-cierre-sec-tit">A · Control general</h4>'
+            + filaSwitch("rd-cierre-master", "Habilitar función de cierre de sesión", master)
+            + '    <p class="rd-admin-cierre-explica">Permite que la aplicación fuerce el '
+            + 'cierre de las sesiones operativas según las condiciones configuradas.</p>'
+            + '    <p class="rd-admin-cierre-estado" data-rd-cierre-estado>'
+            + (cierreActivoReal
+                ? '<i class="fas fa-clock" aria-hidden="true"></i> Cierre automático programado'
+                : '<i class="fas fa-circle rd-admin-cierre-dot" aria-hidden="true"></i> '
+                  + 'Sesión operativa continua')
+            + '    </p>'
+            + (!cierreActivoReal
+                ? '<p class="rd-admin-cierre-explica">La aplicación no ejecutará cierres '
+                  + 'forzados por cambio de turno.</p>'
+                : "")
+            + '  </section>'
+
+            /* ============ B. PROGRAMACIÓN AUTOMÁTICA ============ */
+            + '  <section class="rd-admin-cierre-sec">'
+            + '    <h4 class="rd-admin-cierre-sec-tit">B · Programación automática</h4>'
+            + filaSwitch("rd-cierre-activo", "Activar cierre automático de sesión por cambio de turno",
+                activo, master ? "" : " is-bloqueado")
+            + (master ? "" : '<p class="rd-admin-cierre-explica">Activa primero el control '
+                + 'general para poder usar el cierre programado.</p>')
+            + '    <div class="rd-admin-cierre-grid' + (activo && master ? "" : " is-inactivo") + '">'
             + '      <div class="rd-admin-campo">'
             + '        <label for="rd-cierre-tarde">'
             + '          <i class="fas fa-sun rd-admin-cierre-ico-sol" aria-hidden="true"></i>'
@@ -618,6 +680,7 @@
             + '        <input id="rd-cierre-tarde" type="text" inputmode="numeric"'
             + '          maxlength="5" placeholder="18:15" autocomplete="off"'
             + '          value="' + esc(textoHoraCierre(cierreDiurno)) + '"'
+            + '          ' + (activo && master ? "" : "disabled")
             + '          aria-invalid="' + (errores.tarde ? "true" : "false") + '">'
             + '        <span class="rd-admin-hint">Jornada 06:00 – 18:00 · '
             + 'cierre de sesión 15 minutos después del fin de jornada</span>'
@@ -631,6 +694,7 @@
             + '        <input id="rd-cierre-manana" type="text" inputmode="numeric"'
             + '          maxlength="5" placeholder="06:15" autocomplete="off"'
             + '          value="' + esc(textoHoraCierre(cierreNocturno)) + '"'
+            + '          ' + (activo && master ? "" : "disabled")
             + '          aria-invalid="' + (errores.manana ? "true" : "false") + '">'
             + '        <span class="rd-admin-hint">Jornada 18:00 – 06:00 del día siguiente · '
             + 'cierre de sesión 15 minutos después del fin de jornada</span>'
@@ -638,8 +702,31 @@
                 + esc(errores.manana) + "</span>" : "")
             + '      </div>'
             + '      <div class="rd-admin-campo">'
-            + '        <label for="rd-cierre-minutos">Aviso previo</label>'
-            + '        <select id="rd-cierre-minutos">'
+            + '        <label for="rd-cierre-zona">Zona horaria</label>'
+            + '        <input id="rd-cierre-zona" type="text" value="Colombia · UTC−5" readonly>'
+            + '      </div>'
+            + '    </div>'
+            + '  </section>'
+
+            /* ============ C. MODALIDAD DE CIERRE ============ */
+            + '  <section class="rd-admin-cierre-sec">'
+            + '    <h4 class="rd-admin-cierre-sec-tit">C · Modalidad de cierre</h4>'
+            + filaSwitch("rd-cierre-inmediato", "Forzar cierre inmediato sin aviso",
+                inmediato, (master && activo) ? "" : " is-bloqueado")
+            + '    <p class="rd-admin-cierre-explica">'
+            + (inmediato
+                ? "Al llegar la hora programada se ejecuta el cierre directamente, sin "
+                  + "cuenta regresiva ni confirmación. Los reportes pendientes y borradores "
+                  + "se protegen antes."
+                : "Se muestra aviso anticipado y cuenta regresiva para finalizar el trabajo "
+                  + "pendiente. El cierre definitivo ocurre al terminar el tiempo de gracia.")
+            + '    </p>'
+            + '    <div class="rd-admin-cierre-grid"'
+            + ((inmediato || !(master && activo)) ? ' is-inactivo' : '') + '>'
+            + '      <div class="rd-admin-campo">'
+            + '        <label for="rd-cierre-minutos">Tiempo de aviso anticipado</label>'
+            + '        <select id="rd-cierre-minutos"'
+            + (inmediato || !(master && activo) ? " disabled" : "") + '>'
             + [1, 2, 5, 10, 15, 20, 30, 45, 60].map(function (m) {
                 return '<option value="' + m + '"' + (Number(c.minutos) === m ? " selected" : "")
                     + ">" + m + (m === 1 ? " minuto" : " minutos") + "</option>";
@@ -649,51 +736,92 @@
                 + esc(errores.minutos) + "</span>" : "")
             + '      </div>'
             + '      <div class="rd-admin-campo">'
-            + '        <label for="rd-cierre-zona">Zona horaria</label>'
-            + '        <input id="rd-cierre-zona" type="text" value="Colombia · UTC−5" readonly>'
+            + '        <label for="rd-cierre-gracia">Tiempo de gracia antes del cierre definitivo</label>'
+            + '        <select id="rd-cierre-gracia"'
+            + (inmediato || !(master && activo) ? " disabled" : "") + '>'
+            + [0, 1, 2, 3, 5, 10, 15].map(function (g) {
+                return '<option value="' + g + '"' + (gracia === g ? " selected" : "")
+                    + ">" + g + (g === 1 ? " minuto" : " minutos") + "</option>";
+            }).join("")
+            + "        </select>"
+            + (errores.gracia ? '<span class="rd-admin-campo-err" role="alert">'
+                + esc(errores.gracia) + "</span>" : "")
             + '      </div>'
             + '    </div>'
-            + '    <div class="rd-admin-cierre-preview" aria-live="polite">'
-            + '      <b>Programación diaria</b>'
-            + '      <div class="rd-admin-cierre-fila">'
-            + '        <span><i class="fas fa-sun" aria-hidden="true"></i> Turno diurno'
-            + '          <em class="rd-admin-cierre-jornada">06:00 – 18:00</em></span>'
-            + '        <strong>' + esc(textoHoraCierre(cierreDiurno)) + "</strong></div>"
-            + '      <div class="rd-admin-cierre-aviso">Aviso: '
-            + esc(avisoDiurno || "--:--") + " · Cierre de sesión: "
-            + esc(textoHoraCierre(cierreDiurno)) + "</div>"
-            + '      <div class="rd-admin-cierre-fila">'
-            + '        <span><i class="fas fa-moon" aria-hidden="true"></i> Turno nocturno'
-            + '          <em class="rd-admin-cierre-jornada">18:00 – 06:00</em></span>'
-            + '        <strong>' + esc(textoHoraCierre(cierreNocturno)) + "</strong></div>"
-            + '      <div class="rd-admin-cierre-aviso">Aviso: '
-            + esc(avisoNocturno || "--:--") + " · Cierre de sesión: "
-            + esc(textoHoraCierre(cierreNocturno)) + "</div>"
+            + '  </section>'
+
+            /* ============ PREVIEW (solo si hay cierre activo) ============ */
+            + (cierreActivoReal ? ''
+                + '<div class="rd-admin-cierre-preview" aria-live="polite">'
+                + '  <b>Programación diaria</b>'
+                + '  <div class="rd-admin-cierre-fila">'
+                + '    <span><i class="fas fa-sun" aria-hidden="true"></i> Turno diurno'
+                + '      <em class="rd-admin-cierre-jornada">06:00 – 18:00</em></span>'
+                + '    <strong>' + esc(textoHoraCierre(cierreDiurno)) + "</strong></div>"
+                + '  <div class="rd-admin-cierre-aviso">Aviso: '
+                + esc(inmediato ? "sin aviso" : (avisoDiurno || "--:--"))
+                + " · Cierre definitivo: " + esc(textoHoraCierre(cierreDiurno))
+                + (inmediato ? "" : (" + " + gracia + " min de gracia")) + "</div>"
+                + '  <div class="rd-admin-cierre-fila">'
+                + '    <span><i class="fas fa-moon" aria-hidden="true"></i> Turno nocturno'
+                + '      <em class="rd-admin-cierre-jornada">18:00 – 06:00</em></span>'
+                + '    <strong>' + esc(textoHoraCierre(cierreNocturno)) + "</strong></div>"
+                + '  <div class="rd-admin-cierre-aviso">Aviso: '
+                + esc(inmediato ? "sin aviso" : (avisoNocturno || "--:--"))
+                + " · Cierre definitivo: " + esc(textoHoraCierre(cierreNocturno))
+                + (inmediato ? "" : (" + " + gracia + " min de gracia")) + "</div>"
+                + "</div>"
+                : "")
+
+            + (cierreActivoReal ? ''
+                + '<p class="rd-admin-nota rd-admin-nota-tablet">'
+                + '<i class="fas fa-tablet-alt" aria-hidden="true"></i>'
+                + " El cierre automático de sesión se aplica únicamente a las tablets "
+                + "operativas. Los ordenadores corporativos no se ven afectados.</p>"
+                + '<p class="rd-admin-nota rd-admin-nota-tablet">'
+                + '<i class="fas fa-sign-out-alt" aria-hidden="true"></i>'
+                + " Al vencer el turno en una tablet se ejecuta el cierre de sesión "
+                + "nativo de SharePoint Online, que termina la sesión de Microsoft 365 "
+                + "en el navegador de la tablet para que el operador entrante inicie "
+                + "con su cuenta corporativa.</p>"
+                : "")
+
+            /* ============ D. ESTADO Y DIAGNÓSTICO ============ */
+            + '  <section class="rd-admin-cierre-sec">'
+            + '    <h4 class="rd-admin-cierre-sec-tit">D · Estado y diagnóstico</h4>'
+            + '    <div class="rd-admin-cierre-diag">'
+            + '      <p><b>Configuración vigente:</b> '
+            + (master ? "función habilitada" : "función deshabilitada")
+            + (activo ? " · cierre automático activo" : " · cierre automático inactivo")
+            + (inmediato ? " · modalidad inmediata" : (" · aviso + " + gracia + " min de gracia"))
+            + "</p>"
+            + '      <p><b>Última sincronización:</b> '
+            + (c.sinConexion ? "sin conexión (usando última válida)" :
+               (c.modificado ? esc(formatearFechaCorta(c.modificado)) : "pendiente"))
+            + "</p>"
+            + (diag
+                ? '      <p><b>Próximo cierre autorizado:</b> '
+                  + (diag.proximo ? esc(diag.proximo) : "ninguno") + "</p>"
+                  + '      <p><b>Último cierre ejecutado:</b> '
+                  + (diag.ultimoCierre ? esc(diag.ultimoCierre) + " · " + esc(diag.motivoUltimo)
+                      : "ninguno") + "</p>"
+                : "")
             + '    </div>'
-            + '    <p class="rd-admin-nota rd-admin-nota-tablet">'
-            + '<i class="fas fa-tablet-alt" aria-hidden="true"></i>'
-            + " El cierre automático de sesión se aplica únicamente a las tablets "
-            + "operativas. Los ordenadores corporativos no se ven afectados.</p>"
-            + '    <p class="rd-admin-nota rd-admin-nota-tablet">'
-            + '<i class="fas fa-sign-out-alt" aria-hidden="true"></i>'
-            + " Al vencer el turno en una tablet se ejecuta el cierre de sesión "
-            + "nativo de SharePoint Online, que termina la sesión de Microsoft 365 "
-            + "en el navegador de la tablet para que el operador entrante inicie "
-            + "con su cuenta corporativa.</p>"
-            + '    <p class="rd-admin-nota"><i class="fas fa-info-circle" aria-hidden="true"></i>'
+            + "  </section>"
+
+            + '  <p class="rd-admin-nota"><i class="fas fa-info-circle" aria-hidden="true"></i>'
             + " Los cambios se aplicarán a todos los operadores y dispositivos.</p>"
             + (ultima ? '<p class="rd-admin-cierre-ultima">' + ultima + "</p>" : "")
-            + '    <div class="rd-admin-cierre-acciones">'
-            + '      <button type="button" class="rd-admin-btn-sec" id="rd-cierre-restablecer"'
+            + '  <div class="rd-admin-cierre-acciones">'
+            + '    <button type="button" class="rd-admin-btn-sec" id="rd-cierre-restablecer"'
             + (esAdmin && !c.sinConexion && !c.guardando ? "" : " disabled") + '>'
-            + '        Restablecer valores predeterminados</button>'
-            + '      <button type="button" class="rd-admin-btn" id="rd-cierre-guardar"'
+            + '      Restablecer valores predeterminados</button>'
+            + '    <button type="button" class="rd-admin-btn" id="rd-cierre-guardar"'
             + (esAdmin && !c.sinConexion && !c.guardando ? "" : " disabled") + '>'
             + (c.guardando ? "Guardando…" : "Guardar configuración") + "</button>"
-            + "    </div>"
+            + "  </div>"
             + (esAdmin ? "" : '<p class="rd-admin-hint">Solo un administrador autorizado '
                 + "puede modificar esta configuración.</p>")
-            + "  </div>"
             + "</div>";
     }
 
@@ -717,7 +845,14 @@
         pintar();
         API.getConfigCierreSesion().then(function (d) {
             ui.cierre = {
-                activo: d && d.activo !== false,
+                /* v17.48: el valor de SharePoint es la ÚNICA verdad.
+                   Antes `d && d.activo !== false` devolvía `true` cuando
+                   SharePoint no traía fila (`d` null), y el hidden box
+                   mostraba activo por defecto. */
+                master: !!(d && d.master === true),
+                activo: !!(d && d.activo === true),
+                inmediato: !!(d && d.inmediato === true),
+                gracia: (d && Number.isFinite(Number(d.gracia))) ? Number(d.gracia) : 0,
                 manana: (d && d.manana) || "06:15",
                 tarde: (d && d.tarde) || "18:15",
                 minutos: (d && d.minutos) || 5,
@@ -725,7 +860,8 @@
                 editor: (d && d.editor) || "",
                 modificado: (d && d.modificado) || "",
                 cargando: false, guardando: false, error: "", errores: {},
-                sinConexion: false, respaldo: !d
+                sinConexion: false, respaldo: !d,
+                confirmadoEn: 0, confirmadoPor: "", confirmadoEstado: ""
             };
             pintar();
         }).catch(function (error) {
@@ -746,20 +882,40 @@
         c.error = "";
         pintar();
         API.guardarConfigCierreSesion({
-            activo: c.activo, manana: c.manana, tarde: c.tarde,
+            master: c.master === true,
+            activo: c.activo === true,
+            inmediato: c.inmediato === true,
+            gracia: Number(c.gracia) || 0,
+            manana: c.manana, tarde: c.tarde,
             minutos: Number(c.minutos), etag: c.etag
         }).then(function (d) {
             ui.cierre.guardando = false;
-            ui.cierre.etag = d.etag || ui.cierre.etag;
-            ui.cierre.editor = d.editor || ui.cierre.editor;
-            ui.cierre.modificado = d.modificado || ui.cierre.modificado;
+            ui.cierre.master = !!(d && d.master === true);
+            ui.cierre.activo = !!(d && d.activo === true);
+            ui.cierre.inmediato = !!(d && d.inmediato === true);
+            ui.cierre.gracia = (d && Number.isFinite(Number(d.gracia))) ? Number(d.gracia) : 0;
+            ui.cierre.manana = (d && d.manana) || ui.cierre.manana;
+            ui.cierre.tarde = (d && d.tarde) || ui.cierre.tarde;
+            ui.cierre.minutos = Number((d && d.minutos) || ui.cierre.minutos) || 5;
+            ui.cierre.etag = (d && d.etag) || ui.cierre.etag;
+            ui.cierre.editor = (d && d.editor) || ui.cierre.editor;
+            ui.cierre.modificado = (d && d.modificado) || ui.cierre.modificado;
             ui.cierre.errores = {};
             ui.cierre.sinConexion = false;
+            ui.cierre.confirmadoEn = Date.now();
+            ui.cierre.confirmadoPor = (d && d.editor) || ui.cierre.editor || "";
+            ui.cierre.confirmadoEstado = (ui.cierre.master && ui.cierre.activo)
+                ? "habilitado" : "deshabilitado";
             /* Aplicar en caliente en esta pestaña (y avisar a las demás). */
             if (window.RegistroDiario && typeof window.RegistroDiario.cierreAplicarConfig === "function") {
                 window.RegistroDiario.cierreAplicarConfig(d);
             }
-            toast("Configuración guardada. Se aplicará en todos los dispositivos.", "ok");
+            /* v17.48: confirmación que refleja el estado REAL persistido. */
+            var habilitado = ui.cierre.master === true && ui.cierre.activo === true;
+            var msgExito = habilitado
+                ? "Configuración guardada. El cierre automático de sesión se encuentra habilitado."
+                : "Configuración guardada. El cierre automático de sesión se encuentra deshabilitado.";
+            toast(msgExito, "ok");
             pintar();
         }).catch(function (error) {
             ui.cierre.guardando = false;
@@ -782,7 +938,10 @@
             peligro: true
         }).then(function (ok) {
             if (!ok) return;
+            ui.cierre.master = true;
             ui.cierre.activo = true;
+            ui.cierre.inmediato = false;
+            ui.cierre.gracia = 2;
             ui.cierre.manana = "06:15";
             ui.cierre.tarde = "18:15";
             ui.cierre.minutos = 5;
@@ -791,11 +950,35 @@
     }
 
     function enlazarCierre() {
+        var master = document.getElementById("rd-cierre-master");
+        if (master) {
+            master.addEventListener("change", function () {
+                var c = cierreAdmin();
+                c.master = !!master.checked;
+                /* El control maestro NO cierra nada al activarse. */
+                pintar();
+            });
+        }
         var activo = document.getElementById("rd-cierre-activo");
         if (activo) {
             activo.addEventListener("change", function () {
                 var c = cierreAdmin();
                 c.activo = !!activo.checked;
+                pintar();
+            });
+        }
+        var inmediato = document.getElementById("rd-cierre-inmediato");
+        if (inmediato) {
+            inmediato.addEventListener("change", function () {
+                var c = cierreAdmin();
+                c.inmediato = !!inmediato.checked;
+                pintar();
+            });
+        }
+        var gracia = document.getElementById("rd-cierre-gracia");
+        if (gracia) {
+            gracia.addEventListener("change", function () {
+                cierreAdmin().gracia = Number(gracia.value) || 0;
                 pintar();
             });
         }
@@ -2386,6 +2569,14 @@
         modal.hidden = false;
         document.body.style.overflow = "hidden";
         ui.abierto = true;
+        /* Las notificaciones operativas de monitoreo nunca se apilan sobre
+           Administración: se ocultan mientras el panel esté abierto y se
+           restauran al cerrar SOLO si seguimos en Reporte Base Monitoreo. */
+        try {
+            if (window.RegistroDiario && typeof window.RegistroDiario.notifSincronizarVisibilidad === "function") {
+                window.RegistroDiario.notifSincronizarVisibilidad();
+            }
+        } catch (e) { /* la visibilidad se resincroniza igual al cerrar */ }
         /* En tablet vertical y móvil el menú arranca plegado. */
         var nav = document.getElementById("rd-admin-tabs");
         if (nav) nav.classList.toggle("is-plegado", !!ui.navPlegadaInicial());
@@ -2399,6 +2590,11 @@
         modal.hidden = true;
         document.body.style.overflow = "";
         ui.abierto = false;
+        try {
+            if (window.RegistroDiario && typeof window.RegistroDiario.notifSincronizarVisibilidad === "function") {
+                window.RegistroDiario.notifSincronizarVisibilidad();
+            }
+        } catch (e) { /* nada */ }
         var nav = document.getElementById("rd-admin-tabs");
         if (nav) nav.classList.remove("is-plegado");
         /* Restaurar el foco al elemento que abrió el modal. */

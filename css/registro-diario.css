@@ -6527,3 +6527,23 @@ html:not([data-rd-cargando-listo]) [data-rd-error] { display: none; }
     background: #FBFCFD;
 }
 .rd-modal-caja-limpieza .rd-btn { min-height: 44px; }
+
+/* ============================================================
+   PROTECCIÓN DE NOTIFICACIONES OPERATIVAS (v17.48)
+   ------------------------------------------------------------
+   Las notificaciones de cambios de estado pertenecen EXCLUSIVAMENTE
+   a Reporte Base Monitoreo. `puedeMostrarNotificacionesOperativas()`
+   es la autoridad en JS; estas reglas son el cinturón de seguridad
+   para que ningún repintado, temporizador ni respuesta asíncrona
+   pueda dejarlas visibles fuera de matriz, sobre el menú lateral
+   o encima de un modal. No sustituyen la compuerta JS: la refuerzan.
+   ============================================================ */
+html:not([data-modo="matriz"]) .rd-alerta,
+body.rd-modal-abierto .rd-alerta,
+body.rd-drawer-abierto .rd-alerta,
+.rd-alerta.is-oculto {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+}

@@ -2982,6 +2982,8 @@ const SPApi = (function () {
         "Id", "Title",
         "CierreSesionActivo", "CierreSesionManana",
         "CierreSesionTarde", "AvisoCierreMinutos",
+        /* v17.48: control maestro + modalidad de cierre + gracia */
+        "CierreMasterActivo", "CierreInmediato", "CierreGraciaMinutos",
         "Modified", "Editor/Title"
     ];
 
@@ -3007,14 +3009,24 @@ const SPApi = (function () {
                 const fila = filas[0];
                 if (!fila) return null;
                 const activo = String(fila.CierreSesionActivo || "Si").toLowerCase() === "si";
+                /* v17.48 — control maestro. Ausente o vacío = DESACTIVADO:
+                   el cierre forzado exige autorización explícita. */
+                const master = String(fila.CierreMasterActivo || "No").toLowerCase() === "si";
+                const inmediato = String(fila.CierreInmediato || "No").toLowerCase() === "si";
                 const manana = normalizarHoraHHMM(fila.CierreSesionManana);
                 const tarde = normalizarHoraHHMM(fila.CierreSesionTarde);
                 let minutos = Number(fila.AvisoCierreMinutos);
                 if (!Number.isFinite(minutos)) minutos = 5;
+                let gracia = Number(fila.CierreGraciaMinutos);
+                if (!Number.isFinite(gracia) || gracia < 0) gracia = 0;
+                if (gracia > 30) gracia = 30;
                 return {
                     itemId: Number(fila.Id || fila.ID) || 0,
                     etag: (fila.__metadata && fila.__metadata.etag) || "",
                     activo: activo,
+                    master: master,
+                    inmediato: inmediato,
+                    gracia: gracia,
                     manana: manana || "",
                     tarde: tarde || "",
                     minutos: minutos,
@@ -3041,9 +3053,15 @@ const SPApi = (function () {
         if (manana === tarde) {
             return Promise.reject(new Error("Los dos horarios de cierre no pueden ser iguales."));
         }
+        let gracia = Number(d.gracia);
+        if (!Number.isFinite(gracia) || gracia < 0) gracia = 0;
+        gracia = Math.min(30, Math.floor(gracia));
         const cuerpo = {
             "__metadata": { "type": "SP.Data.BomConfigListItem" },
+            "CierreMasterActivo": d.master ? "Si" : "No",
             "CierreSesionActivo": d.activo ? "Si" : "No",
+            "CierreInmediato": d.inmediato ? "Si" : "No",
+            "CierreGraciaMinutos": String(gracia),
             "CierreSesionManana": manana,
             "CierreSesionTarde": tarde,
             "AvisoCierreMinutos": String(minutos)
@@ -3070,7 +3088,10 @@ const SPApi = (function () {
                     || leida.manana !== manana
                     || leida.tarde !== tarde
                     || leida.minutos !== minutos
-                    || leida.activo !== !!d.activo) {
+                    || leida.activo !== !!d.activo
+                    || leida.master !== !!d.master
+                    || leida.inmediato !== !!d.inmediato
+                    || leida.gracia !== gracia) {
                     throw new Error("La relectura no coincide con lo guardado; "
                         + "vuelve a intentarlo.");
                 }

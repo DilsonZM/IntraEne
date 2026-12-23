@@ -63,15 +63,15 @@
     <link href="../lib/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
     <link href="../lib/sweetalert2/sweetalert2.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=17.47" rel="stylesheet">
+    <link href="../css/energia.css?v=17.50" rel="stylesheet">
     <!-- Estilos EXCLUSIVOS de esta vista. Se cargan solo aqui y todas las
          reglas van prefijadas con .rd- para que no alcancen al mapa, a los
          reportes ni a las demas paginas. -->
-    <link href="../css/registro-diario.css?v=17.47" rel="stylesheet">
+    <link href="../css/registro-diario.css?v=17.50" rel="stylesheet">
     <!-- Panel de administración. Solo esta vista lo carga. -->
-    <link href="../css/panel-admin.css?v=17.47" rel="stylesheet">
-    <link href="../css/panel-montaje.css?v=17.47" rel="stylesheet">
-    <link href="../css/confirmar.css?v=17.47" rel="stylesheet">
+    <link href="../css/panel-admin.css?v=17.50" rel="stylesheet">
+    <link href="../css/panel-montaje.css?v=17.50" rel="stylesheet">
+    <link href="../css/confirmar.css?v=17.50" rel="stylesheet">
 
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
     <link rel="alternate icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
@@ -80,7 +80,7 @@
          negro, por eso se usa un archivo RGB dedicado y no el favicon.
          Ruta relativa directa, sin redirecciones. El `?v=` lo versiona
          tools\subir-version.ps1 junto con el resto de los assets. -->
-    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.47">
+    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.50">
 
     <!-- ============================================================
          PWA — Sistema de Bombeo (instalable en tablet, celular y PC).
@@ -92,7 +92,7 @@
          al login, con lo que el manifiesto se ignora y la app se instala como
          un marcador sin ícono ni nombre.
          ============================================================ -->
-    <link rel="manifest" href="manifest-registro-diario.json?v=17.47" crossorigin="use-credentials">
+    <link rel="manifest" href="manifest-registro-diario.json?v=17.50" crossorigin="use-credentials">
     <meta name="theme-color" content="#00649E">
     <meta name="application-name" content="Sistema de Bombeo">
 
@@ -1143,20 +1143,20 @@
     <script src="../lib/jquery/jquery.min.js"></script>
     <script src="../lib/bootstrap/bootstrap.bundle.min.js"></script>
     <script src="../lib/sweetalert2/sweetalert2.all.min.js"></script>
-    <script src="../js/confirmar.js?v=17.47"></script>
+    <script src="../js/confirmar.js?v=17.50"></script>
     <!-- Three.js LOCAL. Se usa solo en el visor 3D de esta vista; ninguna
          otra pagina lo carga. Sin CDN: el sitio debe funcionar en la red
          corporativa sin salida a Internet. -->
     <script src="../lib/three/three.min.js"></script>
-    <script src="../js/config.js?v=17.47"></script>
-    <script src="../js/env.js?v=17.47"></script>
-    <script src="../js/montaje-core.js?v=17.47"></script>
-    <script src="../js/montaje-repo.js?v=17.47"></script>
-    <script src="../js/sharepoint-api.js?v=17.47"></script>
-    <script src="../js/panel-montaje.js?v=17.47"></script>
+    <script src="../js/config.js?v=17.50"></script>
+    <script src="../js/env.js?v=17.50"></script>
+    <script src="../js/montaje-core.js?v=17.50"></script>
+    <script src="../js/montaje-repo.js?v=17.50"></script>
+    <script src="../js/sharepoint-api.js?v=17.50"></script>
+    <script src="../js/panel-montaje.js?v=17.50"></script>
     <!-- Script EXCLUSIVO de esta vista. No lo carga ninguna otra página. -->
-    <script src="../js/registro-diario.js?v=17.47"></script>
+    <script src="../js/registro-diario.js?v=17.50"></script>
     <!-- Panel de administración. Depende de SPApi y de la vista. -->
-    <script src="../js/panel-admin.js?v=17.47"></script>
+    <script src="../js/panel-admin.js?v=17.50"></script>
 </body>
 </html>

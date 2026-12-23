@@ -1586,3 +1586,103 @@
     color: #0B4F5A;
 }
 .rd-admin-nota-tablet i { color: #00716D; margin-top: 2px; }
+
+/* ============================================================================
+   v17.48 — INTERRUPTOR MODERNO + ESTADO INACTIVO (Cambio de turno)
+   ----------------------------------------------------------------------------
+   Reutiliza el check existente (`#rd-cierre-activo`). La pista y la bola
+   son solo el aspecto; el control real sigue siendo el input nativo, con
+   `role=switch` y `aria-checked`, accesible con teclado.
+   ============================================================================ */
+
+.rd-admin-cierre-switch-fila {
+    display: flex; align-items: center; gap: 12px;
+    flex-wrap: wrap;
+}
+.rd-admin-cierre-switch-tit {
+    font-size: .92rem; font-weight: 700; color: #0F1B2D;
+    flex: 1 1 auto; min-width: 160px;
+}
+.rd-admin-switch {
+    position: relative; display: inline-flex; align-items: center;
+    cursor: pointer; flex: 0 0 auto;
+}
+.rd-admin-switch input {
+    position: absolute; opacity: 0; width: 1px; height: 1px;
+    margin: 0; pointer-events: none;
+}
+.rd-admin-switch-pista {
+    display: inline-flex; align-items: center;
+    width: 48px; height: 28px; padding: 2px;
+    border-radius: 999px;
+    background: #CBD5E1;
+    transition: background .18s ease;
+}
+.rd-admin-switch-bola {
+    display: block; width: 24px; height: 24px; border-radius: 50%;
+    background: #FFFFFF;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, .28);
+    transition: transform .18s ease;
+}
+.rd-admin-switch input:checked + .rd-admin-switch-pista { background: #00AFAA; }
+.rd-admin-switch input:checked + .rd-admin-switch-pista .rd-admin-switch-bola {
+    transform: translateX(20px);
+}
+.rd-admin-switch input:focus-visible + .rd-admin-switch-pista {
+    outline: 2px solid rgba(0, 175, 170, .5); outline-offset: 2px;
+}
+.rd-admin-switch-etq {
+    flex: 0 0 auto;
+    min-width: 34px; text-align: center;
+    font-size: .74rem; font-weight: 800; letter-spacing: .04em;
+    color: #64748B;
+}
+.rd-admin-cierre.is-inactivo .rd-admin-switch-etq { color: #94A3B8; }
+
+/* Estado textual debajo del interruptor */
+.rd-admin-cierre-estado {
+    margin: 2px 0 0;
+    display: inline-flex; align-items: center; gap: 7px;
+    font-size: .84rem; font-weight: 700;
+    color: #007F7B;
+}
+.rd-admin-cierre.is-inactivo .rd-admin-cierre-estado { color: #475569; }
+.rd-admin-cierre-dot {
+    width: 9px; height: 9px; border-radius: 50%;
+    background: #30903A;
+    box-shadow: 0 0 0 3px rgba(48, 144, 58, .16);
+    font-size: 0;
+}
+.rd-admin-cierre-explica {
+    margin: 0;
+    font-size: .78rem; line-height: 1.45; color: #5A6A78;
+}
+
+/* Campos inactivos: atenuados y no editables, conservando su valor */
+.rd-admin-cierre-grid.is-inactivo {
+    opacity: .58;
+}
+.rd-admin-cierre-grid.is-inactivo .rd-admin-campo input,
+.rd-admin-cierre-grid.is-inactivo .rd-admin-campo select {
+    cursor: not-allowed;
+    background: #F4F7F9;
+}
+.rd-admin-cierre-preview.is-inactivo { display: none; }
+
+/* v17.48 — secciones A-D del panel de cierre y estado bloqueado */
+.rd-admin-cierre-sec {
+    display: flex; flex-direction: column; gap: 8px;
+    padding: 14px;
+    border: 1px solid #E2E8EE; border-radius: 12px;
+    background: #FFFFFF;
+}
+.rd-admin-cierre-sec-tit {
+    margin: 0; font-size: .74rem; font-weight: 800;
+    letter-spacing: .05em; text-transform: uppercase; color: #64748B;
+}
+.rd-admin-cierre-switch-fila.is-bloqueado { opacity: .55; }
+.rd-admin-cierre-switch-fila.is-bloqueado .rd-admin-switch { pointer-events: none; }
+.rd-admin-cierre-diag p {
+    margin: 0 0 4px; font-size: .78rem; color: #475569; line-height: 1.4;
+}
+.rd-admin-cierre-diag p b { color: #0F1B2D; }
