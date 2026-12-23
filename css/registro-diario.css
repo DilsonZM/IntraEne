@@ -6547,3 +6547,172 @@ body.rd-drawer-abierto .rd-alerta,
     opacity: 0 !important;
     pointer-events: none !important;
 }
+
+/* ============================================================
+   AVISOS INFORMATIVOS TEMPORALES (v17.52)
+   ------------------------------------------------------------
+   Los cambios que NO son Down (Operativo, Standby, En proceso, otros)
+   aparecen como tarjetas breves que se cierran solas (5 s). Viven en un
+   contenedor propio abajo a la derecha, para no superponerse con la pila
+   Down (arriba) ni alterar su estado minimizado. No se guardan.
+   ============================================================ */
+.rd-alerta-temp {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 9998;
+    width: min(360px, calc(100vw - 32px));
+    max-height: 42vh;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    pointer-events: none;
+    background: transparent;
+    border: 0;
+    margin: 0;
+    padding: 0;
+}
+.rd-alerta-temp[hidden] { display: none; }
+.rd-alerta-temp.is-oculto {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+}
+.rd-alerta-caja-temp {
+    /* La X visible y la barra de progreso viven solo en el aviso temporal. */
+    padding-bottom: 12px;
+}
+.rd-alerta-temp .rd-alerta-cerrar {
+    display: inline-flex;
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: #7A8696;
+    font-size: 1.1rem;
+    line-height: 1;
+    cursor: pointer;
+}
+.rd-alerta-temp .rd-alerta-cerrar:hover { background: #F4F7F9; color: #334155; }
+.rd-alerta-temp .rd-alerta-cerrar:focus-visible { outline: 2px solid #00649E; outline-offset: 1px; }
+.rd-alerta-caja-temp {
+    position: relative;
+    flex: 0 0 auto;
+    display: block;
+    padding: 11px 44px 13px 12px;
+    border: 1px solid #E6ECF1;
+    border-left: 4px solid #7A8696;
+    border-radius: 11px;
+    background: #FFFFFF;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, .13), 0 1px 3px rgba(15, 23, 42, .07);
+    pointer-events: auto;
+    overflow: hidden;
+    animation: rdNotifEntra .2s cubic-bezier(.22, 1, .36, 1) both;
+}
+.rd-alerta-caja-temp[data-estado="standby"] { border-left-color: #E8B900; }
+.rd-alerta-caja-temp[data-estado="operativo"] { border-left-color: #30903A; }
+.rd-alerta-caja-temp[data-estado="proceso"] { border-left-color: #00649E; }
+.rd-alerta-caja-temp[data-estado="otro"] { border-left-color: #7A8696; }
+.rd-alerta-caja-temp[data-estado="proceso"] .rd-alerta-ico { background: #E0EDF7; color: #0B4E7A; }
+.rd-alerta-caja-temp[data-estado="proceso"] .rd-alerta-tit { color: #0B4E7A; }
+/* Barra de progreso: dura lo mismo que el temporizador de la tarjeta. */
+.rd-alerta-caja-temp .rd-alerta-progreso {
+    display: block;
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 3px;
+    width: 100%;
+    background: #30903A;
+    transform-origin: left center;
+    animation-name: rdAlertaProg;
+    animation-timing-function: linear;
+    animation-fill-mode: forwards;
+    pointer-events: none;
+}
+.rd-alerta-caja-temp[data-estado="standby"] .rd-alerta-progreso { background: #E8B900; }
+.rd-alerta-caja-temp[data-estado="operativo"] .rd-alerta-progreso { background: #30903A; }
+.rd-alerta-caja-temp[data-estado="proceso"] .rd-alerta-progreso { background: #00649E; }
+.rd-alerta-caja-temp[data-estado="otro"] .rd-alerta-progreso { background: #7A8696; }
+@keyframes rdAlertaProg {
+    from { transform: scaleX(1); }
+    to { transform: scaleX(0); }
+}
+/* Los avisos temporales nunca se muestran fuera de matriz ni sobre capas. */
+html:not([data-modo="matriz"]) .rd-alerta-temp,
+body.rd-modal-abierto .rd-alerta-temp,
+body.rd-drawer-abierto .rd-alerta-temp {
+    display: none !important;
+}
+@media (max-width: 640px) {
+    .rd-alerta-temp { right: 10px; left: 10px; bottom: 10px; width: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .rd-alerta-caja-temp { animation: none; }
+    .rd-alerta-caja-temp .rd-alerta-progreso { animation: none; }
+}
+
+/* ============================================================
+   BOTÓN «MARCAR TODAS COMO VISTAS» (v17.52)
+   ============================================================ */
+.rd-alerta-todas {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 30px;
+    padding: 0 10px;
+    border: 1px solid #D6DEE4;
+    border-radius: 999px;
+    background: #FFFFFF;
+    color: #0F1B2D;
+    font: inherit;
+    font-size: .66rem;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background .16s ease, border-color .16s ease;
+}
+.rd-alerta-todas[hidden] { display: none; }
+.rd-alerta-todas i { font-size: .62rem; color: #00649E; }
+.rd-alerta-todas:hover { background: #F4F7F9; border-color: #94A3B8; }
+.rd-alerta-todas:focus-visible { outline: 2px solid #00649E; outline-offset: 1px; }
+@media (pointer: coarse) {
+    .rd-alerta-todas { min-height: 44px; padding: 0 12px; }
+}
+
+/* v17.52: nota de estado posterior en la tarjeta Down (bomba recuperada). */
+.rd-alerta-posterior {
+    margin: 5px 0 0;
+    padding: 2px 8px;
+    display: inline-block;
+    border-radius: 999px;
+    background: #F0FDF4;
+    color: #166534;
+    font-size: .64rem;
+    font-weight: 700;
+}
+
+/* v17.52: encabezado con botón de confirmación masiva. */
+.rd-alerta-head {
+    gap: 6px;
+    padding: 5px 6px 5px 11px;
+    flex-wrap: nowrap;
+    max-width: 100%;
+}
+.rd-alerta-todas { order: 0; }
+.rd-alerta-min { order: 1; }

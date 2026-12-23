@@ -8544,6 +8544,29 @@
     var notifEstado = { pendientes: [], atendidas: [] };
     var notifCargadoPara = null;     // login con el que se hidrato el estado
 
+    /* v17.52 — CLASIFICACIÓN DE AVISOS.
+       Solo un evento con estado NUEVO Down queda ANCLADO en la pila
+       persistente y exige confirmación. Cualquier otro estado (Operativo,
+       Standby, En proceso, sin estado...) es un aviso INFORMATIVO temporal:
+       se muestra unos segundos y desaparece, sin almacenarse. */
+    function notifClaseDe(ev) {
+        var c = String((ev && ev.clase) || "").toLowerCase();
+        if (c === "down") return "down";
+        /* Defensa: si no trae clase pero el estado normaliza a down. */
+        try {
+            var n = normalizarEstado(ev && ev.estado);
+            if (n === "down") return "down";
+            if (n === "en proceso") return "proceso";
+        } catch (e) { /* sin normalizador no se reclasifica */ }
+        return c === "standby" ? "standby"
+            : c === "operativo" ? "operativo"
+                : c === "proceso" ? "proceso" : "otro";
+    }
+
+    function notifEsDown(ev) {
+        return notifClaseDe(ev) === "down";
+    }
+
     /* Login del usuario autenticado (clave de la persistencia). */
     function loginNotif() {
         var login = String(estado.loginName || "").trim().toLowerCase();
@@ -8576,8 +8599,18 @@
         try { bruto = window.localStorage.getItem(clave); } catch (e) { bruto = null; }
         var datos = null;
         try { datos = bruto ? JSON.parse(bruto) : null; } catch (e) { datos = null; }
+        var cargados = (datos && Array.isArray(datos.pendientes)) ? datos.pendientes : [];
+        /* v17.52 — MIGRACIÓN IDEMPOTENTE. En la v17.51 se guardaban como
+           pendientes TODOS los estados (Operativo, Standby...). Ahora solo los
+           Down quedan anclados. Se retiran de la pila los demás SIN perder el
+           historial de atendidas ni tocar la bitácora de SharePoint. Es
+           idempotente: en una segunda carga no queda nada que filtrar. */
+        var soloDown = cargados.filter(function (n) {
+            return notifClaseDe(n) === "down";
+        });
+        var huboMigracion = soloDown.length !== cargados.length;
         notifEstado = {
-            pendientes: (datos && Array.isArray(datos.pendientes)) ? datos.pendientes : [],
+            pendientes: soloDown,
             atendidas: (datos && Array.isArray(datos.atendidas)) ? datos.atendidas : []
         };
         /* Tope defensivo: nunca crece sin control en la tablet. */
@@ -8585,6 +8618,9 @@
             notifEstado.atendidas = notifEstado.atendidas.slice(-500);
         }
         notifCargadoPara = loginNotif();
+        if (huboMigracion) {
+            try { notifGuardar(); } catch (e) { /* la pila ya quedó limpia en memoria */ }
+        }
         return notifEstado;
     }
 
@@ -8622,7 +8658,7 @@
             linea: linea,
             previo: String(ev.previo || ""),
             estado: String(ev.estado || ""),
-            clase: String(ev.clase || "otro"),
+            clase: notifClaseDe(ev),
             motivo: String(ev.motivo || ""),
             cuando: String(ev.cuando || ""),
             usuario: String(ev.tecnico || ""),
@@ -8630,9 +8666,12 @@
         };
     }
 
-    /* Agrega un evento a la pila. Devuelve true si entro como nueva. */
+    /* Agrega un evento a la pila PERSISTENTE. v17.52: SOLO los Down quedan
+       anclados; el resto se gestiona con avisos temporales (no se guarda).
+       Devuelve true si entro como nueva. */
     function notifAgregar(ev) {
         if (!ev) return false;
+        if (!notifEsDown(ev)) return false;
         notifAsegurarCargado();
         var n = notifDeEvento(ev);
         if (!n.id || n.id === "loc-") return false;
@@ -8666,6 +8705,41 @@
                 timeZone: "America/Bogota"
             });
         } catch (e) { return String(iso || ""); }
+    }
+
+    /* v17.52 — ESTADO POSTERIOR DE LA BOMBA. Si después del evento Down la
+       misma bomba tiene un evento MÁS RECIENTE en la bitácora (por ejemplo
+       vuelve a Operativo), se devuelve su etiqueta para anotar en la tarjeta
+       que la falla pudo superarse. El Down NO se elimina: la confirmación es
+       la lectura del evento, no la resolución de la falla. */
+    function notifPosteriorDe(n) {
+        if (!n || !n.bomba) return null;
+        var tDown = instanteDeBit(n.cuando);
+        var mejor = null;
+        (bitEventos || []).forEach(function (e) {
+            if (String(e.bomba || "") !== String(n.bomba)) return;
+            var id = Number(e.itemId) || 0;
+            if (id && n.itemId && id === Number(n.itemId)) return;   // el propio Down
+            var t = instanteDeBit(e.cuando);
+            /* Posterior por hora; a igual hora, por Id mayor. */
+            if (tDown && t && t < tDown) return;
+            if (tDown && t && t === tDown) {
+                if (!n.itemId || !id || id <= Number(n.itemId)) return;
+            }
+            if (!mejor) { mejor = e; return; }
+            var tm = instanteDeBit(mejor.cuando);
+            if ((t || 0) > (tm || 0)
+                || ((t || 0) === (tm || 0) && id > (Number(mejor.itemId) || 0))) {
+                mejor = e;
+            }
+        });
+        if (!mejor) return null;
+        /* Solo interesa si el estado posterior es DISTINTO de Down. */
+        if (notifClaseDe(mejor) === "down") return null;
+        return {
+            etiqueta: etiquetaEstado(mejor.estado || ""),
+            cuando: String(mejor.cuando || "")
+        };
     }
 
     /* Tarjeta HTML de UNA notificacion (flotante, estilo SweetAlert2).
@@ -8714,6 +8788,11 @@
             + (trans ? '  <div class="rd-alerta-det">' + trans + '</div>' : '')
             /* Motivo, cuando existe. */
             + (motivo ? '  <p class="rd-alerta-motivo">' + escapar(motivo) + '</p>' : '')
+            /* v17.52: estado posterior de la misma bomba, si existe. */
+            + (n.__posterior
+                ? '  <p class="rd-alerta-posterior">Ahora: '
+                    + escapar(n.__posterior.etiqueta) + '</p>'
+                : '')
             /* Usuario + boton Entendido en la misma fila. */
             + '  <div class="rd-alerta-f4">'
             + '    <span class="rd-alerta-meta">' + escapar(usuario) + '</span>'
@@ -8760,10 +8839,24 @@
         panel.style.maxHeight = alto + "px";
     }
 
+    /* v17.52: los avisos temporales viven en un contenedor propio, abajo a la
+       derecha, para no superponerse con la pila Down (arriba) ni con el
+       historial. Se apilan desde abajo; nunca cubren toda la pantalla. */
+    function notifTempAjustarTop() {
+        var cont = document.getElementById("rd-alerta-temp");
+        if (!cont) return;
+        var alto = Math.max(140, Math.floor(window.innerHeight * 0.42));
+        cont.style.maxHeight = alto + "px";
+    }
+
     /* Comportamiento de la pila, leído de CONFIG.notificacionesMonitoreo.
        Si el bloque no existe se usan los valores aprobados. */
     function cfgNotif() {
         var c = (window.CONFIG && CONFIG.notificacionesMonitoreo) || {};
+        var tempMs = Number(c.temporalesMs);
+        if (!Number.isFinite(tempMs) || tempMs < 1000) tempMs = 5000;
+        var maxTemp = Number(c.maxTemporales);
+        if (!Number.isFinite(maxTemp) || maxTemp < 1) maxTemp = 4;
         return {
             persistentes: c.persistentes !== false,
             cierreAutomatico: c.cierreAutomatico === true,
@@ -8772,7 +8865,9 @@
                 ? "ascendente" : "descendente",
             persistenciaPorUsuario: c.persistenciaPorUsuario !== false,
             animacionEntradaMs: Number(c.animacionEntradaMs) || 250,
-            animacionSalidaMs: Number(c.animacionSalidaMs) || 180
+            animacionSalidaMs: Number(c.animacionSalidaMs) || 180,
+            temporalesMs: tempMs,
+            maxTemporales: Math.floor(maxTemp)
         };
     }
 
@@ -8794,11 +8889,12 @@
        minimizada seguían flotando sobre Reportar estado, Horas operativas y
        por encima del fondo del menú lateral (z-index 9999 vs 60).
 
-       `puedeMostrarNotificacionesOperativas()` es la ÚNICA autoridad: si
-       alguna condición deja de cumplirse, `sincronizarVisibilidadNotificaciones()`
-       oculta TODO el componente (tarjetas, burbuja, contador) sin borrar las
-       pendientes. Ninguna actualización asíncrona o temporizador puede volver
-       a mostrarlo fuera de matriz.
+       `puedeMostrarNotificacionesOperativas()` es la ÚNICA autoridad para la
+       PILA PERSISTENTE de Down. v17.52: el contador y la pila contabilizan
+       EXCLUSIVAMENTE las notificaciones Down sin confirmar; los avisos
+       informativos (Operativo, Standby, En proceso, otros) tienen su propia
+       compuerta `puedeMostrarAvisosTemporales()`, que NO exige que existan
+       Down pendientes.
 
        Las pendientes y su estado (minimizado/expandido) NO se alteran: al
        volver a matriz reaparecen tal cual. */
@@ -8807,7 +8903,7 @@
         if (estado.modo !== "matriz") return false;
         /* 2. Alertas visuales habilitadas por el operador. */
         if (!alertasActivas) return false;
-        /* 3. Hay notificaciones pendientes. */
+        /* 3. Hay notificaciones Down pendientes. */
         if (!notifEstado.pendientes || !notifEstado.pendientes.length) return false;
         /* 4. El menú lateral debe estar CERRADO. */
         if (drawerEstaAbierto()) return false;
@@ -8871,6 +8967,9 @@
             panel.setAttribute("aria-hidden", "true");
             panel.classList.add("is-oculto");
         }
+        /* v17.52: los avisos temporales tienen su propia compuerta (no exige
+           Down pendientes) y se sincronizan junto con la pila. */
+        try { notifTempSincronizar(); } catch (e) { /* nunca rompe la sincronizacion */ }
     }
 
     /* Repinta la pila: contador, tarjetas y visibilidad.
@@ -8887,6 +8986,9 @@
             panel.hidden = true;
             lista.innerHTML = "";
             notifPintados = Object.create(null);
+            /* v17.52: el botón masivo se oculta con el contador en 0. */
+            var btnTodasVacio = panel.querySelector("[data-rd-alerta-todas]");
+            if (btnTodasVacio) btnTodasVacio.hidden = true;
             return;
         }
         /* Mas reciente arriba: la que llega toma el primer lugar. */
@@ -8900,11 +9002,22 @@
         orden.forEach(function (n) {
             n.__nueva = !notifPintados[n.id];
             notifPintados[n.id] = true;
+            /* v17.52: si la bomba volvió a cambiar DESPUÉS del Down, se anota
+               en la tarjeta para que el operador sepa que la falla pudo
+               resolverse; el Down sigue pendiente hasta su confirmación. */
+            n.__posterior = notifPosteriorDe(n);
         });
         lista.innerHTML = orden.map(notifTarjetaHtml).join("");
         var cont = $("[data-rd-alerta-contador]");
         if (cont) {
-            cont.textContent = "Notificaciones pendientes (" + orden.length + ")";
+            cont.textContent = "Down pendientes (" + orden.length + ")";
+        }
+        /* v17.52: botón «Marcar todas como vistas» con la cantidad. */
+        var btnTodas = panel.querySelector("[data-rd-alerta-todas]");
+        if (btnTodas) {
+            btnTodas.hidden = false;
+            var nTxt = panel.querySelector("[data-rd-alerta-todas-n]");
+            if (nTxt) nTxt.textContent = String(orden.length);
         }
         /* La VISIBILIDAD no se decide aquí: la autoridad es
            `puedeMostrarNotificacionesOperativas()`. Se pinta el contenido y
@@ -8922,8 +9035,7 @@
 
     /* Accion del operador sobre UNA notificacion. `id` = id estable.
        Se anima la salida (200 ms) y despues se retira del DOM. */
-    function notifConfirmar(id) {
-        var tarjeta = null;
+    function notifConfirmar(id) {        var tarjeta = null;
         try {
             tarjeta = document.querySelector('[data-notif-id="'
                 + String(id).replace(/"/g, '\\"') + '"]');
@@ -8949,6 +9061,217 @@
         return true;
     }
 
+    /* ============================================================
+       CONFIRMACIÓN MASIVA DE DOWN PENDIENTES (v17.52)
+       ------------------------------------------------------------
+       Una sola operación: toma los ids pendientes de ESE instante, los marca
+       como atendidos, guarda una vez y repinta. NO simula clics individuales
+       ni llama `notifConfirmar()` en un bucle. Una notificación que llegue
+       durante la operación no está en la instantánea y permanece pendiente. */
+    function notifConfirmarTodas() {
+        notifAsegurarCargado();
+        var ids = notifEstado.pendientes.map(function (n) { return n.id; });
+        if (!ids.length) return 0;
+        notifEstado.pendientes = [];
+        ids.forEach(function (id) {
+            if (notifEstado.atendidas.indexOf(id) === -1) notifEstado.atendidas.push(id);
+            delete notifPintados[id];
+        });
+        if (notifEstado.atendidas.length > 500) {
+            notifEstado.atendidas = notifEstado.atendidas.slice(-500);
+        }
+        notifGuardar();
+        notifPintar();
+        return ids.length;
+    }
+
+    /* ============================================================
+       AVISOS INFORMATIVOS TEMPORALES (v17.52)
+       ------------------------------------------------------------
+       Los cambios que NO son Down (Operativo, Standby, En proceso, otros) se
+       muestran como tarjetas flotantes breves que desaparecen solas. NO se
+       anclan, NO incrementan el contador de Down, NO se guardan en
+       localStorage y NO reaparecen al recargar. Conviven con la pila Down:
+       el panel Down es persistente y estos avisos viven en un contenedor
+       aparte para no superponerse ni alterar su estado minimizado. */
+    var notifTemp = [];               // { id, html, timer, saliendo }
+
+    function notifTempContenedor() {
+        return document.getElementById("rd-alerta-temp");
+    }
+
+    /* Un aviso temporal solo se muestra si la vista está despejada. Usa la
+       misma compuerta que la pila Down, pero SIN exigir que existan Down
+       pendientes (esa era la limitación que se corrige en v17.52). */
+    function puedeMostrarAvisosTemporales() {
+        if (estado.modo !== "matriz") return false;
+        if (!alertasActivas) return false;
+        if (drawerEstaAbierto()) return false;
+        if (hayModalAbierto()) return false;
+        if (cierre.vencido) return false;
+        var bloq = document.getElementById("rd-bloqueo");
+        if (bloq && !bloq.hidden) return false;
+        var cortina = document.getElementById("rd-cortina");
+        if (cortina && !cortina.hidden) return false;
+        var admin = document.getElementById("rd-admin-modal");
+        if (admin && !admin.hidden) return false;
+        return true;
+    }
+
+    /* Tarjeta HTML de un aviso temporal: mismo lenguaje visual que la tarjeta
+       Down (bomba, tajo, línea, hora, transición, motivo, técnico) pero SIN
+       botón Entendido y CON una barra de progreso de su duración. */
+    function notifTempTarjetaHtml(n, duracionMs) {
+        var clase = n.clase === "standby" ? "standby"
+            : n.clase === "operativo" ? "operativo"
+                : n.clase === "proceso" ? "proceso" : "otro";
+        var estadoNuevo = etiquetaEstado(n.estado || "");
+        var titulo = clase === "standby" ? "Bomba en Standby"
+            : clase === "operativo" ? "Bomba operativa"
+                : clase === "proceso" ? "Bomba en proceso"
+                    : "Cambio de estado";
+        var ubi = [];
+        if (n.tajo) ubi.push(nombreTajo(n.tajo));
+        if (n.linea) ubi.push(n.linea);
+        var motivo = String(n.motivo || "").trim();
+        var usuario = String(n.usuario || "").split("(")[0].trim();
+        var trans = "";
+        if (n.previo) {
+            trans = '<span class="rd-alerta-prev">' + escapar(etiquetaEstado(n.previo))
+                + '</span><span class="rd-alerta-arrow" aria-hidden="true">&rarr;</span>'
+                + '<span>' + escapar(estadoNuevo) + '</span>';
+        } else if (estadoNuevo) {
+            trans = '<span class="rd-alerta-prev">Estado:</span> '
+                + '<span>' + escapar(estadoNuevo) + '</span>';
+        }
+        return ''
+            + '<article class="rd-alerta-caja rd-alerta-caja-temp"'
+            + '         data-notif-temp-id="' + escapar(n.id) + '"'
+            + '         data-estado="' + clase + '" role="group"'
+            + '         aria-label="' + escapar(titulo + " " + n.bomba) + '">'
+            + '  <button type="button" class="rd-alerta-cerrar" data-notif-temp-cerrar'
+            + '          aria-label="Cerrar aviso"><i class="fas fa-times" aria-hidden="true"></i></button>'
+            + '  <div class="rd-alerta-f1">'
+            + '    <span class="rd-alerta-ico" aria-hidden="true">' + icoAlerta(clase) + '</span>'
+            + '    <span class="rd-alerta-tit">' + escapar(titulo) + '</span>'
+            + '    <span class="rd-alerta-hora">' + escapar(notifFechaCorta(n.cuando)) + '</span>'
+            + '  </div>'
+            + '  <p class="rd-alerta-eq">' + escapar(n.bomba) + '</p>'
+            + (ubi.length ? '  <p class="rd-alerta-ubi">' + escapar(ubi.join(" · ")) + '</p>' : '')
+            + (trans ? '  <div class="rd-alerta-det">' + trans + '</div>' : '')
+            + (motivo ? '  <p class="rd-alerta-motivo">' + escapar(motivo) + '</p>' : '')
+            + (usuario ? '  <div class="rd-alerta-f4"><span class="rd-alerta-meta">'
+                + escapar(usuario) + '</span></div>' : '')
+            + '  <span class="rd-alerta-progreso" style="animation-duration:'
+            + Number(duracionMs) + 'ms" aria-hidden="true"></span>'
+            + '</article>';
+    }
+
+    /* Pinta/actualiza el contenedor temporal de forma INCREMENTAL: solo añade
+       las tarjetas nuevas y retira las cerradas. Rehacer todo el innerHTML
+       reiniciaría la animación de la barra de progreso de las que ya están. */
+    function notifTempPintar() {
+        var cont = notifTempContenedor();
+        if (!cont) return;
+        var vivas = notifTemp.filter(function (t) { return !t.saliendo; });
+        if (!vivas.length) { cont.innerHTML = ""; cont.hidden = true; return; }
+        /* Retira nodos que ya no están en la lista. */
+        var ids = Object.create(null);
+        vivas.forEach(function (t) { ids[t.id] = true; });
+        Array.prototype.slice.call(cont.children).forEach(function (nodo) {
+            var id = nodo.getAttribute("data-notif-temp-id") || "";
+            if (!ids[id]) nodo.remove();
+        });
+        /* Añade las que faltan, respetando el orden de llegada (antiguas
+           arriba, nuevas abajo). No re-crea las existentes. */
+        vivas.forEach(function (t) {
+            if (cont.querySelector('[data-notif-temp-id="' + t.id.replace(/"/g, '\\"') + '"]')) return;
+            var tmp = document.createElement("div");
+            tmp.innerHTML = t.html;
+            var nodo = tmp.firstElementChild;
+            if (nodo) cont.appendChild(nodo);
+        });
+        cont.hidden = !puedeMostrarAvisosTemporales();
+        if (!cont.hidden) notifTempAjustarTop();
+    }
+
+    /* Sincroniza visibilidad de los avisos temporales (sin borrarlos: si se
+       ocultan por menú/modal, al reanudar siguen su temporizador vivo). */
+    function notifTempSincronizar() {
+        var cont = notifTempContenedor();
+        if (!cont) return;
+        var hay = notifTemp.some(function (t) { return !t.saliendo; });
+        if (!hay) { cont.hidden = true; return; }
+        var permitido = puedeMostrarAvisosTemporales();
+        cont.hidden = !permitido;
+        cont.classList.toggle("is-oculto", !permitido);
+        if (permitido && typeof notifTempAjustarTop === "function") notifTempAjustarTop();
+    }
+
+    /* Retira un aviso temporal (por su id o por cierre del operador).
+       Si la tarjeta está en el DOM, se anima su salida antes de quitarla. */
+    function notifTempRetirar(id) {
+        var idx = -1;
+        for (var i = 0; i < notifTemp.length; i++) {
+            if (notifTemp[i].id === id) { idx = i; break; }
+        }
+        if (idx === -1) return false;
+        var t = notifTemp[idx];
+        if (t.timer) { clearTimeout(t.timer); t.timer = 0; }
+        notifTemp.splice(idx, 1);
+        var nodo = null;
+        try {
+            nodo = document.querySelector(
+                '[data-notif-temp-id="' + String(id).replace(/"/g, '\\"') + '"]');
+        } catch (e) { nodo = null; }
+        if (nodo && !nodo.classList.contains("is-saliendo")) {
+            nodo.classList.add("is-saliendo");
+            var ms = cfgNotif().animacionSalidaMs;
+            setTimeout(function () {
+                try { nodo.remove(); } catch (e) { /* ya retirada */ }
+                notifTempPintar();
+            }, ms + 30);
+        } else {
+            notifTempPintar();
+        }
+        return true;
+    }
+
+    /* Agrega un aviso informativo temporal. Desaparece solo tras la duración
+       configurada. `n` es el shape de notificación ya normalizado.
+       Una ráfaga de varios eventos se apila en la cola visual (con scroll
+       interno del contenedor): no se descarta ninguno ni cubre la pantalla. */
+    function notifTempAgregar(n) {
+        if (!n || !n.id) return false;
+        if (notifEsDown(n)) return false;            // Down va a la pila anclada
+        if (notifYaAtendida(n.id)) return false;
+        /* Un evento informativo recibido en OTRA vista no se muestra atrasado
+           al volver (no es un pendiente): solo se avisa en el momento. */
+        if (!puedeMostrarAvisosTemporales()) return false;
+        if (notifTemp.some(function (t) { return t.id === n.id; })) return false;
+        var cfg = cfgNotif();
+        var reg = { id: n.id, html: notifTempTarjetaHtml(n, cfg.temporalesMs), timer: 0, saliendo: false };
+        notifTemp.push(reg);
+        notifTempPintar();
+        reg.timer = setTimeout(function () { notifTempRetirar(reg.id); }, cfg.temporalesMs + 50);
+        return true;
+    }
+
+    /* Delegación de clics de los avisos temporales (una sola vez). */
+    function notifTempEnlazar() {
+        var cont = notifTempContenedor();
+        if (!cont || cont.__rdTemp) return;
+        cont.__rdTemp = true;
+        cont.addEventListener("click", function (ev) {
+            var objetivo = ev.target;
+            if (objetivo.closest && objetivo.closest("[data-notif-temp-cerrar]")) {
+                ev.stopPropagation();
+                var tarjeta = objetivo.closest("[data-notif-temp-id]");
+                if (tarjeta) notifTempRetirar(tarjeta.getAttribute("data-notif-temp-id"));
+            }
+        });
+    }
+
     /* Delegacion de clics de la pila (una sola vez). */
     function notifEnlazar() {
         var panel = document.getElementById("rd-alerta");
@@ -8959,6 +9282,13 @@
             var objetivo = ev.target;
             var tarjeta = objetivo.closest ? objetivo.closest("[data-notif-id]") : null;
 
+            /* v17.52: «Marcar todas como vistas» — confirmación masiva en una
+               sola operación (sin simular clics individuales). */
+            if (objetivo.closest && objetivo.closest("[data-rd-alerta-todas]")) {
+                ev.stopPropagation();
+                notifConfirmarTodas();
+                return;
+            }
             /* X: cierra solo esa notificacion. */
             if (objetivo.closest && objetivo.closest("[data-notif-cerrar]")) {
                 ev.stopPropagation();
@@ -9106,26 +9436,33 @@
            —el síntoma exacto de «se bloquea al pasar a Operativo»—. Aquí se
            contiene: el historial y la matriz ya están pintados. */
         try {
-            /* Solo Reporte Base Monitoreo es dueño de estos avisos. En otra
-               vista NO suena ni se pinta nada; los eventos igual quedan en
-               `idsNotificados`/bitácora como procesados. `notifAgregar` se
-               registra SIEMPRE (el operador verá las pendientes al volver),
-               pero el sonido y el repintado solo ocurren en matriz. */
-            /* v17.51: el sonido y la alerta visual son INDEPENDIENTES, y el
-               sonido exige además que la vista matriz esté realmente
-               despejada (sin menú lateral, modal, administración, bloqueo ni
-               transición). `puedeSonarAlertaOperativa()` concentra esa regla;
-               `puedeMostrarNotificacionesOperativas()` decide la visibilidad. */
+            /* v17.52 — CLASIFICACIÓN:
+                 · DOWN  → pila PERSISTENTE anclada (exige confirmación).
+                 · resto → aviso INFORMATIVO temporal (5 s, sin guardar).
+               Solo Reporte Base Monitoreo es dueño de estos avisos: el sonido
+               y las alertas visuales exigen la vista despejada. Si el evento
+               llega en otra vista, el Down se guarda pendiente (para verlo al
+               volver) y el informativo se registra en la bitácora pero NO se
+               muestra atrasado. */
             var enMatriz = estado.modo === "matriz";
             if (puedeSonarAlertaOperativa()) sonarAlerta(critico.clase);
-            /* Cada evento entra como una notificacion INDEPENDIENTE y
-               PERSISTENTE. Una nueva nunca reemplaza a la anterior. Se
-               registra SIEMPRE (también con alertas visuales apagadas o desde
-               otra vista): la preferencia visual solo controla su pintado. */
             notifAsegurarCargado();
-            nuevos.forEach(function (e) { notifAgregar(e); });
-            if (enMatriz) notifPintar();
-            else sincronizarVisibilidadNotificaciones();
+            var downNuevos = 0;
+            var infoNuevos = [];
+            nuevos.forEach(function (e) {
+                if (notifEsDown(e)) {
+                    if (notifAgregar(e)) downNuevos++;
+                } else {
+                    infoNuevos.push(e);
+                }
+            });
+            /* Avisos informativos: solo se muestran en el momento si la vista
+               está despejada. Nunca se guardan ni se reproducen al volver. */
+            if (enMatriz) {
+                if (downNuevos > 0 || (notifEstado.pendientes || []).length) notifPintar();
+                infoNuevos.forEach(function (e) { notifTempAgregar(notifDeEvento(e)); });
+            }
+            sincronizarVisibilidadNotificaciones();
         } catch (error) {
             console.warn("[Registro diario] Aviso de cambio no mostrado: "
                 + ((error && error.message) || error));
@@ -9182,6 +9519,8 @@
 
         /* Pila de notificaciones persistentes (Etapa 4). */
         notifEnlazar();
+        /* v17.52: avisos informativos temporales (cierre con la X). */
+        notifTempEnlazar();
 
         /* Desbloqueo del hardware de audio. En tablets con Edge/Chrome el
            contexto nace `suspended` y solo se activa con un gesto REAL:
@@ -16143,6 +16482,11 @@
             };
         },
         notificacionesConfirmar: notifConfirmar,
+        notificacionesConfirmarTodas: notifConfirmarTodas,
+        notificacionesTemp: function () {
+            return notifTemp.filter(function (t) { return !t.saliendo; }).map(function (t) { return t.id; });
+        },
+        notificacionesTempAgregar: notifTempAgregar,
         notificacionesIniciar: notifIniciar,
         /* Integrales del panel contextual de montaje/desmontaje. */
         modalEstadoAbierto: function () {

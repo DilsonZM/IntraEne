@@ -278,7 +278,13 @@ const CONFIG = {
         orden: "descendente",         // la mas reciente arriba
         persistenciaPorUsuario: true, // clave local asociada al login
         animacionEntradaMs: 250,
-        animacionSalidaMs: 180
+        animacionSalidaMs: 180,
+        /* v17.52: los avisos INFORMATIVOS (Operativo, Standby, En proceso u
+           otro estado distinto de Down) son popups temporales que desaparecen
+           solos. Solo los Down quedan anclados y requieren confirmacion.
+           La duracion de los informativos vive aqui, en un solo lugar. */
+        temporalesMs: 5000,
+        maxTemporales: 4              // maximo de avisos informativos a la vez
     },
 
     sync: {

@@ -63,15 +63,15 @@
     <link href="../lib/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
     <link href="../lib/sweetalert2/sweetalert2.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=17.51" rel="stylesheet">
+    <link href="../css/energia.css?v=17.52" rel="stylesheet">
     <!-- Estilos EXCLUSIVOS de esta vista. Se cargan solo aqui y todas las
          reglas van prefijadas con .rd- para que no alcancen al mapa, a los
          reportes ni a las demas paginas. -->
-    <link href="../css/registro-diario.css?v=17.51" rel="stylesheet">
+    <link href="../css/registro-diario.css?v=17.52" rel="stylesheet">
     <!-- Panel de administración. Solo esta vista lo carga. -->
-    <link href="../css/panel-admin.css?v=17.51" rel="stylesheet">
-    <link href="../css/panel-montaje.css?v=17.51" rel="stylesheet">
-    <link href="../css/confirmar.css?v=17.51" rel="stylesheet">
+    <link href="../css/panel-admin.css?v=17.52" rel="stylesheet">
+    <link href="../css/panel-montaje.css?v=17.52" rel="stylesheet">
+    <link href="../css/confirmar.css?v=17.52" rel="stylesheet">
 
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
     <link rel="alternate icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
@@ -80,7 +80,7 @@
          negro, por eso se usa un archivo RGB dedicado y no el favicon.
          Ruta relativa directa, sin redirecciones. El `?v=` lo versiona
          tools\subir-version.ps1 junto con el resto de los assets. -->
-    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.51">
+    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.52">
 
     <!-- ============================================================
          PWA — Sistema de Bombeo (instalable en tablet, celular y PC).
@@ -92,7 +92,7 @@
          al login, con lo que el manifiesto se ignora y la app se instala como
          un marcador sin ícono ni nombre.
          ============================================================ -->
-    <link rel="manifest" href="manifest-registro-diario.json?v=17.51" crossorigin="use-credentials">
+    <link rel="manifest" href="manifest-registro-diario.json?v=17.52" crossorigin="use-credentials">
     <meta name="theme-color" content="#00649E">
     <meta name="application-name" content="Sistema de Bombeo">
 
@@ -987,10 +987,14 @@
          con «Entendido»: no hay autocierre.
          ================================================================ -->
     <aside class="rd-alerta" id="rd-alerta" hidden
-           aria-label="Notificaciones pendientes">
+           aria-label="Notificaciones Down pendientes">
         <header class="rd-alerta-head">
             <i class="fas fa-bell rd-alerta-campana" aria-hidden="true"></i>
-            <span class="rd-alerta-contador" data-rd-alerta-contador>Notificaciones pendientes</span>
+            <span class="rd-alerta-contador" data-rd-alerta-contador>Down pendientes</span>
+            <button type="button" class="rd-alerta-todas" data-rd-alerta-todas
+                    aria-label="Marcar todas como vistas" title="Marcar todas como vistas">
+                <i class="fas fa-check-double" aria-hidden="true"></i><span data-rd-alerta-todas-n>0</span>
+            </button>
             <button type="button" class="rd-alerta-min" data-rd-alerta-min
                     aria-label="Minimizar notificaciones" aria-expanded="true"
                     title="Minimizar">
@@ -999,6 +1003,12 @@
         </header>
         <div class="rd-alerta-lista" data-rd-alerta-lista></div>
     </aside>
+
+    <!-- Avisos TEMPORALES (v17.52): cambios informativos (Operativo, Standby,
+         En proceso, otros) que no requieren confirmación. Se muestran unos
+         segundos y desaparecen solos; nunca se almacenan. -->
+    <div class="rd-alerta-temp" id="rd-alerta-temp" hidden
+         aria-live="polite" aria-label="Avisos de cambio de estado"></div>
 
     </main>
 
@@ -1143,20 +1153,20 @@
     <script src="../lib/jquery/jquery.min.js"></script>
     <script src="../lib/bootstrap/bootstrap.bundle.min.js"></script>
     <script src="../lib/sweetalert2/sweetalert2.all.min.js"></script>
-    <script src="../js/confirmar.js?v=17.51"></script>
+    <script src="../js/confirmar.js?v=17.52"></script>
     <!-- Three.js LOCAL. Se usa solo en el visor 3D de esta vista; ninguna
          otra pagina lo carga. Sin CDN: el sitio debe funcionar en la red
          corporativa sin salida a Internet. -->
     <script src="../lib/three/three.min.js"></script>
-    <script src="../js/config.js?v=17.51"></script>
-    <script src="../js/env.js?v=17.51"></script>
-    <script src="../js/montaje-core.js?v=17.51"></script>
-    <script src="../js/montaje-repo.js?v=17.51"></script>
-    <script src="../js/sharepoint-api.js?v=17.51"></script>
-    <script src="../js/panel-montaje.js?v=17.51"></script>
+    <script src="../js/config.js?v=17.52"></script>
+    <script src="../js/env.js?v=17.52"></script>
+    <script src="../js/montaje-core.js?v=17.52"></script>
+    <script src="../js/montaje-repo.js?v=17.52"></script>
+    <script src="../js/sharepoint-api.js?v=17.52"></script>
+    <script src="../js/panel-montaje.js?v=17.52"></script>
     <!-- Script EXCLUSIVO de esta vista. No lo carga ninguna otra página. -->
-    <script src="../js/registro-diario.js?v=17.51"></script>
+    <script src="../js/registro-diario.js?v=17.52"></script>
     <!-- Panel de administración. Depende de SPApi y de la vista. -->
-    <script src="../js/panel-admin.js?v=17.51"></script>
+    <script src="../js/panel-admin.js?v=17.52"></script>
 </body>
 </html>

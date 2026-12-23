@@ -173,10 +173,12 @@
         visible() === false && minimizada === true, "min=" + minimizada);
 
       /* 10. Notificación recibida desde otra vista: se registra sin sonar
-             ni mostrarse, y al regresar a matriz se pinta sin sonidos. */
+             ni mostrarse, y al regresar a matriz se pinta sin sonidos.
+             v17.52: la segunda pendiente debe ser DOWN (solo los Down se
+             anclan) porque un Standby ahora es aviso informativo temporal. */
       var pend2 = semilla.concat([{
         id: "ev-990002", bomba: "5000299", tajo: "tabaco", linea: "L1",
-        previo: "Operativo", estado: "Standby", clase: "standby",
+        previo: "Operativo", estado: "Down", clase: "down",
         motivo: "Regresión v17.51", cuando: new Date().toISOString(),
         usuario: "Prueba", itemId: 990002
       }]);
