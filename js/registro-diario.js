@@ -4053,7 +4053,13 @@
         }
         /* La pila de notificaciones operativas solo pertenece a matriz:
            se aplica SIN importar de dónde venga el cambio de modo (menú,
-           URL, recarga) y sin tocar las pendientes. */
+           URL, recarga) y sin tocar las pendientes. v17.51: al volver a
+           matriz se REPINTA el contenido (no solo la visibilidad), porque
+           los eventos que llegaron desde otra vista se registraron en la
+           colección de pendientes pero no se reconstruyeron en el DOM. */
+        if (esMatriz) {
+            try { notifPintar(); } catch (e) { /* se sincroniza abajo */ }
+        }
         sincronizarVisibilidadNotificaciones();
     }
 
@@ -4167,6 +4173,22 @@
             c.classList.remove("is-visible");
             setTimeout(function () {
                 if (c && !c.classList.contains("is-visible")) c.hidden = true;
+                /* v17.51: al TERMINAR la transición se resincroniza la pila de
+                   notificaciones operativas. Al volver a Reporte Base Monitoreo
+                   la cortina sigue visible durante este tramo, y
+                   `puedeMostrarNotificacionesOperativas()` la considera una
+                   transición activa: si no se resincroniza aquí, la
+                   notificación permanecía oculta después de que la cortina
+                   desaparecía. `notifPintar()` repinta contador/tarjetas y
+                   conserva el estado minimizado; no suena nada. */
+                if (!c || c.hidden) {
+                    try {
+                        if (typeof notifPintar === "function") notifPintar();
+                        else if (typeof sincronizarVisibilidadNotificaciones === "function") {
+                            sincronizarVisibilidadNotificaciones();
+                        }
+                    } catch (e) { /* la pila nunca debe romper el cierre de la cortina */ }
+                }
             }, 200);
         } catch (e) { /* idem */ }
     }
@@ -6125,6 +6147,7 @@
         var caja = $("[data-rd-matriz-pop-caja]");
         if (caja) caja.innerHTML = "";
         quitarResaltadoMatriz();
+        sincronizarVisibilidadNotificaciones();
     }
 
     /* Mini-sección «Historial reciente de esta bomba» dentro del detalle de la
@@ -6360,6 +6383,9 @@
             + "</button>";
 
         pop.hidden = false;
+        /* v17.51: el detalle tapa con su velo y las notificaciones
+           operativas no deben quedar flotando encima del fondo. */
+        sincronizarVisibilidadNotificaciones();
 
         var cerrar = caja.querySelector("[data-rd-matriz-cerrar]");
         if (cerrar) cerrar.addEventListener("click", cerrarPopMatriz);
@@ -7514,7 +7540,16 @@
     }
 
     /* Hidrata `cierreRemoto` con la última configuración válida persistida.
-       Se llama UNA vez al arrancar, antes de cualquier revisión de cierre. */
+       Se llama UNA vez al arrancar, antes de cualquier revisión de cierre.
+
+       v17.51: esta configuración es SOLO LOCAL y NO queda CONFIRMADA en la
+       sesión actual. Antes se marcaba `confirmado = true`, así que una tablet
+       apagada durante días podía conservar `master: true` de un guardado
+       viejo y ejecutar un cierre antes de que SharePoint respondiera que el
+       administrador ya lo desactivó. Con `confirmado = false`,
+       `cierreAutorizado()` es falso hasta que llega la lectura remota (o el
+       mensaje de otra pestaña que la confirmó). Se conserva como información
+       de respaldo/visualización, pero NO autoriza cierres. */
     function cargarConfigCierreGuardada() {
         if (cierreRemoto.datos) return cierreRemoto.datos;
         var d = leerConfigCierreGuardada();
@@ -7529,9 +7564,10 @@
             minutos: Number(d.minutos) || 5,
             modificado: d.modificado || "",
             editor: d.editor || "",
-            obtenidoEn: Number(d.obtenidoEn) || 0
+            obtenidoEn: Number(d.obtenidoEn) || 0,
+            origen: "local"
         };
-        cierreRemoto.confirmado = true;
+        cierreRemoto.confirmado = false;
         cierreRemoto.respaldo = false;
         cierreRemoto.obtenidoEn = Number(d.obtenidoEn) || 0;
         return cierreRemoto.datos;
@@ -7568,7 +7604,8 @@
             minutosAviso: minutos,
             respaldo: true,
             sinConfirmar: true,
-            sinSincronizar: false
+            sinSincronizar: false,
+            origen: "respaldo"
         };
     }
 
@@ -7598,8 +7635,9 @@
             horas: horas,
             minutosAviso: minutos,
             respaldo: false,
-            sinConfirmar: false,
-            sinSincronizar: !!cierreRemoto.fallo
+            sinConfirmar: cierreRemoto.confirmado !== true,
+            sinSincronizar: !!cierreRemoto.fallo,
+            origen: d.origen || "remoto"
         };
     }
 
@@ -7640,7 +7678,8 @@
             tarde: datos.tarde || "",
             minutos: Number(datos.minutos) || 5,
             modificado: datos.modificado || "",
-            editor: datos.editor || ""
+            editor: datos.editor || "",
+            origen: "remoto"
         };
         cierreRemoto.fallo = false;
         cierreRemoto.respaldo = false;
@@ -7706,6 +7745,14 @@
         } catch (e) { /* sin CustomEvent no pasa nada */ }
     }
 
+    /* Control de CARRERAS: cada lectura remota lleva un número de secuencia.
+       Si una respuesta más vieja llega DESPUÉS de una más reciente (dos
+       lecturas en vuelo, un guardado en Administración y un sondeo que se
+       cruzan), la vieja se DESCARTA: no puede revertir la configuración
+       vigente ni volver a activar el cierre. */
+    var seqConfigRemota = 0;
+    var aplicadaSeqRemota = 0;
+
     /* Lee la configuración global de SharePoint. No pisa la vigente si la
        lectura falla: solo marca `fallo` para avisar que está sin sincronizar. */
     function leerConfigCierreRemota() {
@@ -7715,30 +7762,34 @@
         }
         if (api.puedeConsultar && !api.puedeConsultar()) return Promise.resolve(null);
         /* Antes de consultar: si aún no hay configuración en memoria, se
-           hidrata la última válida confirmada. Una caída de red NO puede
-           hacer caer el cierre a los valores por defecto de CONFIG. */
+           hidrata la última válida persistida SOLO como respaldo NO
+           confirmado. Mientras SharePoint no responda, `cierreAutorizado()`
+           es falso: esta tablet no ejecuta cierres con configuración local
+           potencialmente desactualizada (v17.51). */
         if (!cierreRemoto.datos) cargarConfigCierreGuardada();
+        var miSeq = ++seqConfigRemota;
         return api.getConfigCierreSesion().then(function (d) {
+            if (miSeq < aplicadaSeqRemota) return null;   // respuesta fuera de orden
             if (!d || (!d.manana && !d.tarde)) {
                 cierreRemoto.fallo = true;
                 return null;
             }
+            aplicadaSeqRemota = miSeq;
             aplicarConfigCierre(d);
             return d;
         }).catch(function () {
+            if (miSeq < aplicadaSeqRemota) return null;
             /* Fallo de comunicación: se conserva la última configuración
-               válida confirmada (memoria o persistida). No se cambia
-               `activo` ni los horarios. */
+               válida confirmada (memoria). Si solo existe la hidratación
+               local NO confirmada, se conserva `confirmado = false`: no se
+               autoriza ningún cierre hasta volver a leer del servidor. */
             cierreRemoto.fallo = true;
             if (!cierreRemoto.datos) {
                 var guardada = cargarConfigCierreGuardada();
                 if (guardada) {
                     cierreRemoto.fallo = true;
-                    var ahora = estadoCierre();
-                    if (!ahora || !ahora.enVentanaAviso || guardada.activo !== true) {
-                        var capa = document.getElementById("rd-cierre");
-                        if (capa) capa.hidden = true;
-                    }
+                    var capa = document.getElementById("rd-cierre");
+                    if (capa) capa.hidden = true;
                     pintarAvisoCierre();
                 }
             }
@@ -7932,8 +7983,16 @@
 
     function idCierreDeTurno(st) {
         if (!st) return "";
-        return "TURNO-" + String(st.ultimoCierreMs) + "-" + String(cfgSesion().tarde)
-            + "-" + String(cfgSesion().manana);
+        /* Identificador ESTABLE: anclado en el minuto del cierre programado
+           (`ultimaMs` redondeado al minuto) y en ambos horarios. No incluye
+           fracciones de milisegundos del reloj ni `Date.now()`, así que dos
+           pestañas o dos instantes dentro del mismo turno producen el mismo
+           id y el cierre no se duplica ni se pierde por diferencias de ms. */
+        var marcaMin = Math.floor(Number(st.ultimoCierreMs) / 60000);
+        if (!Number.isFinite(marcaMin) || marcaMin <= 0) return "";
+        var cfg = cfgSesion();
+        return "TURNO-" + String(marcaMin) + "-" + String(cfg.tarde || "")
+            + "-" + String(cfg.manana || "");
     }
 
     function sesionVencidaPorTurno() {
@@ -8050,29 +8109,50 @@
     /* Cierre EFECTIVO: invalida la sesion operativa de forma PERSISTENTE,
        bloquea escrituras y exige la identificacion del operador entrante.
        NO recarga la pagina: recargar devolvia al mismo usuario con la sesion
-       activa porque el estado en memoria se perdia. */
-    function ejecutarCierreTurno() {
-        if (cierre.vencido) return;
-        /* Guarda final: el cierre por turno solo puede ejecutarse con la
-           configuración CONFIRMADA y AUTORIZADA (master + automático).
-           Cualquier llamada desviada (evento entre pestañas atrasado,
-           message del BroadcastChannel, focus tras desactivar) se detiene
-           aquí y deja la app intacta. */
-        if (!cierreAutorizado()) return;
-        /* Idempotencia: identificador único del cierre. Si este reloj ya se
-           procesó en esta sesión o en otra pestaña, no se repite ni se
-           invalida una sesión nueva. */
+       activa porque el estado en memoria se perdia.
+
+       v17.51 — AUTORIZACION ÚNICA Y COMPLETA DE EJECUCIÓN.
+       `puedeEjecutarCierreTurno()` es la ÚNICA autoridad que decide si
+       corresponde ejecutar el cierre AHORA. Se exige SIEMPRE, sin importar
+       quién llame (reloj, focus, visibilitychange, evento storage o mensaje
+       del BroadcastChannel). Antes los eventos entre pestañas solo miraban
+       `cierreActivo()` —que únicamente valida los controles habilitados— y
+       un mensaje viejo podía ejecutar el cierre durante la GRACIA (18:16,
+       cierre definitivo 18:17) o de un turno anterior. */
+    function puedeEjecutarCierreTurno() {
+        /* 1. Controles y configuración confirmada (master + automático). */
+        if (!cierreAutorizado()) return false;
+        /* 2. Reloj: debe existir estado de cierre válido. */
+        var st = estadoCierre();
+        if (!st) return false;
+        /* 3. Vencimiento efectivo: el cierre DEFINITIVO ya se alcanzó
+           (ultimaMs + gracia, o ultimaMs si es inmediato). */
+        if (st.vencido !== true) return false;
+        /* 4. Ya se cerró en esta pestaña. */
+        if (cierre.vencido) return false;
+        /* 5. Idempotencia: este cierre ya se procesó. */
+        var id = idCierreDeTurno(st);
+        if (!id || cierresProcesados[id]) return false;
+        /* 6. La sesión vigente debe haber comenzado ANTES del cierre
+           definitivo (no cerrar sesiones iniciadas después). */
+        var inicio = leerInicioSesion();
+        if (inicio && inicio >= st.ultimoCierreMs) return false;
+        /* 7. Sin invalidación previa de otra pestaña no se repite. */
+        if (sesionOperativaInvalida()) return false;
+        return true;
+    }
+
+    function ejecutarCierreTurno(esRemoto) {
+        /* Guarda final: ningún camino (reloj, focus, storage, BroadcastChannel)
+           puede ejecutar el cierre sin superar TODAS las validaciones. */
+        if (!puedeEjecutarCierreTurno()) return;
         var stCierre = estadoCierre();
-        var idCierre = idCierreDeTurno(stCierre) || ("TURNO-" + Date.now());
-        if (cierresProcesados[idCierre]) return;
+        /* Idempotencia: identificador estable del turno (anclado en el cierre
+           programado, no en fracciones de ms). Se registra SOLO después de
+           superar todas las validaciones. */
+        var idCierre = idCierreDeTurno(stCierre);
+        if (!idCierre) return;
         cierresProcesados[idCierre] = true;
-        /* Nunca cerrar una sesión iniciada DESPUÉS del último cierre
-           (protección contra cierres retroactivos por respuesta tardía). */
-        var inicioCierre = leerInicioSesion();
-        if (stCierre && inicioCierre && inicioCierre >= stCierre.ultimoCierreMs
-            && !sesionOperativaInvalida()) {
-            return;
-        }
         registrarCierreSesion("cambio-de-turno", "ejecutarCierreTurno");
         cierre.vencido = true;
         if (cierre.timer) { clearTimeout(cierre.timer); cierre.timer = 0; }
@@ -8123,15 +8203,26 @@
         /* 5) Mostrar el gate de identificacion. */
         abrirGateOperador();
 
-        /* 6) Sincronizar el cierre con las demas pestanas. */
-        try {
-            window.localStorage.setItem("rd_cierre_turno_v1", String(Date.now()));
-            if (typeof BroadcastChannel === "function") {
-                var canal = new BroadcastChannel("rd-cierre-turno");
-                canal.postMessage({ tipo: "cierre", ms: Date.now() });
-                canal.close();
-            }
-        } catch (e) { /* sin almacenamiento/canal no pasa nada */ }
+        /* 6) Sincronizar el cierre con las demas pestanas.
+           Un mensaje RECIBIDO de otra pestana (`esRemoto`) NO se re-propaga:
+           así un evento no entra en bucle entre pestañas. El aviso lleva el
+           identificador ESTABLE del turno; la pestaña receptora lo contrasta
+           con el suyo antes de decidir. */
+        if (!esRemoto) {
+            try {
+                var aviso = JSON.stringify({
+                    tipo: "cierre",
+                    id: idCierre,
+                    ms: stCierre.ultimoCierreMs
+                });
+                window.localStorage.setItem("rd_cierre_turno_v1", aviso);
+                if (typeof BroadcastChannel === "function") {
+                    var canal = new BroadcastChannel("rd-cierre-turno");
+                    canal.postMessage({ tipo: "cierre", id: idCierre, ms: stCierre.ultimoCierreMs });
+                    canal.close();
+                }
+            } catch (e) { /* sin almacenamiento/canal no pasa nada */ }
+        }
     }
 
     /* ------------------------------------------------------------
@@ -8376,7 +8467,12 @@
                 var canal = new BroadcastChannel("rd-cierre-turno");
                 canal.addEventListener("message", function (ev) {
                     if (ev && ev.data && ev.data.tipo === "cierre") {
-                        if (cierreActivo()) ejecutarCierreTurno();
+                        /* v17.51: la validación completa (vencimiento efectivo,
+                           gracia, turno, idempotencia) vive en
+                           `puedeEjecutarCierreTurno`. Un mensaje entre
+                           pestañas de un cierre atrasado ya NO cierra durante
+                           la gracia ni de un turno anterior. */
+                        if (puedeEjecutarCierreTurno()) ejecutarCierreTurno(true);
                     }
                 });
                 var canalCfg = new BroadcastChannel("rd-cierre-config");
@@ -8391,8 +8487,20 @@
             if (ev && ev.key === "rd_cierre_turno_v1" && ev.newValue) {
                 /* Solo se ejecuta si la configuración vigente tiene el cierre
                    ACTIVO. Un aviso de cierre atrasado de otra pestaña no puede
-                   cerrar una sesión cuando el administrador ya lo desactivó. */
-                if (cierreActivo()) ejecutarCierreTurno();
+                   cerrar una sesión cuando el administrador ya lo desactivó.
+                   v17.51: la validación completa (`puedeEjecutarCierreTurno`)
+                   exige además vencimiento efectivo, gracia cumplida, turno e
+                   idempotencia: un aviso viejo durante la gracia ya no cierra. */
+                if (!puedeEjecutarCierreTurno()) return;
+                /* Si el aviso trae id de turno, debe coincidir con el vigente. */
+                try {
+                    var dato = JSON.parse(String(ev.newValue));
+                    if (dato && dato.id) {
+                        var vigente = idCierreDeTurno(estadoCierre());
+                        if (vigente && dato.id !== vigente) return;
+                    }
+                } catch (e) { /* formato antiguo: bastan las demás guardas */ }
+                ejecutarCierreTurno(true);
             }
         });
         /* Configuración global: se lee al arrancar y se sondea para que los
@@ -8718,6 +8826,26 @@
         return true;
     }
 
+    /* El SONIDO operativo comparte la regla de visibilidad (solo en modo
+       matriz, sin menú lateral, sin modal/admin, sin bloqueo ni transición)
+       pero es independiente de `alertasActivas`: silenciar las alertas
+       visuales no apaga el sonido y viceversa. Solo depende de la
+       preferencia de sonido (`sonidoActivo`) y del contexto de vista. */
+    function puedeSonarAlertaOperativa() {
+        if (!sonidoActivo) return false;
+        if (estado.modo !== "matriz") return false;
+        if (drawerEstaAbierto()) return false;
+        if (hayModalAbierto()) return false;
+        if (cierre.vencido) return false;
+        var bloq = document.getElementById("rd-bloqueo");
+        if (bloq && !bloq.hidden) return false;
+        var cortina = document.getElementById("rd-cortina");
+        if (cortina && !cortina.hidden) return false;
+        var admin = document.getElementById("rd-admin-modal");
+        if (admin && !admin.hidden) return false;
+        return true;
+    }
+
     /* Aplica la autoridad de visibilidad al DOM, sin recalcular el contenido.
        Se llama desde: notifPintar, cambiarModo/aplicarModo, abrirDrawer,
        cerrarDrawer, sincronizarCapas, apertura/cierre de modales y
@@ -8725,6 +8853,13 @@
     function sincronizarVisibilidadNotificaciones() {
         var panel = document.getElementById("rd-alerta");
         if (!panel) return;
+        /* v17.51: la clase `rd-modal-abierto` del <body> es parte del cinturón
+           CSS (`body.rd-modal-abierto .rd-alerta`). Varias rutas de cierre
+           ponen `modal.hidden = true` sin retirarla (guardar el registro,
+           descartar borrador), y entonces la pila quedaba oculta con CSS
+           aunque la compuerta JS ya la permitiera. Se normaliza aquí: si
+           ningún emergente está visible, la clase no debe quedar puesta. */
+        if (!hayModalAbierto()) document.body.classList.remove("rd-modal-abierto");
         var permitido = puedeMostrarNotificacionesOperativas();
         panel.hidden = !permitido;
         /* `aria-hidden` y `inert`-like: no debe recibir interacción táctil
@@ -8976,11 +9111,17 @@
                `idsNotificados`/bitácora como procesados. `notifAgregar` se
                registra SIEMPRE (el operador verá las pendientes al volver),
                pero el sonido y el repintado solo ocurren en matriz. */
+            /* v17.51: el sonido y la alerta visual son INDEPENDIENTES, y el
+               sonido exige además que la vista matriz esté realmente
+               despejada (sin menú lateral, modal, administración, bloqueo ni
+               transición). `puedeSonarAlertaOperativa()` concentra esa regla;
+               `puedeMostrarNotificacionesOperativas()` decide la visibilidad. */
             var enMatriz = estado.modo === "matriz";
-            if (enMatriz) sonarAlerta(critico.clase);
-            if (!alertasActivas && enMatriz) return;
+            if (puedeSonarAlertaOperativa()) sonarAlerta(critico.clase);
             /* Cada evento entra como una notificacion INDEPENDIENTE y
-               PERSISTENTE. Una nueva nunca reemplaza a la anterior. */
+               PERSISTENTE. Una nueva nunca reemplaza a la anterior. Se
+               registra SIEMPRE (también con alertas visuales apagadas o desde
+               otra vista): la preferencia visual solo controla su pintado. */
             notifAsegurarCargado();
             nuevos.forEach(function (e) { notifAgregar(e); });
             if (enMatriz) notifPintar();
@@ -12349,6 +12490,11 @@
         if (instalar && !instalar.hidden) return true;
         var admin = document.getElementById("rd-admin-modal");
         if (admin && !admin.hidden) return true;
+        /* v17.51: el detalle rápido de una celda de la matriz también es un
+           emergente («Detalle de una bomba»). Las notificaciones operativas
+           no deben quedar flotando por encima de su fondo. */
+        var pop = $("[data-rd-matriz-pop]");
+        if (pop && !pop.hidden) return true;
         return false;
     }
 
@@ -14121,6 +14267,14 @@
            aunque el administrador lo hubiera deshabilitado. */
         cargarConfigCierreGuardada();
         revisarCierreTurno();
+        /* v17.51: la configuración local NO confirma la sesión. Se pide de
+           inmediato la lectura real de SharePoint; hasta que llegue (o un
+           mensaje de otra pestaña que ya la confirmó), `cierreAutorizado()`
+           es falso. Así una tablet apagada con `master: true` desactualizado
+           no ejecuta ningún cierre antes de la respuesta del servidor. */
+        if (!cierreRemoto.confirmado) {
+            try { leerConfigCierreRemota(); } catch (e) { /* sin API queda sin confirmar */ }
+        }
         /* Si el arranque encuentra una invalidacion activa (por ejemplo
            despues del cierre de sesion de Microsoft 365 y un nuevo inicio de
            sesion con otra cuenta), se comprueba la identidad REAL del
@@ -14672,6 +14826,21 @@
         window.addEventListener("storage", function (ev) {
             if (!ev || ev.key !== "bombeo-sync-aviso") return;
             alCambiarDatosExternos();
+        });
+        /* v17.51: otra pestaña agregó/confirmó una notificación operativa.
+           Esta pestaña NO debe sonar ni mostrar el aviso (belongs a la vista
+           matriz activa y despejada, que es la que origina el evento); solo
+           recarga su propia pila y, si está en matriz, repinta sin sonido.
+           Se evita además el bucle en una segunda pestaña que solo escucha. */
+        window.addEventListener("storage", function (ev) {
+            if (!ev || !ev.key) return;
+            try {
+                if (ev.key.indexOf(CLAVE_NOTIF) !== 0) return;
+                if (ev.key !== claveStorageNotif()) return;
+                notifCargar();
+                if (estado.modo === "matriz") notifPintar();
+                else sincronizarVisibilidadNotificaciones();
+            } catch (e) { /* sin almacenamiento no hay sincronización que hacer */ }
         });
         try {
             if (typeof BroadcastChannel === "function" && !canalPestanas) {
@@ -15831,6 +16000,14 @@
         cierreAplicarConfig: aplicarConfigCierre,
         cierreHistorial: leerHistorialCierres,
         notifSincronizarVisibilidad: sincronizarVisibilidadNotificaciones,
+        puedeEjecutarCierreTurno: puedeEjecutarCierreTurno,
+        puedeMostrarNotificaciones: puedeMostrarNotificacionesOperativas,
+        puedeSonarAlerta: puedeSonarAlertaOperativa,
+        cierreProcesarEventoTurno: function () {
+            if (!puedeEjecutarCierreTurno()) return false;
+            ejecutarCierreTurno(true);
+            return cierre.vencido === true;
+        },
         cierreDiagnostico: function () {
             var st = estadoCierre();
             var hist = leerHistorialCierres();
