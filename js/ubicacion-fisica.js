@@ -83,26 +83,51 @@
         return api().getListItemsResiliente(lista,
             ["Id", "Title", "Bomba", "Estacion", "Linea", "Posicion", "Ubicacion",
                 "Referencia", "EstadoBomba", "ModeloBomba", "Motor", "TipoMotor",
-                "Activo", "TieneEstacion", "Flota", "ClaseEstacion"])
+                "Activo", "TieneEstacion", "Flota", "ClaseEstacion",
+                "DescripcionEstacion", "FechaMovimiento", "UltimaAccion",
+                "LineaUltimoMovimiento", "PosicionUltimoMovimiento"])
             .then(function (filas) {
                 cache.maestros = (filas || []).map(function (f) {
+                    /* Los 19 activos sin estación (TieneEstacion=false) traen
+                       en `Bomba` un estado («DO», «DI») y el código real en
+                       `Referencia` o en `Title` («BOMBA-5000128»). Se
+                       normaliza aquí para que el buscador y el guardado usen
+                       siempre el código del equipo. */
+                    var tieneEst = f.TieneEstacion !== false;
+                    var nombreBomba = txt(f.Bomba);
+                    var refCodigo = txt(f.Referencia);
+                    var tituloCodigo = txt(f.Title).replace(/^BOMBA-/i, "");
+                    var esEstado = /^(DO|DI|N\/A|)$/i.test(nombreBomba);
+                    var codigo = tieneEst
+                        ? (nombreBomba || tituloCodigo)
+                        : (esCodigoTexto(refCodigo) ? refCodigo
+                            : (esCodigoTexto(tituloCodigo) ? tituloCodigo : nombreBomba));
+                    if (!codigo) return null;
                     return {
-                        bomba: txt(f.Bomba) || txt(f.Title),
+                        bomba: codigo,
                         estacion: txt(f.Estacion),
                         linea: txt(f.Linea),
                         posicion: txt(f.Posicion),
                         ubicacion: txt(f.Ubicacion),
-                        referencia: txt(f.Referencia),
-                        estadoBomba: txt(f.EstadoBomba),
+                        referencia: tieneEst
+                            ? txt(f.Referencia)
+                            : (esCodigoTexto(refCodigo) ? "" : refCodigo),
+                        estadoBomba: txt(f.EstadoBomba) || (esEstado ? nombreBomba : ""),
                         modelo: txt(f.ModeloBomba),
                         motor: txt(f.Motor),
                         tipoMotor: txt(f.TipoMotor),
                         activo: f.Activo === true,
-                        tieneEstacion: f.TieneEstacion !== false,
+                        id: Number(f.Id) || 0,
+                        tieneEstacion: tieneEst,
                         flota: txt(f.Flota),
-                        claseEstacion: txt(f.ClaseEstacion)
+                        claseEstacion: txt(f.ClaseEstacion),
+                        descripcion: txt(f.DescripcionEstacion),
+                        fechaMovimiento: txt(f.FechaMovimiento),
+                        ultimaAccion: txt(f.UltimaAccion),
+                        lineaUltimoMov: txt(f.LineaUltimoMovimiento),
+                        posicionUltimoMov: txt(f.PosicionUltimoMovimiento)
                     };
-                }).filter(function (m) { return m.bomba; });
+                }).filter(function (m) { return m && m.bomba; });
                 return cache.maestros;
             });
     }
@@ -176,10 +201,26 @@
     /* ---------- Clasificación de los catálogos reales ----------
        Se recorre el inventario maestro y se reparte cada `Ubicacion`/
        `Referencia` en su categoría. NO se inventan nombres: sólo los que ya
-       existen en los datos. `K4` no aparece en el maestro: se clasifica
-       explícitamente como Taller de bombas (taller de mantenimiento), que es
-       la clasificación operativa confirmada por el flujo de montaje. */
-    var K4_DEFAULT = "K4";
+       existen en los datos.
+
+       K4 / K5 (v17.56): NO se clasifican. K4 aparece únicamente en
+       BomAsignacionesBombas (5000230) y BomMovimientosBombas
+       (MOV-20261217191258-7759, MOV-20261217191835-4562, ambos
+       TipoOperacion=Reemplazo → el equipo retirado queda en «Taller K4»).
+       K5 aparece como «PATIO K5» en BomActivos.Referencia de 5000156 y
+       5000306. La relación de K4 con mantenimiento, reconstrucción o
+       preservación requiere validación operativa, así que NO se ofrecen
+       como destino. Se listan aparte en `sinClasificar` para diagnóstico. */
+    function catalogoSinClasificar(maestros, asignaciones) {
+        var vals = Object.create(null), orden = [];
+        function add(v) { var t = txt(v); if (!t) return; var k = t.toUpperCase(); if (vals[k]) return; vals[k] = true; orden.push(t); }
+        (asignaciones || []).forEach(function (a) {
+            if (txt(a.destinoDetalle) && !/MTTO BOMBAS|RECONSTRUCCION|PATIO|MATERIALES/i.test(a.destinoDetalle)) {
+                add(a.destinoDetalle);
+            }
+        });
+        return orden;
+    }
 
     function catalogoDeMaestros(maestros, catId) {
         var vals = Object.create(null);
@@ -194,10 +235,18 @@
         (maestros || []).forEach(function (m) {
             var ub = cmp(m.ubicacion);
             var ref = txt(m.referencia);
+            /* Los 19 activos sin estación usan `Ubicacion` con el nombre del
+               lugar sin el prefijo TALLER («RECONSTRUCCION», «MTTO BOMBAS»).
+               Se aceptan esas dos formas para no perder los talleres. */
+            var esTaller = ub === "TALLER" || ub === "MTTO BOMBAS" || ub === "RECONSTRUCCION";
             if (catId === "taller-bombas") {
-                if (ub === "TALLER" && /MTTO|MANTENIMIENTO|BOMBAS/i.test(ref)) add(ref || "Taller de bombas");
+                if (esTaller && (ub === "MTTO BOMBAS" || /MTTO|MANTENIMIENTO|BOMBAS/i.test(ref))) {
+                    add(/MTTO|MANTENIMIENTO/i.test(ref) ? ref : (ub === "MTTO BOMBAS" ? m.ubicacion : ref));
+                }
             } else if (catId === "taller-recon") {
-                if (ub === "TALLER" && /RECONSTRU/i.test(ref)) add(ref || "Taller de reconstrucción");
+                if (esTaller && (ub === "RECONSTRUCCION" || /RECONSTRU/i.test(ref))) {
+                    add(/RECONSTRU/i.test(ref) ? ref : m.ubicacion);
+                }
             } else if (catId === "patio") {
                 if (/PATIO/i.test(ref) || /PATIO/i.test(m.ubicacion)) add(ref || m.ubicacion);
             } else if (catId === "bodega") {
@@ -211,10 +260,6 @@
                     && !/RECONSTRUCC/i.test(ref)) add(m.ubicacion);
             }
         });
-        if (catId === "taller-bombas") {
-            /* El taller de mantenimiento vigente es K4. */
-            add(K4_DEFAULT);
-        }
         return orden;
     }
 
@@ -235,6 +280,12 @@
     var NO_MINA = /PATIO|TALLER|BODEGA|RECONSTRUCC|MTTO/i;
 
     function esCodigoEquipo(v) { return /^\d[\d\-]*$/.test(txt(v)); }
+
+    /* Un valor «parecido a código de equipo»: 5000128, 5000162-1, BOM-37… */
+    function esCodigoTexto(v) {
+        var t = txt(v);
+        return !!t && /^[A-Z0-9][A-Z0-9\-\.]*$/i.test(t) && /\d/.test(t);
+    }
 
     function catalogoReferenciasMina(maestros, tajos) {
         var setTajo = Object.create(null);
@@ -266,12 +317,17 @@
                 var mq = cmp([m.bomba, m.modelo, m.ubicacion, m.referencia].join(" "));
                 if (q && mq.indexOf(q) === -1) return;
                 var a = porBomba[cmp(m.bomba)];
+                var tiene = !!(a && (a.posicionClave || a.destinoDetalle || a.destinoTipo))
+                    || !!(txt(m.ubicacion) || txt(m.referencia));
                 out.push({
                     bomba: m.bomba,
                     modelo: m.modelo,
                     tipoMotor: m.tipoMotor,
-                    tieneUbicacion: !!(a && (a.posicionClave || a.destinoDetalle || a.destinoTipo)),
-                    ubicacionResumen: resumenUbicacionCorto(a, null)
+                    tieneUbicacion: tiene,
+                    ubicacionResumen: tiene
+                        ? resumenUbicacionCorto(a, null)
+                            || [txt(m.ubicacion), txt(m.referencia)].filter(Boolean).join(" · ")
+                        : "Sin ubicación registrada"
                 });
             });
             return out.slice(0, tope);
@@ -295,11 +351,62 @@
             if (!m) return null;
             var a = asign.filter(function (x) { return cmp(x.bomba) === cmp(m.bomba); })[0] || null;
             var ubicActual = ubicacionDeAsignacion(a, posiciones);
+
+            /* Fuentes alternas de ubicación cuando BomAsignacionesBombas no
+               tiene fila para el equipo. Sin esto, un equipo que SÍ está
+               instalado (BomEstaciones.BombaInstalada/Equipo o
+               BomActivos.Ubicacion/Referencia) se mostraba «sin ubicación» y
+               permitía una asignación inicial indebida.
+               Cada hallazgo conserva su origen para poder auditarlo. */
+            var estacion = null;
+            if (!ubicActual) {
+                estacion = posiciones.filter(function (p) {
+                    return cmp(p.bombaInstalada) === cmp(m.bomba) || cmp(p.nombre) === cmp(m.bomba);
+                })[0] || null;
+            }
+            if (estacion) {
+                ubicActual = {
+                    categoriaId: "estacion",
+                    etiqueta: "Estación de bombeo",
+                    tajo: estacion.tajo || "",
+                    linea: estacion.lineaId || "",
+                    nivel: estacion.nivel || "",
+                    clavePosicion: estacion.clavePosicion || "",
+                    estacionBombeo: estacion.estacionBombeo || "",
+                    detalle: [estacion.tajo, estacion.lineaId, estacion.nivel].filter(Boolean).join(" · ")
+                        || estacion.nombre || "",
+                    texto: [estacion.tajo, estacion.lineaId, estacion.nivel].filter(Boolean).join(" · ")
+                        || estacion.nombre || "",
+                    origenDato: "BomEstaciones",
+                    origenId: estacion.id
+                };
+            }
+            var maestroUbica = null;
+            if (!ubicActual && (txt(m.ubicacion) || txt(m.referencia))) {
+                maestroUbica = {
+                    categoriaId: "",
+                    etiqueta: "Inventario maestro",
+                    tajo: txt(m.ubicacion),
+                    linea: "",
+                    nivel: "",
+                    clavePosicion: "",
+                    estacionBombeo: "",
+                    detalle: [txt(m.ubicacion), txt(m.referencia)].filter(Boolean).join(" · "),
+                    texto: [txt(m.ubicacion), txt(m.referencia)].filter(Boolean).join(" · "),
+                    origenDato: "BomActivos",
+                    origenId: m.id || 0
+                };
+            }
+
             return {
                 maestro: m,
                 asignacion: a,
-                ubicacionActual: ubicActual,      // null = sin ubicación confirmada
-                tieneUbicacion: !!ubicActual,
+                estacionVigente: estacion,
+                ubicacionActual: ubicActual || maestroUbica,
+                tieneUbicacion: !!(ubicActual || maestroUbica),
+                origenUbicacion: ubicActual ? (ubicActual.origenDato || "BomAsignacionesBombas")
+                    : (maestroUbica ? "BomActivos" : ""),
+                inconsistencia: !!(estacion && maestroUbica && ubicActual),
                 lecturaOk: true
             };
         });
@@ -359,7 +466,7 @@
     }
 
     function resumenUbicacionCorto(a, pos) {
-        if (!a) return "Sin ubicación registrada";
+        if (!a) return "";
         if (a.posicionClave) {
             if (pos) return [pos.tajo, pos.lineaId, pos.nivel].filter(Boolean).join(" · ");
             return a.posicionClave;
@@ -372,7 +479,7 @@
             if (/SIN ASIG/.test(t)) return "Sin asignación";
             return a.destinoTipo;
         }
-        return a.estacionBombeo ? "Estación " + a.estacionBombeo : "Sin ubicación registrada";
+        return a.estacionBombeo ? "Estación " + a.estacionBombeo : "";
     }
 
     /* ---------- Construcción del destino por categoría ---------- */
@@ -642,13 +749,15 @@
                     "minaRef": catalogoReferenciasMina(maestros, tajos),
                     "bodega": catalogoDeMaestros(maestros, "bodega")
                 };
+                var sinClasificar = catalogoSinClasificar(maestros, r[3]);
                 /* Estaciones: filas de BomEstaciones con tajo y línea (el nivel
                    puede faltar en 12 de las 64 filas reales). Se incluyen las
                    de tipo `ind` cuando traen línea, para no dejar fuera
                    posiciones existentes. */
                 var est = posiciones.filter(function (p) { return p.tajo && p.lineaId; });
                 cat.estacion = est;
-                return { maestros: maestros, tajos: tajos, posiciones: posiciones, catalogos: cat, estacion: est };
+                return { maestros: maestros, tajos: tajos, posiciones: posiciones, catalogos: cat,
+                    sinClasificar: sinClasificar, estacion: est };
             });
     }
 

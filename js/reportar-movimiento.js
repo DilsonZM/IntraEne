@@ -80,16 +80,120 @@
         } catch (e) { return d.toISOString(); }
     }
 
-    /* ---------- Iconos de las seis categorías (SVG inline) ---------- */
+    /* Formato colombiano único: DD/MM/AAAA · hh:mm a. m./p. m.
+       Se calcula con las partes en America/Bogota para no depender del
+       formato regional del navegador (Edge/Safari/tablets devuelven así
+       «12/28/2026 11:17 AM»). */
+    function partesBogota(v) {
+        var d = v instanceof Date ? v : new Date(txt(v));
+        if (isNaN(d.getTime())) return null;
+        var f;
+        try {
+            f = new Intl.DateTimeFormat("en-GB", {
+                timeZone: "America/Bogota", year: "numeric", month: "2-digit",
+                day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false
+            }).formatToParts(d);
+        } catch (e) {
+            f = new Intl.DateTimeFormat("en-GB", {
+                timeZone: "UTC", year: "numeric", month: "2-digit",
+                day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false
+            }).formatToParts(d);
+        }
+        var o = {};
+        (f || []).forEach(function (p) { o[p.type] = p.value; });
+        var hh = Number(o.hour);
+        if (o.hour === "24") hh = 0;
+        return {
+            dd: o.day, mm: o.month, aa: o.year,
+            hh: hh, mi: Number(o.minute)
+        };
+    }
+    function textoColombia(v) {
+        var p = partesBogota(v);
+        if (!p) return "";
+        var h12 = p.hh % 12; if (h12 === 0) h12 = 12;
+        var suf = p.hh < 12 ? "a. m." : "p. m.";
+        var mi = String(p.mi).padStart(2, "0");
+        return p.dd + "/" + p.mm + "/" + p.aa + " · " + h12 + ":" + mi + " " + suf;
+    }
+    function textoColombiaDeInputLocal(valor) {
+        var v = txt(valor);
+        if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)) return "";
+        /* El campo datetime-local ya está en hora de Colombia (no lleva zona):
+           se arma la fecha con sus partes para no reinterpretarla. */
+        var a = v.slice(0, 4), m = v.slice(5, 7), d = v.slice(8, 10);
+        var hh = Number(v.slice(11, 13)), mi = v.slice(14, 16);
+        var h12 = hh % 12; if (h12 === 0) h12 = 12;
+        return d + "/" + m + "/" + a + " · " + h12 + ":" + mi + " " + (hh < 12 ? "a. m." : "p. m.");
+    }
+
+    /* ---------- Iconos industriales de las seis categorías ----------
+       SVG propios, mismo estilo gráfico: trazo firme y un relleno a dos
+       tonalidades (`.rm-ico-f` = tono claro de la categoría,
+        `.rm-ico-l` = acento). Heredan el color del contenedor para que la
+       tarjeta pase de azul corporativo a verde turquesa al seleccionarse. */
+    function svgIco(inner) {
+        return '<svg viewBox="0 0 64 56" fill="none" stroke="currentColor" stroke-width="2"'
+            + ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg>';
+    }
     var ICONOS = {
-        "taller-bombas": '<path d="M3 21V9.5L12 5l9 4.5V21Z"/><path d="M9.5 21v-6h5v6"/>',
-        "taller-recon": '<path d="M15.5 4.5 19.5 8.5 17 11 13 7Z"/><path d="M11.6 8.4 4 16l4 4 7.6-7.6"/>',
-        "patio": '<path d="M4 21V7m5 14V4m5 17V6m5 15V8"/><path d="M2 12.5h20M2 17h20"/>',
-        "estacion": '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.4"/>'
-            + '<path d="M12 4v5.6M12 14.4V20M4 12h5.6M14.4 12H20"/>',
-        "mina": '<path d="M2 19.5 9 8.5l4.3 6.6L16 10.5l6 9Z"/>',
-        "bodega": '<path d="M3 8.2 12 4l9 4.2-9 4.3-9-4.3Z"/>'
-            + '<path d="M3 8.2V17l9 4 9-4V8.2M12 12.5V21"/>'
+        /* Taller de bombas: nave industrial + bomba hidráulica centrífuga */
+        "taller-bombas": svgIco(
+            '<path class="rm-ico-f" fill="currentColor" fill-opacity=".16" stroke="none" '
+            + 'd="M6 20 32 7l26 13H6Z"/>'
+            + '<path d="M9 21v27h46V21M26 48V34h12v14"/>'
+            + '<path class="rm-ico-f" fill="currentColor" fill-opacity=".2" stroke="none" '
+            + 'd="M14 44V28h13v16H14Z"/>'
+            + '<circle cx="44" cy="36" r="9"/><circle cx="44" cy="36" r="3.4"/>'
+            + '<path d="M44 27v-5h8v8M14 27v-4h13v4"/>'
+        ),
+        /* Taller de reconstrucción: martillo y llave cruzados */
+        "taller-recon": svgIco(
+            '<path class="rm-ico-f" fill="currentColor" fill-opacity=".18" stroke="none" '
+            + 'd="M8 12 20 24 16 28 4 16Z"/>'
+            + '<path d="M14 4l12 12-6 6L8 10Z"/>'
+            + '<path d="M26 16l10 10M46 40l10 10-6 6-10-10"/>'
+            + '<path d="M40 34l12 12-6 6-12-12Z"/>'
+            + '<path d="M6 40l12-12 6 6-12 12Z"/>'
+            + '<circle class="rm-ico-f" fill="currentColor" fill-opacity=".22" cx="44" cy="44" r="7"/>'
+        ),
+        /* Patio de preservación: equipo protegido con escudo */
+        "patio": svgIco(
+            '<path class="rm-ico-f" fill="currentColor" fill-opacity=".16" stroke="none" '
+            + 'd="M32 5 12 12v14c0 11 8 18 20 22 12-4 20-11 20-22V12L32 5Z"/>'
+            + '<path d="M32 5 12 12v14c0 11 8 18 20 22 12-4 20-11 20-22V12L32 5Z"/>'
+            + '<path d="M23 27l7 8 13-15"/>'
+        ),
+        /* Estación de bombeo: bomba hidráulica con tubería y manómetro */
+        "estacion": svgIco(
+            '<path class="rm-ico-f" fill="currentColor" fill-opacity=".18" stroke="none" '
+            + 'd="M6 45h44v5H6z"/>'
+            + '<circle class="rm-ico-f" fill="currentColor" fill-opacity=".22" cx="29" cy="29" r="15"/>'
+            + '<circle cx="29" cy="29" r="15"/><circle cx="29" cy="29" r="4.5"/>'
+            + '<path d="M29 14V7h20v12h9M14 29H7v16h7"/>'
+            + '<path d="M49 13l7 6-7 6"/>'
+        ),
+        /* Mina: camión minero de acarreo */
+        "mina": svgIco(
+            '<path class="rm-ico-f" fill="currentColor" fill-opacity=".18" stroke="none" '
+            + 'd="M8 14h30l-3 18H8V14Z"/>'
+            + '<path d="M8 14h30l-3 18H8V14Z"/>'
+            + '<path d="M38 32h14l6 8H38M11 32h27"/>'
+            + '<circle class="rm-ico-f" fill="currentColor" fill-opacity=".22" cx="19" cy="43" r="7"/>'
+            + '<circle cx="19" cy="43" r="7"/><circle cx="19" cy="43" r="2.4"/>'
+            + '<circle class="rm-ico-f" fill="currentColor" fill-opacity=".22" cx="47" cy="43" r="7"/>'
+            + '<circle cx="47" cy="43" r="7"/><circle cx="47" cy="43" r="2.4"/>'
+            + '<path d="M12 20h22M13 26h20"/>'
+        ),
+        /* Bodega: almacén industrial con cajas apiladas */
+        "bodega": svgIco(
+            '<path d="M8 14 32 4l24 10v38H8V14Z"/>'
+            + '<path class="rm-ico-f" fill="currentColor" fill-opacity=".16" stroke="none" '
+            + 'd="M14 30h16v22H14z"/>'
+            + '<path d="M14 30h16v22H14V30ZM14 38h16M22 30v8"/>'
+            + '<path d="M38 34h10v18H38zM38 42h10"/>'
+            + '<path d="M4 52h56"/>'
+        )
     };
 
     /* ---------- Permisos y esquema ---------- */
@@ -193,11 +297,8 @@
                 + "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='3'"
                 + " stroke-linecap='round' stroke-linejoin='round'><path d='M5 12.5 10 17.5 19 7'/></svg>"
                 + "</span>"
-                + "<span class='rm-tipo-ico' aria-hidden='true'>"
-                + "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5'"
-                + " stroke-linecap='round' stroke-linejoin='round'>" + (ICONOS[c.id] || "") + "</svg>"
-                + "</span>"
-                + "<span>" + esc(c.etiqueta) + "</span>"
+                + "<span class='rm-tipo-ico' aria-hidden='true'>" + (ICONOS[c.id] || "") + "</span>"
+                + "<span class='rm-tipo-nom'>" + esc(c.etiqueta) + "</span>"
                 + "</button>";
         }).join("");
     }
@@ -207,8 +308,17 @@
             b.setAttribute("aria-disabled", on ? "false" : "true");
             b.tabIndex = on ? 0 : -1;
         });
-        var hint = $("#rm-sin-datos");
-        if (hint) hint.hidden = !!on;
+    }
+
+    /* ---------- Instrucción contextual única ----------
+       Antes había tres mensajes simultáneos y un aviso amarillo al entrar.
+       Ahora hay UNA sola guía bajo «Tipo de ubicación» y el aviso solo
+       aparece ante inconsistencias o acciones que requieren atención. */
+    function guia(texto) {
+        var el = $("#rm-guia");
+        if (!el) return;
+        el.textContent = texto || "";
+        el.hidden = !texto;
     }
 
     function categoriaActual() {
@@ -431,16 +541,36 @@
 
     function pintarResumen(v, iso) {
         var eq = ui.equipo;
-        var cod = $("#rm-res-cod"), tip = $("#rm-res-tipo");
+        var cod = $("#rm-res-cod"), tip = $("#rm-res-tipo"), des = $("#rm-res-desc");
         if (cod) cod.textContent = eq ? eq.maestro.bomba : "Sin equipo";
         if (tip) tip.textContent = eq ? tipoActivo(eq.maestro) : "Busca un código o nombre";
+        if (des) {
+            var d = eq ? descripcionEquipo(eq.maestro) : "";
+            des.hidden = !d;
+            des.textContent = d;
+        }
+
+        var chip = $("#rm-res-op"), chipTxt = $("#rm-res-op-txt");
+        if (chip) {
+            if (!eq) { chip.hidden = true; }
+            else {
+                chip.hidden = false;
+                var inicial = !eq.tieneUbicacion;
+                chip.className = "rm-chip " + (inicial ? "is-inicial" : "is-traslado");
+                if (chipTxt) chipTxt.textContent = inicial ? "Asignación inicial" : "Traslado";
+                var svg = chip.querySelector("svg");
+                if (svg) svg.innerHTML = inicial
+                    ? '<path d="M12 5v14M5 12h14"/>'
+                    : '<path d="M4 12h14m-5-6 6 6-6 6"/>';
+            }
+        }
 
         var or = $("#rm-res-origen"), orSub = $("#rm-res-origen-sub");
         if (or) or.textContent = textoOrigen();
         if (orSub) {
             orSub.textContent = !eq ? "" : (eq.tieneUbicacion
                 ? "Ubicación vigente en SharePoint"
-                : "Se registrará como asignación inicial");
+                : "Sin ubicación registrada");
         }
 
         var de = $("#rm-res-destino"), deSub = $("#rm-res-destino-sub");
@@ -454,25 +584,78 @@
         }
 
         var fe = $("#rm-res-fecha");
-        if (fe) fe.textContent = iso ? isoATextoColombia(iso) : "Sin fecha";
+        if (fe) {
+            var tc = iso ? textoColombia(iso) : "";
+            fe.textContent = tc || "Sin fecha";
+        }
         var re = $("#rm-res-responsable");
         if (re) re.textContent = ui.usuario || "Usuario de la sesión";
+
+        var ft = $("#rm-fecha-txt");
+        if (ft) {
+            var tlocal = textoColombiaDeInputLocal(($("#rm-fecha") || {}).value || "");
+            ft.value = tlocal || "";
+            ft.placeholder = "DD/MM/AAAA · hh:mm a. m.";
+        }
     }
 
-    /* Recalcula el resumen, el aviso y el estado del botón Revisar. */
+    /* Descripción legible del equipo: modelo, tipo de motor y referencia
+       que ya existen en el inventario maestro (no se inventa nada). */
+    function descripcionEquipo(m) {
+        if (!m) return "";
+        var partes = [];
+        if (txt(m.modelo) && txt(m.modelo) !== "-") partes.push("Modelo " + txt(m.modelo));
+        if (txt(m.descripcion)) partes.push(txt(m.descripcion));
+        if (txt(m.motor)) partes.push("Motor " + txt(m.motor));
+        if (txt(m.flota)) partes.push(txt(m.flota));
+        return partes.join(" · ");
+    }
+
+    /* No permitir una ASIGNACIÓN INICIAL cuando:
+       · ya existe una asignación vigente (el equipo tiene ubicación), o
+       · hay una inconsistencia pendiente (la estación lo reporta instalado
+         pero el inventario maestro dice otra cosa) que debe resolverse antes.
+       Devuelve el texto del bloqueo o "" si no aplica. */
+    function bloqueoAsignacionInicial() {
+        var eq = ui.equipo;
+        if (!eq) return "";
+        if (eq.inconsistencia) {
+            return "Este equipo tiene datos en conflicto (estación instalada vs. "
+                + "inventario maestro). Corrige la inconsistencia antes de registrar "
+                + "el movimiento.";
+        }
+        if (eq.estacionVigente) {
+            return "Este equipo figura instalado en la estación "
+                + (eq.estacionVigente.nombre || eq.estacionVigente.tajo || "")
+                + ". No corresponde una asignación inicial; usa el flujo de "
+                + "montaje/desmontaje o traslada a un destino distinto.";
+        }
+        return "";
+    }
+
+    /* Recalcula el resumen, el aviso y el estado del botón Revisar.
+       El aviso amarillo SOLO aparece ante una inconsistencia real o una
+       acción que requiera atención; la orientación es la guía contextual. */
     function refrescar() {
         var v = leerDestino();
         var iso = isoFecha();
         pintarResumen(v, iso);
 
+        /* Guía contextual única */
+        if (!ui.equipo) guia("Busca un equipo por código o nombre.");
+        else if (!ui.categoria) guia("Elige dónde queda el equipo.");
+        else if (!v.ok && ui.categoria) guia("Completa el destino del equipo.");
+        else guia("");
+
         var motivo = "";
         var tipo = "error";
-        if (!ui.equipo) { motivo = "Busca y selecciona un equipo."; tipo = "warn"; }
-        else if (!ui.categoria) { motivo = "Selecciona el tipo de ubicación."; tipo = "warn"; }
+        if (!ui.equipo || !ui.categoria) { motivo = ""; }
         else if (!v.ok) { motivo = v.error; }
         else if (!iso) { motivo = "La fecha u hora del movimiento no es válida."; }
         else if (ui.equipo.tieneUbicacion && U.ubicacionIgual(ui.origen, v.ubicacion)) {
             motivo = "El equipo ya está en esa ubicación. Elige un destino distinto.";
+        } else if (bloqueoAsignacionInicial()) {
+            motivo = bloqueoAsignacionInicial();
         } else if (!guardadoHabilitado()) {
             motivo = (!ui.permiso || !ui.permiso.puede)
                 ? "Tu rol no permite registrar movimientos."
@@ -485,8 +668,8 @@
             else { av.hidden = true; av.textContent = ""; }
         }
         var btn = $("#rm-revisar");
-        if (btn) btn.disabled = !!motivo;
-        marcarPaso(motivo ? (ui.equipo ? 1 : 0) : 2);
+        if (btn) btn.disabled = !(ui.equipo && ui.categoria && v.ok && iso && !motivo);
+        marcarPaso(!ui.equipo ? 0 : (!ui.categoria || !v.ok ? 1 : 2));
     }
 
     /* ---------- Búsqueda ---------- */
@@ -546,7 +729,9 @@
         if (u) {
             u.textContent = ui.equipo.tieneUbicacion
                 ? "Ubicación actual: " + textoOrigen()
-                : "Sin ubicación confirmada · asignación inicial";
+                    + (ui.equipo.origenUbicacion
+                        ? " (" + ui.equipo.origenUbicacion + ")" : "")
+                : "Sin ubicación registrada · asignación inicial";
         }
     }
 
@@ -570,9 +755,12 @@
 
             $$("#rm-tipos .rm-tipo").forEach(function (b) { b.setAttribute("aria-pressed", "false"); });
             pintarFicha();
+            /* Los tipos son seleccionables siempre; la validación de
+               asignación inicial se hace en refrescar()/abrirRevision(). */
             habilitarTipos(true);
             pintarCampos();
             pintarHistorial(eq.maestro.bomba);
+            pintarUltimo(eq);
             refrescar();
         }).catch(function (err) {
             msgBuscar("error", "No se pudo consultar la ubicación del equipo: "
@@ -589,9 +777,22 @@
         habilitarTipos(false);
         pintarFicha();
         pintarCampos();
+        pintarUltimo(null);
         var hist = $("#rm-historial"); if (hist) hist.hidden = true;
         refrescar();
         if (inp) { inp.value = ""; try { inp.focus(); } catch (e) { /* noop */ } }
+    }
+
+    /* Reabre la vista tras confirmar: se limpia el destino y se refresca el
+       equipo con su nueva ubicación leída de SharePoint. */
+    function reiniciarTras() {
+        ui.categoria = "";
+        ui.resumen = null;
+        ui.claveIdempotencia = "";
+        $$("#rm-tipos .rm-tipo").forEach(function (b) { b.setAttribute("aria-pressed", "false"); });
+        pintarCampos();
+        var obs = $("#rm-obs"); if (obs) obs.value = "";
+        refrescar();
     }
 
     function seleccionarCategoria(catId) {
@@ -609,28 +810,48 @@
         refrescar();
     }
 
-    /* ---------- Historial ---------- */
+    /* ---------- Último movimiento e historial ---------- */
+    function pintarUltimo(eq) {
+        var box = $("#rm-ultimo"), txtEl = $("#rm-ultimo-txt"), btn = $("#rm-ver-hist");
+        if (!box) return;
+        var m = eq && eq.maestro;
+        var fecha = m && m.fechaMovimiento;
+        var accion = m && m.ultimaAccion;
+        if (!fecha) { box.hidden = true; return; }
+        box.hidden = false;
+        var nominal = "";
+        if (accion === "C") nominal = "Instalación";
+        else if (accion === "D") nominal = "Retiro";
+        if (txtEl) {
+            txtEl.textContent = "Último movimiento" + (nominal ? " (" + nominal + ")" : "")
+                + ": " + textoColombia(fecha);
+        }
+        if (btn) {
+            var hay = !!(eq && eq.maestro && eq.maestro.bomba);
+            btn.hidden = !hay;
+        }
+    }
+
     function pintarHistorial(bomba) {
         var sec = $("#rm-historial"), lista = $("#rm-hist-lista");
         if (!sec || !lista) return;
         sec.hidden = true;
         lista.innerHTML = "";
         U.getHistorialMovimientos(bomba).then(function (filas) {
-            if (!filas || !filas.length) return;
-            sec.hidden = false;
-            lista.innerHTML = filas.slice(0, 8).map(function (f) {
+            if (!filas || !filas.length) { sec.hidden = true; return; }
+            lista.innerHTML = filas.slice(0, 12).map(function (f) {
                 var destino = [f.DestinoTipo, f.DestinoDetalle].filter(Boolean).join(" · ")
                     || [f.Tajo, f.LineaId, f.Nivel].filter(Boolean).join(" · ")
                     || f.PosicionClave || "—";
                 return "<div class='rm-hist-it'>"
                     + "<div><strong>" + esc(f.TipoOperacion || "Movimiento") + " → " + esc(destino) + "</strong></div>"
                     + "<div style='font-size:12.5px;color:#5b7287'>"
-                    + esc(isoATextoColombia(f.FechaEfectiva || f.FechaRegistro))
+                    + esc(textoColombia(f.FechaEfectiva || f.FechaRegistro) || "—")
                     + (f.UsuarioResponsable ? " · " + esc(f.UsuarioResponsable) : "")
                     + (f.Resultado ? " · Estado: " + esc(f.Resultado) : "")
                     + "</div></div>";
             }).join("");
-        }).catch(function () { sec.hidden = true; });
+        }).catch(function () { sec.hidden = true; /* el historial queda oculto */ });
     }
 
     /* ---------- Revisión (paso 3) ---------- */
@@ -639,6 +860,7 @@
         var iso = isoFecha();
         if (!ui.equipo || !v.ok || !iso) { refrescar(); return false; }
         if (ui.equipo.tieneUbicacion && U.ubicacionIgual(ui.origen, v.ubicacion)) { refrescar(); return false; }
+        if (bloqueoAsignacionInicial()) { refrescar(); return false; }
         if (!guardadoHabilitado()) { refrescar(); return false; }
 
         ui.resumen = { ubicacion: v.ubicacion, iso: iso };
@@ -651,7 +873,7 @@
             obs = $("#rm-dlg-obs"), msg = $("#rm-dlg-msg"), btn = $("#rm-dlg-confirmar");
         if (tit) tit.textContent = esInicial ? "Registrar asignación inicial" : "Registrar traslado";
         if (sub) sub.textContent = ui.equipo.maestro.bomba + " · " + tipoActivo(ui.equipo.maestro)
-            + " · " + isoATextoColombia(iso);
+            + " · " + textoColombia(iso);
         if (ruta) {
             ruta.innerHTML = "<div style='font-size:13px;color:#52697e'>Origen</div>"
                 + "<div style='font-weight:650;margin-bottom:10px'>" + esc(textoOrigen()) + "</div>"
@@ -725,6 +947,7 @@
             U.invalidar();
             var codigo = ui.equipo.maestro.bomba;
             return seleccionarEquipo(codigo).then(function () {
+                reiniciarTras();
                 msgBuscar("ok", "Movimiento confirmado y verificado por relectura.");
             });
         }).catch(function (err) {
@@ -758,8 +981,6 @@
             .then(function () { return U.getCatalogos(); })
             .then(function (c) {
                 ui.catalogos = c;
-                var resp = $("#rm-responsable");
-                if (resp) resp.value = ui.usuario || "Usuario de la sesión";
                 refrescar();
             })
             .catch(function (err) {
@@ -825,7 +1046,18 @@
         });
         var obs = $("#rm-obs");
         if (obs) obs.addEventListener("input", refrescar);
-        if (fecha) fecha.addEventListener("change", refrescar);
+        if (fecha) { fecha.addEventListener("change", refrescar); fecha.addEventListener("input", refrescar); }
+
+        var verHist = $("#rm-ver-hist");
+        if (verHist) verHist.addEventListener("click", function () {
+            var sec = $("#rm-historial");
+            if (!sec) return;
+            sec.hidden = !sec.hidden;
+            if (!sec.hidden && sec.scrollIntoView) {
+                try { sec.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
+                catch (e) { sec.scrollIntoView(); }
+            }
+        });
 
         /* Diálogo */
         var rev = $("#rm-revisar");

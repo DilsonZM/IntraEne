@@ -1,5 +1,5 @@
 /* ============================================================
-   REPORTAR MOVIMIENTO — rediseño v17.55
+   REPORTAR MOVIMIENTO — rediseño v17.56
    ------------------------------------------------------------
    Página: pages/Reportar-Movimiento.aspx
 
@@ -11,6 +11,18 @@
 
    Todo va prefijado con `.rm-` para no tocar la intranet ni las
    demás páginas. Esta hoja se carga SOLO en la vista.
+
+   v17.56
+   · Especificidad: la normalización de controles usa `:where()`; antes
+     `.rm-body button { font:inherit; color:inherit }` (0,1,1) ganaba a
+     `.rm-btn { color:#fff }` y `.rm-tipo { font-weight:620 }`, por lo que
+     el botón Buscar salía oscuro y los pesos se perdían.
+   · Botones deshabilitados legibles (gris claro + gris oscuro).
+   · Iconos: caja homogénea de 52×46 px centrada; SVG propios a dos
+     tonalidades; azul → turquesa al seleccionar.
+   · Alturas equilibradas: `.rm-grid` con `align-items: stretch`.
+   · Fecha colombiana sobre selector nativo (`.rm-fecha-txt` /
+     `.rm-fecha-native`).
 
    CAUSA DEL BUSCADOR SOBREDIMENSIONADO (v17.54):
    el input vivía dentro de `<label class="rm-campo" style="flex:1 1 220px">`.
@@ -43,12 +55,16 @@
     -webkit-font-smoothing: antialiased;
 }
 
-/* Todo hereda la tipografía del cuerpo. Sin estilos heredados que
-   deformen inputs, selects o botones. */
-.rm-body button,
-.rm-body input,
-.rm-body select,
-.rm-body textarea {
+/* Normalización de controles.
+   IMPORTANTE: se usa `:where()` para que la especificidad sea 0 (solo el
+   tipo de elemento). Antes era `.rm-body button { font: inherit; color: inherit }`
+   con especificidad (0,1,1), que GANABA sobre `.rm-btn { color:#fff;
+   font-weight:630 }` y `.rm-tipo { font-weight:620 }`: el texto del botón
+   Buscar salía oscuro y los pesos tipográficos se perdían. */
+:where(.rm-body) button,
+:where(.rm-body) input,
+:where(.rm-body) select,
+:where(.rm-body) textarea {
     font: inherit;
     color: inherit;
     box-sizing: border-box;
@@ -181,7 +197,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1.95fr) minmax(325px, 1fr);
     gap: 21px;
-    align-items: start;
+    align-items: stretch;
 }
 .rm-card {
     border: 1px solid var(--rm-line);
@@ -276,11 +292,31 @@
 }
 .rm-btn:hover { filter: brightness(.93); }
 .rm-btn:focus-visible { outline: 3px solid #7cd9d1; outline-offset: 3px; }
-.rm-btn[disabled] { opacity: .54; cursor: default; filter: none; }
 .rm-btn svg { width: 18px; height: 18px; }
+/* Botón deshabilitado: gris claro con texto gris oscuro, legible.
+   Antes era `opacity:.54` sobre el color de marca y el texto se perdía. */
+.rm-btn[disabled],
+.rm-btn[disabled]:hover {
+    background: #e8edf1;
+    color: #5b7287;
+    border-color: #d5e0e8;
+    opacity: 1;
+    cursor: default;
+    filter: none;
+    box-shadow: none;
+}
 .rm-btn.is-sec { background: #fff; color: var(--rm-ink); border: 1px solid var(--rm-light); }
-.rm-btn.is-primary { background: var(--rm-sea); width: 100%; min-height: 46px; }
+.rm-btn.is-sec[disabled] { background: #eef2f5; color: #748a9c; border-color: #dde5ec; }
+.rm-btn.is-primary { background: var(--rm-sea); width: 100%; min-height: 46px; font-weight: 660; letter-spacing: -.1px; }
 .rm-btn.is-primary svg { width: 18px; height: 18px; margin-left: 4px; }
+/* El deshabilitado del botón primario debe ganar a `.rm-btn.is-primary`
+   (misma especificidad, va después). */
+.rm-btn.is-primary[disabled],
+.rm-btn.is-primary[disabled]:hover { background: #e8edf1; color: #5b7287; }
+/* Texto del botón Buscar: blanco, semibold (600) y sobre azul corporativo
+   oscurecido un punto para garantizar contraste AA. */
+#rm-buscar-btn { color: #fff; font-weight: 600; background: #00527f; }
+#rm-buscar-btn:hover { background: #00456a; filter: none; }
 
 .rm-link {
     display: inline-flex;
@@ -345,18 +381,18 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: flex-start;
-    gap: 4px;
-    min-height: 104px;
-    padding: 12px 7px;
+    justify-content: center;
+    gap: 7px;
+    min-height: 106px;
+    padding: 14px 8px 12px;
     border: 1px solid #d5e2e9;
     border-radius: 11px;
     background: #fff;
     color: var(--rm-ink);
     font-size: 13.5px;
-    font-weight: 620;
+    font-weight: 660;
     letter-spacing: -.15px;
-    line-height: 1.3;
+    line-height: 1.28;
     text-align: center;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
@@ -364,26 +400,36 @@
 .rm-tipo:hover { border-color: #5ab2ae; background: #f9fdfd; }
 .rm-tipo:focus-visible { outline: 3px solid #7cd9d1; outline-offset: 2px; }
 .rm-tipo[hidden] { display: none; }
-.rm-tipo-ico { display: grid; place-items: center; width: 48px; height: 43px; margin-bottom: 4px; color: #196a89; }
-.rm-tipo-ico svg { width: 46px; height: 42px; }
-.rm-tipo-marca {
-    position: absolute;
-    right: 9px; top: 9px;
+/* Caja de icono homogénea para las seis categorías: mismas dimensiones y
+   centrado idéntico, sin importar el dibujo interno. */
+.rm-tipo-ico {
     display: grid;
     place-items: center;
-    width: 15px; height: 15px;
+    width: 52px;
+    height: 46px;
+    margin: 0;
+    color: #196a89;
+    flex: 0 0 auto;
+}
+.rm-tipo-ico svg { display: block; width: 48px; height: 42px; }
+.rm-tipo-marca {
+    position: absolute;
+    right: 10px; top: 10px;
+    display: grid;
+    place-items: center;
+    width: 16px; height: 16px;
     border: 1px solid #c1d1db;
     border-radius: 50%;
     background: #fff;
 }
-.rm-tipo-marca svg { display: none; width: 12px; height: 12px; color: #fff; }
+.rm-tipo-marca svg { display: none; width: 13px; height: 13px; color: #fff; }
 .rm-tipo[aria-pressed="true"] {
     border-color: #008a80;
-    background: #edf9f6;
+    background: #eaf8f4;
     color: #006c64;
-    box-shadow: inset 0 0 0 .6px #008a80;
+    box-shadow: inset 0 0 0 1px #008a80, 0 2px 8px rgba(0, 121, 112, .10);
 }
-.rm-tipo[aria-pressed="true"] .rm-tipo-marca { width: 17px; height: 17px; border: 0; background: var(--rm-sea); }
+.rm-tipo[aria-pressed="true"] .rm-tipo-marca { width: 18px; height: 18px; border: 0; background: var(--rm-sea); }
 .rm-tipo[aria-pressed="true"] .rm-tipo-marca svg { display: block; }
 .rm-tipo[aria-pressed="true"] .rm-tipo-ico { color: var(--rm-sea); }
 
@@ -417,6 +463,18 @@
     margin-bottom: 6px;
 }
 .rm-field .rm-req { color: #bc3d17; }
+
+.rm-fmt {
+    display: block;
+    margin-top: 5px;
+    font-size: 12px;
+    font-weight: 560;
+    color: #5f7689;
+    letter-spacing: .1px;
+}
+.rm-fmt:empty { display: none; }
+
+.rm-tipo-nom { display: block; }
 .rm-field select,
 .rm-field input {
     width: 100%;
@@ -447,6 +505,37 @@
 
 /* Fecha con reloj decorativo (el input nativo sigue siendo el campo real) */
 .rm-fecha { position: relative; display: block; }
+/* Fecha en formato colombiano (DD/MM/AAAA · hh:mm a. m.) sobre el
+   selector nativo. Éste queda invisible pero recibe el clic/toque para
+   abrir el calendario del navegador (Safari, Edge y tablets). */
+.rm-fecha-txt {
+    width: 100%;
+    height: 44px;
+    padding: 0 38px 0 12px;
+    border: 1px solid #c6d6e0;
+    border-radius: 9px;
+    background: #fff;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--rm-ink);
+    cursor: pointer;
+    pointer-events: none;
+}
+.rm-fecha-native {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 44px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    background: transparent;
+    opacity: 0;
+    cursor: pointer;
+}
+.rm-fecha-native:focus-visible { outline: 2px solid #abe6df; }
+.rm-fecha > svg { pointer-events: none; }
 .rm-fecha input { padding-right: 38px; }
 .rm-fecha > svg {
     position: absolute;
@@ -457,7 +546,7 @@
     pointer-events: none;
 }
 
-.rm-memo { display: block; margin-top: 15px; }
+.rm-memo { display: block; margin-top: 12px; }
 .rm-memo > span {
     display: block;
     font-size: 13px;
@@ -531,14 +620,65 @@
 .rm-feat {
     display: flex;
     align-items: center;
-    gap: 13px;
-    margin: 15px 0;
+    gap: 12px;
+    margin: 13px 0;
     font-size: 13px;
     font-weight: 570;
 }
 .rm-feat > svg { width: 20px; height: 20px; color: #547287; flex: 0 0 auto; }
 .rm-feat .rm-parada-lbl { margin-bottom: 1px; }
-.rm-feat-val { display: block; font-size: 14px; font-weight: 600; color: var(--rm-ink); }
+.rm-feat-val { display: block; font-size: 14px; font-weight: 620; color: var(--rm-ink); overflow-wrap: anywhere; }
+
+/* Chip del tipo de operación (Asignación inicial / Traslado) */
+.rm-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px 4px 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 650;
+    letter-spacing: .1px;
+    white-space: nowrap;
+}
+.rm-chip svg { width: 13px; height: 13px; }
+.rm-chip.is-inicial { background: #e8f2fb; color: #17578a; border: 1px solid #c3d8e8; }
+.rm-chip.is-traslado { background: #e4f6ef; color: #00654f; border: 1px solid #a9dec6; }
+
+/* Descripción del equipo y último movimiento */
+.rm-equipo-desc { display: block; margin-top: 2px; font-size: 12.5px; color: #5d7489; overflow-wrap: anywhere; }
+.rm-ultimo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 4px;
+    padding-top: 12px;
+    border-top: 1px solid #e8eef2;
+    font-size: 12.5px;
+    color: #5d7489;
+    flex-wrap: wrap;
+}
+.rm-ultimo[hidden] { display: none; }
+.rm-hist-btn {
+    border: 0;
+    background: none;
+    padding: 2px 0;
+    color: var(--rm-sea);
+    font-size: 12.5px;
+    font-weight: 620;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+.rm-hist-btn:hover { color: #005c55; }
+.rm-hist-btn:focus-visible { outline: 2px solid #7cd9d1; outline-offset: 2px; }
+
+/* Tarjeta del resumen: ocupa la altura del formulario en PC/tablet
+   horizontal para que ambas columnas queden equilibradas. */
+.rm-card.is-resumen { display: flex; flex-direction: column; }
+.rm-card.is-resumen .rm-resumen-pie { margin-top: auto; padding-top: 16px; }
+.rm-card.is-resumen #rm-revisar { margin-top: 14px; }
 
 .rm-aviso {
     margin: 12px 0 0;
@@ -627,8 +767,8 @@
     .rm-card.is-form, .rm-card.is-resumen { padding: 17px 20px; }
     .rm-rule { margin: 15px 0; }
     .rm-tipos { margin: 12px 0 14px; }
-    .rm-tipo { min-height: 91px; padding: 8px 4px; }
-    .rm-tipo-ico { height: 37px; }
+    .rm-tipo { min-height: 96px; padding: 10px 6px 9px; }
+    .rm-tipo-ico { height: 44px; }
     .rm-pie { margin: 13px 2px 18px; }
     .rm-ruta { margin: 16px 0; }
     .rm-memo { margin-top: 12px; }
@@ -656,8 +796,8 @@
     .rm-topbar-in { height: 61px; }
     .rm-card.is-form { padding: 17px 20px; }
     .rm-card.is-resumen { padding: 16px 20px; }
-    .rm-tipo { min-height: 88px; padding: 8px 6px; }
-    .rm-tipo-ico { height: 38px; }
+    .rm-tipo { min-height: 94px; padding: 10px 6px 9px; }
+    .rm-tipo-ico { height: 44px; }
     .rm-tipos { margin: 11px 0; }
     .rm-pie { margin: 15px 2px 22px; }
     .rm-memo textarea { min-height: 52px; }
@@ -684,7 +824,8 @@
     .rm-btn { padding: 0 14px; }
     .rm-buscar-input { font-size: 16px; padding-left: 34px; }
     .rm-buscar-campo > svg { left: 9px; width: 18px; height: 18px; }
-    .rm-tipo { min-height: 100px; }
+    .rm-tipo { min-height: 102px; padding: 12px 6px 10px; }
+    .rm-tipo-ico { height: 46px; }
     .rm-tipo-marca { top: 6px; right: 6px; }
     .rm-pie { display: block; text-align: center; }
     .rm-pie > div { margin-bottom: 6px; }

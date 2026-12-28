@@ -9,17 +9,17 @@
 
     <link rel="stylesheet" href="../lib/fontawesome/all.css">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=17.55" rel="stylesheet">
-    <link href="../css/reportar-movimiento.css?v=17.55" rel="stylesheet">
+    <link href="../css/energia.css?v=17.56" rel="stylesheet">
+    <link href="../css/reportar-movimiento.css?v=17.56" rel="stylesheet">
 
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
     <link rel="alternate icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.55">
+    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.56">
 
-    <script src="../js/config.js?v=17.55"></script>
-    <script src="../js/env.js?v=17.55"></script>
-    <script src="../js/sharepoint-api.js?v=17.55"></script>
-    <script src="../js/ubicacion-fisica.js?v=17.55"></script>
+    <script src="../js/config.js?v=17.56"></script>
+    <script src="../js/env.js?v=17.56"></script>
+    <script src="../js/sharepoint-api.js?v=17.56"></script>
+    <script src="../js/ubicacion-fisica.js?v=17.56"></script>
 </head>
 <body class="rm-body">
 
@@ -113,8 +113,7 @@
 
                 <!-- PASO 2 · DESTINO -->
                 <h2 class="rm-h2">Tipo de ubicación</h2>
-                <p class="rm-hint">Selecciona el destino del equipo.</p>
-                <p class="rm-hint" id="rm-sin-datos">Selecciona primero un equipo para elegir el destino.</p>
+                <p class="rm-hint" id="rm-guia">Busca un equipo para comenzar.</p>
 
                 <div class="rm-tipos" id="rm-tipos" role="group" aria-label="Tipo de ubicación"></div>
                 <p class="rm-sinCat" id="rm-sinCat" hidden></p>
@@ -180,22 +179,22 @@
                     </label>
                 </div>
 
-                <!-- Fecha y hora (Colombia) + responsable -->
+                <!-- Fecha y hora del movimiento (hora de Colombia) -->
                 <div class="rm-fields" style="margin-top:14px;">
                     <label class="rm-field">
                         <span>Fecha y hora del movimiento <span class="rm-req">*</span></span>
                         <span class="rm-fecha">
-                            <input type="datetime-local" id="rm-fecha" aria-required="true">
+                            <input type="text" id="rm-fecha-txt" class="rm-fecha-txt"
+                                   readonly tabindex="0" autocomplete="off"
+                                   aria-label="Fecha y hora del movimiento (hora de Colombia)"
+                                   placeholder="DD/MM/AAAA · hh:mm a. m.">
+                            <input type="datetime-local" id="rm-fecha" class="rm-fecha-native"
+                                   aria-label="Selector de fecha y hora" tabindex="-1">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
                                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                 <circle cx="12" cy="12" r="9"/><path d="M12 6.8v5.6l3.8 2.3"/>
                             </svg>
                         </span>
-                    </label>
-                    <label class="rm-field">
-                        <span>Reportado por</span>
-                        <input type="text" id="rm-responsable" readonly tabindex="-1"
-                               aria-readonly="true" aria-label="Reportado por (cuenta autenticada)">
                     </label>
                 </div>
 
@@ -231,6 +230,17 @@
                     <span class="rm-equipo-txt">
                         <b class="rm-equipo-cod" id="rm-res-cod">Sin equipo</b>
                         <span class="rm-equipo-tipo" id="rm-res-tipo">Busca un código o nombre</span>
+                        <span class="rm-equipo-desc" id="rm-res-desc" hidden></span>
+                    </span>
+                </div>
+
+                <div style="margin-top:12px;">
+                    <span class="rm-chip is-inicial" id="rm-res-op" hidden>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M12 5v14M5 12h14"/>
+                        </svg>
+                        <span id="rm-res-op-txt">Asignación inicial</span>
                     </span>
                 </div>
 
@@ -285,20 +295,27 @@
                     </div>
                 </div>
 
+                <div class="rm-ultimo" id="rm-ultimo" hidden>
+                    <span id="rm-ultimo-txt"></span>
+                    <button type="button" class="rm-hist-btn" id="rm-ver-hist">Ver historial</button>
+                </div>
+
                 <p class="rm-aviso is-error" id="rm-aviso" hidden role="status" aria-live="polite"></p>
                 <p class="rm-aviso is-warn" id="rm-bloqueo" hidden role="alert"></p>
 
-                <button type="button" class="rm-btn is-primary" id="rm-revisar" disabled>
-                    Revisar movimiento
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M4 12h16m-7-7 7 7-7 7"/>
-                    </svg>
-                </button>
+                <div class="rm-resumen-pie">
+                    <button type="button" class="rm-btn is-primary" id="rm-revisar" disabled>
+                        Revisar movimiento
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M4 12h16m-7-7 7 7-7 7"/>
+                        </svg>
+                    </button>
+                </div>
             </aside>
         </div>
 
-        <!-- Historial de movimientos del equipo -->
+        <!-- Historial de movimientos del equipo (se muestra a discreción) -->
         <section class="rm-card" id="rm-historial" hidden style="margin-top:21px;padding:18px 22px;"
                  aria-labelledby="rm-hist-tit">
             <h2 class="rm-h2" id="rm-hist-tit">Historial de movimientos</h2>
@@ -333,6 +350,6 @@
         </div>
     </dialog>
 
-<script src="../js/reportar-movimiento.js?v=17.55"></script>
+<script src="../js/reportar-movimiento.js?v=17.56"></script>
 </body>
 </html>
