@@ -1224,18 +1224,22 @@
 .rd-ajuste-sonido[aria-pressed="false"] .rd-nav-tit { color: #64748b; }
 
 /* ---------- Reparto matriz / bitácora ----------
-   La matriz se queda con ~4/5 y la bitácora con ~1/5 (piso legible de
-   255 px). Ambas columnas son `minmax(0, …)` para que NUNCA desborden: sin
-   esto la grilla interna de la matriz empujaba el ancho de la página. */
+   v17.53 — Escritorio (>= 1024 px): la bitácora es una COLUMNA FIJA a la
+   derecha (340–390 px) y la matriz se queda con el resto. Tablet y móvil
+   (< 1024 px): la bitácora deja de ocupar sitio y pasa a ser un PANEL
+   DESLIZANTE que se abre desde el botón «Historial» de la cabecera; la
+   matriz aprovecha TODO el ancho. Las columnas son `minmax(0, …)` para que
+   NUNCA desborden horizontalmente. */
 .rd-matriz-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) minmax(0, auto);
+    grid-template-rows: minmax(0, 1fr);
     gap: 10px;
     min-height: 0;
     min-width: 0;
     flex: 1 1 auto;
     overflow: hidden;
+    position: relative;
 }
 .rd-matriz-panel {
     display: flex;
@@ -1245,46 +1249,157 @@
     overflow: hidden;
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 1200px) {
     .rd-matriz-layout {
-        grid-template-columns: minmax(0, 4fr) minmax(255px, 1fr);
+        grid-template-columns: minmax(0, 1fr) clamp(320px, 23vw, 390px);
         grid-template-rows: minmax(0, 1fr);
         gap: 14px;
         align-items: stretch;
     }
 }
 
-/* ---------- Grilla panorámica de tajos ----------
-   El número de columnas lo calcula el JS (`--matriz-cols`) repartiendo las
-   unidades de ancho en 1–3 filas exactas, de modo que ningún tajo quede
-   recortado ni sobre hueco al final.
+/* ============================================================
+   HISTORIAL COMO PANEL DESLIZANTE (tablet y móvil, v17.53)
+   ------------------------------------------------------------
+   En < 1200 px la bitácora sale del flujo: `position: fixed` a la derecha,
+   oculta por `transform: translateX(100%)`, con fondo oscuro semitransparente
+   y bloqueo de la matriz. Se abre con la clase `rd-bit-panel-abierto` en el
+   <body> (la alterna `abrirBitPanel()` / `cerrarBitPanel()`).
+   El escritorio NO se entera: su columna fija sigue intacta.
 
-   ALTURA (v16.10): las filas de la grilla se reparten el alto disponible
-   (`1fr`), pero cada TARJETA conserva el alto de su contenido y se alinea
-   arriba. Así el tablero aprovecha la pantalla —las celdas crecen por la
-   variable `--rd-celda-alto`— sin estirar tarjetas con huecos internos. */
+   El corte es 1200 px (y no 1024) porque la tablet en horizontal (1024×768)
+   también usa el panel: ahí la matriz necesita todo el ancho para caber en
+   tres columnas sin desplazamiento.
+   ============================================================ */
+.rd-bit-velo { display: none; }
+
+@media (max-width: 1199px) {
+    .rd-bit {
+        position: fixed;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 70;
+        width: min(420px, 92vw);
+        height: auto;
+        max-height: none;
+        margin: 0;
+        border-radius: 16px 0 0 16px;
+        border-right: 0;
+        transform: translateX(102%);
+        transition: transform .22s ease;
+        will-change: transform;
+        visibility: hidden;
+        box-shadow: -12px 0 32px rgba(15, 23, 42, .22);
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+    body.rd-bit-panel-abierto .rd-bit {
+        transform: translateX(0);
+        visibility: visible;
+    }
+    .rd-bit-velo {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 65;
+        background: rgba(11, 22, 34, .48);
+        -webkit-backdrop-filter: blur(1.5px);
+        backdrop-filter: blur(1.5px);
+    }
+    .rd-bit-velo[hidden] { display: none; }
+    /* Con el panel abierto la matriz no recibe interacción. Se acota al
+       contenido (y NO a `.rd-matriz` entero) porque el <aside> del historial
+       vive dentro de esa sección: anularla también dejaba el panel inerte. */
+    body.rd-bit-panel-abierto .rd-matriz-grid,
+    body.rd-bit-panel-abierto .rd-matriz-pie { pointer-events: none; }
+}
+
+/* En escritorio el historial es columna fija: el botón no se muestra nunca. */
+@media (min-width: 1200px) {
+    .rd-app-historial { display: none !important; }
+    .rd-bit-velo { display: none !important; }
+    .rd-bit-cerrar { display: none; }
+}
+
+/* Botón «Historial» de la cabecera (tablet). */
+.rd-app-historial {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid #D8E3EA;
+    border-radius: 10px;
+    background: #FFFFFF;
+    color: #132D43;
+    font-family: inherit;
+    font-size: .74rem;
+    font-weight: 700;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+.rd-app-historial[hidden] { display: none; }
+/* Tableta/móvil: el botón abre el panel deslizante del historial. */
+@media (max-width: 1199px) {
+    .rd-app-historial { display: inline-flex; }
+}
+.rd-app-historial i { font-size: .78rem; color: #007C78; }
+.rd-app-historial-n {
+    min-width: 20px;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: #E6F6F3;
+    color: #007C78;
+    font-size: .64rem;
+    font-weight: 800;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+.rd-app-historial:active { background: #F3F7F9; }
+.rd-app-historial:focus-visible { outline: 2px solid #00649E; outline-offset: 1px; }
+
+/* Botón de cierre dentro del panel (solo visible en modo deslizante). */
+.rd-bit-cerrar {
+    flex: 0 0 auto;
+    width: 30px;
+    height: 30px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #D8E3EA;
+    border-radius: 9px;
+    background: #FFFFFF;
+    color: #4E677D;
+    cursor: pointer;
+}
+.rd-bit-cerrar:hover { background: #F3F7F9; }
+.rd-bit-cerrar:focus-visible { outline: 2px solid #00649E; outline-offset: 1px; }
+
+/* ---------- Filas de tarjetas (v17.53) ----------
+   La grilla general ya no reparte `--matriz-cols`: cada FILA es su propia
+   grilla de N columnas con proporciones declaradas (`grid-template-columns`
+   inline desde `filasDeTarjetas`/`proporcionesDeFila`). Así una fila de 3
+   tajos, otra de 55/45 y otra de 1/3 + 2/3 conviven sin huecos. */
 .rd-matriz-grid {
-    display: grid;
-    grid-template-columns: repeat(var(--matriz-cols, 3), minmax(0, 1fr));
-    /* ALTURA POR CONTENIDO (v16.16). Las filas miden lo que mida su tarjeta
-       más alta: nada de `1fr`, que repartía el alto del panel y separaba las
-       dos filas con un hueco enorme.
-
-       `align-items: stretch` es exactamente lo que iguala los recuadros
-       blancos DENTRO de una misma fila (CRS y Embalse 140 con La Puente;
-       Tabaco con EWP). El contenido no se estira porque `.rd-matriz-tajo` no
-       reparte su alto interno: encabezado y matriz se quedan arriba y el
-       sobrante queda blanco. */
-    grid-auto-rows: auto;
-    row-gap: 14px;
-    column-gap: clamp(8px, .62vw, 12px);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
     align-content: start;
-    align-items: stretch;
     min-height: 0;
+    min-width: 0;
     width: 100%;
     flex: 0 1 auto;
     overflow: visible;
+    padding: 0;
 }
+.rd-matriz-row {
+    display: grid;
+    gap: 12px;
+    align-items: stretch;
+    min-width: 0;
+}
+.rd-matriz-row > * { min-width: 0; }
 
 /* ---------- ESCALA DEL TABLERO (v16.10) ----------
    Tamaños como VARIABLES para que toda la matriz crezca en bloque y las
@@ -1295,71 +1410,66 @@
    monitores grandes sin desbordar en portátiles ni tabletas. NO se usa
    `transform: scale()` ni `zoom`. */
 .rd-matriz-panel {
-    /* DIMENSIONES COMPARTIDAS (v16.17): UNA medida de celda para toda la vista.
-       El ancho no depende del número de líneas del tajo ni del ancho de su
-       tarjeta, así La Puente (2 líneas) mide exactamente lo mismo que CRS (4)
-       o EWP (6). El sobrante queda blanco a la derecha.
+    /* DIMENSIONES COMPARTIDAS (v17.53): UNA medida de bomba para toda la
+       vista, independiente del número de líneas del tajo. Es un TAMAÑO
+       CONTROLADO (no `width: 100%`): la bomba nunca se estira para rellenar
+       un hueco. El espacio sobrante se reparte entre columnas y separaciones
+       gracias a `minmax(0, 1fr)` en la cuadrícula.
 
-       88 px es el objetivo en escritorio. Por debajo, el `clamp()` acompaña el
-       ancho real de la tarjeta (fórmula derivada de las mediciones: CRS con 4
-       líneas es el caso más ajustado) para que ninguna matriz necesite
-       desplazamiento. Al ser UNA variable, los cinco tajos cambian juntos.
-
-       NO se usa `transform: scale()` ni `zoom`. */
-    --rd-celda-ancho: clamp(44px, calc(6.6vw - 34px), 88px);
+       Rangos pedidos (PC 65–72 × 32–35; tablet 54–62 × 28–32). Se usa `clamp`
+       con esos topes: en PC la bomba mide 72 px como máximo y nunca crece más
+       aunque el tajo tenga una sola línea. */
+    --rd-celda-ancho: clamp(54px, 5.2vw, 72px);
     --rd-celda-alto: 34px;
-    --rd-codigo-tam: 16px;
-    --rd-tajo-tam: clamp(15px, .3vw + 12px, 18px);
-    --rd-etq-tam: clamp(11.5px, .16vw + 10px, 13px);
+    --rd-bomba-min-alto: 32px;
+    --rd-codigo-tam: 15px;
+    --rd-tajo-tam: clamp(14px, .3vw + 12px, 16px);
+    --rd-etq-tam: clamp(11px, .16vw + 10px, 12.5px);
     --rd-nivel-col: 72px;
-    --rd-gap: 6px;
-    --rd-radio: 4px;
-    --rd-tarjeta-pad: clamp(10px, .42vw, 12px);
+    --rd-gap: 8px;
+    --rd-radio: 7px;
+    --rd-tarjeta-pad: clamp(12px, .5vw, 16px);
     --rd-head-alto: 24px;
+    /* Paleta del rediseño: el tablero es una superficie clara y uniforme. */
+    --rd-bg: #F3F7F9;
+    --rd-card: #FFFFFF;
+    --rd-border: #D8E3EA;
+    --rd-ink: #132D43;
+    --rd-ink-2: #4E677D;
+    --rd-brand: #007C78;
 }
-/* Portátil (1280–1499 px): solo tipografía. El ancho de celda lo resuelve el
-   `clamp()` de la variable común, que ya acompaña el ancho de la tarjeta. */
 @media (max-width: 1499px) {
     .rd-matriz-panel {
-        --rd-tajo-tam: clamp(14px, .5vw + 9px, 17px);
-        --rd-etq-tam: clamp(11.5px, .2vw + 9.5px, 13px);
+        --rd-tajo-tam: clamp(14px, .5vw + 9px, 16px);
     }
 }
-/* Portátil pequeño y tableta horizontal: la medida común la resuelve el
-   `clamp()` de arriba; solo se acorta la columna de niveles. */
 @media (max-width: 1279px) {
     .rd-matriz-panel {
-        --rd-nivel-col: 68px;
+        --rd-nivel-col: 66px;
+        --rd-celda-ancho: clamp(52px, 4.8vw, 62px);
     }
 }
-/* Tableta: celdas un poco más altas para conservar el área táctil. El ancho
-   sigue siendo el mismo para todos los tajos. */
+/* Tableta (≤ 900 px): bomba 54–62 × 28–32, área táctil conservada. */
 @media (max-width: 900px) {
     .rd-matriz-panel {
-        --rd-celda-alto: 38px;
-        --rd-nivel-col: 68px;
+        --rd-celda-ancho: clamp(54px, 9vw, 62px);
+        --rd-celda-alto: 32px;
+        --rd-nivel-col: 64px;
+        --rd-codigo-tam: 14px;
     }
 }
-/* Móvil: una columna de tarjetas y celdas cómodas al tacto. */
 @media (max-width: 600px) {
     .rd-matriz-grid {
-        /* Una sola columna de tarjetas en móvil: cada tajo se lee completo sin
-           competir por ancho. El desplazamiento horizontal —si hace falta—
-           queda DENTRO de la matriz de cada tajo.
-
-           Con una sola columna no hay nada que igualar: cada tarjeta recupera
-           su alto natural y no se añade espacio blanco para emparejarla con
-           otra. */
-        grid-template-columns: minmax(0, 1fr) !important;
-        align-items: start;
+        gap: 10px;
     }
-    .rd-matriz-tajo[data-ancho="2"] { grid-column: auto !important; }
+    .rd-matriz-row { grid-template-columns: minmax(0, 1fr) !important; }
     .rd-matriz-panel {
-        --rd-celda-alto: 40px;
-        --rd-codigo-tam: 15px;
-        --rd-tajo-tam: 15px;
-        --rd-etq-tam: 12px;
-        --rd-nivel-col: 62px;
+        --rd-celda-ancho: 56px;
+        --rd-celda-alto: 30px;
+        --rd-codigo-tam: 14px;
+        --rd-tajo-tam: 14px;
+        --rd-etq-tam: 11.5px;
+        --rd-nivel-col: 58px;
     }
 }
 
@@ -1385,22 +1495,9 @@
     transition: opacity .18s ease;
 }
 
-/* Tajos anchos (5+ líneas, como EWP): 2 columnas solo cuando la matriz
-   dispone de ancho de sobra (≥1200 px). Entre 1024 y 1199 la matriz va al
-   80 % y EWP ocupa la fila completa, que es la única forma de que sus seis
-   líneas quepan sin recortarse ni generar scroll horizontal. */
-@media (min-width: 1200px) {
-    .rd-matriz-tajo[data-ancho="2"] { grid-column: span 2; }
-}
-@media (min-width: 1024px) and (max-width: 1199px) {
-    .rd-matriz-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .rd-matriz-tajo[data-ancho="2"] { grid-column: 1 / -1; }
-}
-@media (min-width: 768px) and (max-width: 1023px) {
-    .rd-matriz-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .rd-matriz-tajo[data-ancho="2"] { grid-column: 1 / -1; }
-}
-/* Con un filtro activo, un tajo sin coincidencias se atenúa entero. */
+/* v17.53: las tarjetas ya no se reparten por `data-ancho` (eso lo decide
+   `filasDeTarjetas` con proporciones por fila). Con un filtro activo, un tajo
+   sin coincidencias se atenúa entero. */
 .rd-matriz-tajo.is-sin-coincidencias { opacity: .38; }
 
 .rd-matriz-tajo-head {
@@ -1409,49 +1506,54 @@
     justify-content: space-between;
     gap: 8px;
     flex: 0 0 auto;
-    padding-bottom: 5px;
-    border-bottom: 1px solid #EEF3F6;
+    padding-bottom: 7px;
+    margin-bottom: 2px;
+    border-bottom: 1px solid #EEF3F7;
     position: relative;
 }
 .rd-matriz-tajo-nom {
     margin: 0;
     font-size: var(--rd-tajo-tam, .68rem);
-    font-weight: 700;
-    letter-spacing: .03em;
-    color: #0f172a;
+    font-weight: 800;
+    letter-spacing: .01em;
+    color: #132D43;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    /* Centrado real respecto de la tarjeta: la cabecera tiene el contador a
-       la derecha, así que se centra en el espacio libre sin desplazarse. */
-    position: absolute;
-    left: 0;
-    right: 0;
-    text-align: center;
-    pointer-events: none;
-    padding: 0 62px;
+    /* v17.53: el nombre del tajo va a la IZQUIERDA del encabezado (antes se
+       centraba de forma absoluta y algunos quedaban truncados). */
+    min-width: 0;
 }
 .rd-matriz-mini {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: 4px;
     flex: 0 0 auto;
     margin-left: auto;
     font-size: clamp(.62rem, var(--rd-etq-tam, .62rem) - 1px, .82rem);
     font-weight: 700;
-    color: #55636f;
+    color: #4E677D;
     font-variant-numeric: tabular-nums;
     position: relative;
     z-index: 1;
 }
+.rd-matriz-mini-it {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    white-space: nowrap;
+}
 .rd-matriz-punto {
-    width: 6px;
-    height: 6px;
+    width: 7px;
+    height: 7px;
     border-radius: 50%;
     flex: 0 0 auto;
-    margin-left: 5px;
+    background: #94a3b8;
 }
-.rd-matriz-mini .rd-matriz-punto:first-child { margin-left: 0; }
+.rd-matriz-mini-it[data-estado="operativo"] .rd-matriz-punto { background: #1f9d6b; }
+.rd-matriz-mini-it[data-estado="standby"] .rd-matriz-punto { background: #e0a800; }
+.rd-matriz-mini-it[data-estado="down"] .rd-matriz-punto { background: #c73143; }
+.rd-matriz-mini-it[data-estado="otro"] .rd-matriz-punto { background: #8a9aad; }
 
 /* ---------- Estructura matricial: encabezados + celdas ----------
    `--cols` lo pone el JS con el número real de líneas del tajo. Ya NO reparte
@@ -1473,40 +1575,29 @@
        niveles que alto disponible. Cada tarjeta crece lo que necesita. */
     overflow: visible;
 }
-/* En pantallas pequeñas la matriz se desplaza en horizontal en lugar de
-   comprimir las celdas hasta volverlas ilegibles. El desplazamiento vive
-   dentro de la tarjeta, así no arrastra la página entera. */
+/* En v17.53 la matriz NUNCA se desplaza en horizontal: las columnas se
+   reparten el ancho disponible (`minmax(0, 1fr)`) y las celdas conservan un
+   tamaño uniforme controlado (`--rd-celda-ancho`, con tope). Nada de
+   `overflow-x: auto` ni `min-width: max-content`: eso era lo que producía
+   las barras horizontales dentro de CRS, Tabaco, EWP… */
 .rd-matriz-matriz {
-    overflow-x: auto;
-    overflow-y: visible;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: thin;
+    overflow: visible;
 }
 @media (max-width: 900px) {
     .rd-matriz-heads,
     .rd-matriz-fila {
-        /* En tabletas y móviles la medida sigue siendo común a todos los
-           tajos: solo cambian las variables. El ancho mínimo asegura que el
-           código se lea y permite desplazamiento interno si no cabe. */
-        grid-template-columns: var(--rd-nivel-col, 68px) repeat(var(--cols, 3), var(--rd-celda-ancho, 58px));
-        min-width: max-content;
+        grid-template-columns: var(--rd-nivel-col, 62px) repeat(var(--cols, 3), minmax(0, 1fr));
+        min-width: 0;
     }
 }
 .rd-matriz-heads,
 .rd-matriz-fila {
     display: grid;
-    /* DISTRIBUCIÓN EN EL ANCHO DEL PANEL (v16.18).
-       Las columnas conservan su ancho fijo `--rd-celda-ancho` (88 px): no se
-       estiran ni cambian según el número de líneas. El espacio sobrante de la
-       tarjeta se reparte en las SEPARACIONES gracias a
-       `justify-content: space-between`, así la matriz ocupa todo el ancho
-       disponible en lugar de quedar como un bloque flotando.
-
-       `width: 100%` es necesario para que `space-between` tenga el ancho
-       completo donde repartir; encabezados y cuerpo llevan la misma regla, de
-       modo que siguen formando una única cuadrícula alineada. */
-    grid-template-columns: var(--rd-nivel-col, 72px) repeat(var(--cols, 3), var(--rd-celda-ancho, 88px));
-    justify-content: space-between;
+    /* Cada columna de línea ocupa una fracción igual del ancho libre. El
+       ancho de la celda de bomba lo fija `--rd-celda-ancho` más abajo (con
+       `justify-self: center`), de modo que la bomba NO se estira para
+       rellenar: el espacio sobrante se reparte entre columnas y separaciones. */
+    grid-template-columns: var(--rd-nivel-col, 72px) repeat(var(--cols, 3), minmax(0, 1fr));
     width: 100%;
     gap: 0 var(--rd-gap, 6px);
     min-width: 0;
@@ -1709,52 +1800,133 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 100%;
-    flex: 1 1 auto;
-    min-height: var(--rd-celda-alto, 34px);
+    /* v17.53 — TAMAÑO UNIFORME DE LAS BOMBAS. Ancho y alto FIJOS (variables
+       comunes a toda la vista), nunca `width: 100%`: así una bomba no se
+       estira para rellenar el hueco de un tajo con pocas líneas. La celda de
+       la cuadrícula la centra con `justify-self: center`. */
+    width: var(--rd-celda-ancho, 72px);
+    max-width: 100%;
+    justify-self: center;
+    align-self: center;
+    flex: 0 0 auto;
+    height: var(--rd-celda-alto, 34px);
+    min-height: var(--rd-bomba-min-alto, 32px);
     max-height: var(--rd-celda-alto, 34px);
-    padding: 0 3px;
+    padding: 0 4px;
     border: 0;
-    border-radius: var(--rd-radio, 4px);
+    border-radius: var(--rd-radio, 7px);
     font-family: inherit;
-    font-size: var(--rd-codigo-tam, 16px);
-    /* Peso único para todos los estados (v16.17): el grosor no comunica
-       estado, el color sí. */
-    font-weight: 500;
+    font-size: var(--rd-codigo-tam, 15px);
+    /* Peso único para todos los estados: el grosor no comunica estado. */
+    font-weight: 700;
     letter-spacing: .01em;
     font-variant-numeric: tabular-nums;
     cursor: pointer;
     transition: transform .14s ease, box-shadow .14s ease, opacity .18s ease;
     -webkit-tap-highlight-color: transparent;
 }
-.rd-matriz-celda:hover { transform: translateY(-1px); box-shadow: 0 3px 10px rgba(15, 23, 42, .2); }
+.rd-matriz-celda:hover { box-shadow: 0 3px 10px rgba(15, 23, 42, .16); }
 .rd-matriz-celda:active { transform: scale(.97); }
 .rd-matriz-celda:focus-visible {
-    outline: 2px solid #0f172a;
-    outline-offset: 1px;
+    outline: 2px solid #007C78;
+    outline-offset: 2px;
 }
 
-/* El código del equipo es lo dominante: el nivel vive en la fila, no aquí.
-   `flex-direction: column` se conserva por si el badge compartido necesita
-   apilarse en pantallas estrechas. */
+/* El código del equipo es lo dominante: el nivel vive en la fila, no aquí. */
 .rd-matriz-celda {
     flex-direction: column;
     gap: 0;
     line-height: 1.1;
 }
-/* EXCEPCIÓN COMPARTIDAS (v16.20): 231 y 294 abarcan dos columnas.
-   Antes se anclaba un ancho fijo de 182 px (88 + 6 + 88), pero desde que el
-   sobrante de la tarjeta se reparte en las separaciones el hueco real entre
-   tracks es mucho mayor: la celda se quedaba cortada y no llegaba a cubrir su
-   segunda columna.
-
-   Ahora se deja que la celda LLENE su área de grid (`stretch`), de modo que su
-   ancho es siempre 88 + separación real + 88, cualquiera que sea el reparto.
-   Sigue siendo una sola celda y se cuenta una sola vez. */
-.rd-matriz-celda[data-rd-matriz-span="2"] {
-    justify-self: stretch;
-    width: 100%;
+/* Compartida (v17.53): la BOMBA conserva su tamaño y queda centrada en la
+   unión de columnas; la etiqueta va discreta a su lado. */
+.rd-matriz-shared {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-width: 0;
 }
+.rd-matriz-shared .rd-matriz-comp {
+    position: static;
+    flex: 0 0 auto;
+    font-size: .58rem;
+    font-weight: 700;
+    letter-spacing: .01em;
+    opacity: .85;
+    color: #4E677D;
+    white-space: nowrap;
+}
+.rd-matriz-shared .rd-matriz-celda[data-rd-matriz-compartida="1"] { color: inherit; }
+/* Celda simple: el envoltorio solo sirve de columna de la cuadrícula. */
+.rd-matriz-cellwrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+}
+/* ---------- Tarjeta SIMPLE (una sola bomba) y GRUPO (Patilla) ---------- */
+.rd-matriz-simple-fila,
+.rd-matriz-grupo-fila {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
+}
+.rd-matriz-simple-fila { padding: 2px 0; }
+.rd-matriz-grupo-filas {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.rd-matriz-grupo-fila + .rd-matriz-grupo-fila {
+    padding-top: 10px;
+    border-top: 1px solid #EEF3F7;
+}
+.rd-matriz-grupo-txt { min-width: 0; }
+.rd-matriz-grupo-nom {
+    margin: 0;
+    font-size: var(--rd-tajo-tam, 15px);
+    font-weight: 700;
+    color: var(--rd-ink, #132D43);
+    line-height: 1.2;
+}
+.rd-matriz-grupo-meta {
+    margin: 2px 0 0;
+    font-size: .68rem;
+    font-weight: 600;
+    color: var(--rd-ink-2, #4E677D);
+}
+.rd-matriz-grupo-dest {
+    margin: 1px 0 0;
+    font-size: .68rem;
+    font-weight: 600;
+    color: var(--rd-ink-2, #4E677D);
+}
+.rd-matriz-grupo-bomba { flex: 0 0 auto; }
+.rd-matriz-tajo-simple .rd-matriz-grupo-nom {
+    color: var(--rd-ink, #132D43);
+}
+.rd-matriz-tajo-simple .rd-matriz-tajo-head {
+    border-bottom: 1px solid #EEF3F7;
+}
+
+/* ---------- Pie de la matriz: leyenda + totales ---------- */
+.rd-matriz-pie {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex: 0 0 auto;
+    padding: 2px 2px 0;
+    font-size: .66rem;
+    font-weight: 600;
+    color: var(--rd-ink-2, #4E677D);
+}
+.rd-matriz-pie[hidden] { display: none; }
+.rd-matriz-pie b { font-weight: 800; color: var(--rd-ink, #132D43); }
+.rd-matriz-pie-totales { white-space: nowrap; }
 .rd-matriz-nivel {
     display: block;
     font-size: clamp(8.5px, .5vw + 5px, 12px);
@@ -1776,8 +1948,7 @@
 /* Filtro activo: lo que no coincide se atenúa, lo que coincide se resalta. */
 .rd-matriz-celda.is-atenuada { opacity: .18; }
 .rd-matriz-celda.is-resaltada {
-    box-shadow: 0 0 0 2px #0f172a, 0 3px 10px rgba(15, 23, 42, .22);
-    transform: translateY(-1px);
+    box-shadow: 0 0 0 2px #007C78, 0 3px 10px rgba(15, 23, 42, .18);
 }
 
 /* Punto discreto de «envío en cola offline» en la esquina de la celda. */
@@ -2703,15 +2874,16 @@
     .rd-matriz-lnom { font-size: 11.5px; }
     .rd-matriz-tajo { padding: 8px; }
     .rd-matriz-filas { gap: 6px; }
-    .rd-bit-ev .rd-bit-fila4 { display: none; }
+    /* v17.53: el nombre del responsable (fila4) NUNCA se oculta; el historial
+       debe poder identificar quién reportó el estado. */
     .rd-bit-ev { padding: 4px 6px 5px; }
     .rd-bit-titulo { font-size: .66rem; }
 }
 
-/* Tablet vertical y móvil: matriz arriba y historial debajo, en una columna.
-   Aquí sí se permite desplazamiento VERTICAL (la prioridad «sin scroll» es
-   escritorio y tablet horizontal); el desborde horizontal sigue prohibido. */
-@media (max-width: 1023px) {
+/* Tablet horizontal/vertical y móvil: la matriz deja de recortarse al
+   viewport y el historial es un PANEL DESLIZANTE (ver bloque de .rd-bit). La
+   matriz sigue organizada en filas repartidas según el ancho real. */
+@media (max-width: 1199px) {
     .rd-modo-matriz .rd-main { overflow-y: auto; overflow-x: hidden; }
     .rd-matriz-panel { overflow: visible; }
     /* Al apilar, el main ya no se recorta al viewport: se desplaza entero para
@@ -2758,7 +2930,6 @@
         align-items: start;
         gap: 12px;
     }
-    .rd-matriz-tajo[data-ancho="2"] { grid-column: 1 / -1; }
     .rd-matriz-head { flex-direction: column; align-items: stretch; }
     .rd-matriz-filtros { justify-content: space-between; }
     .rd-bit { height: auto; max-height: none; }

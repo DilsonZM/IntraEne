@@ -1329,7 +1329,50 @@ const CONFIG = {
             /* Orden de las filas cuando el nivel es texto libre. `Fondo` va
                primero porque es el punto más bajo del bombeo. Los niveles
                numéricos se ordenan solos por su valor. */
-            etiquetaSinBomba: "—"
+            etiquetaSinBomba: "—",
+
+            /* ---------- REDISEÑO DE LA MATRIZ (v17.53) ----------
+               SOLO presentación: no altera datos, identidades ni topología.
+
+               `tajosAgrupados`: UNA tarjeta visual por grupo. Patilla Norte y
+               Patilla Sur siguen siendo dos vistas INDEPENDIENTES (su filtro,
+               permisos, líneas y persistencia SHAREPOINT bajo PATILLA no
+               cambian); aquí solo se dibujan juntas en una tarjeta «Patilla»
+               con una fila por vista.
+
+               `tajosDestacados`: tajos que ocupan fila completa (EWP) en los
+               layouts que lo piden. */
+            tajosAgrupados: [
+                { titulo: "Patilla",
+                  miembros: ["PATILLA NORTE", "PATILLA SUR"] }
+            ],
+            /* Orden visual de las filas de la grilla (claves = tajo o grupo).
+               El cálculo de columnas se adapta al ancho real, por eso aquí
+               solo se fija la preferencia de fila; si no cabe, se reorganiza. */
+            distribucion: {
+                /* Filas del layout de escritorio / tablet horizontal. */
+                horizontal: [
+                    ["ANNEX", "LA-PUENTE", "TABACO"],
+                    ["CRS", "EMBALSE 140"],
+                    ["PATILLA", "EWP"]
+                ],
+                /* Filas del layout vertical (tablet) y móvil. */
+                vertical: [
+                    ["ANNEX", "LA-PUENTE"],
+                    ["TABACO", "PATILLA"],
+                    ["CRS", "EMBALSE 140"],
+                    ["EWP"]
+                ]
+            },
+            /* Anchos relativos por fila (fracciones del ancho disponible).
+               El índice de cada arreglo se corresponde con la fila. */
+            proporciones: {
+                horizontal: [
+                    [1, 1, 1],
+                    [55, 45],
+                    [1, 2]
+                ]
+            }
         },
 
         recorridos: [

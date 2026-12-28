@@ -4449,13 +4449,14 @@
          celdas    → bombas apiladas, solo los 3 últimos dígitos
        ============================================================ */
 
-    /* Color de relleno por estado de BOMBA. Vibrantes y de alto contraste,
-       pensados para leerse de lejos en la tablet de campo. */
+    /* Color de relleno por estado de BOMBA. v17.53 — paleta del rediseño
+       (colores suaves con texto oscuro de alto contraste; Down mantiene el
+       rojo intenso con texto blanco como máxima prioridad visual). */
     var MATRIZ_COLOR = {
-        operativo: { bg: "#16a34a", fg: "#ffffff" },
-        standby: { bg: "#eab308", fg: "#0f172a" },
-        down: { bg: "#dc2626", fg: "#ffffff" },
-        otro: { bg: "#e2e8f0", fg: "#334155" }
+        operativo: { bg: "#E1F5ED", fg: "#005D44" },
+        standby: { bg: "#FFF1CD", fg: "#7A5B00" },
+        down: { bg: "#C73143", fg: "#FFFFFF" },
+        otro: { bg: "#E9EFF4", fg: "#4E677D" }
     };
 
     /* Color del encabezado de LÍNEA (estado derivado, regla Down > Standby >
@@ -4904,9 +4905,19 @@
                 if (previa) {
                     previa.span = Math.max(previa.span, i - previa.col + 1);
                     previa.compartida = true;
+                    /* v17.53: la etiqueta de la bomba compartida se DERIVA de
+                       las líneas reales que la contienen en el mismo nivel
+                       (Annex → L1/L2; EWP → L5/L6). Antes se escribía «L5/L6»
+                       fijo para cualquier tajo. */
+                    var esqComp = String(l.esquema || l.id || "").trim();
+                    if (!previa.etqComp) previa.etqComp = [];
+                    if (esqComp && previa.etqComp.indexOf(esqComp) === -1) {
+                        previa.etqComp.push(esqComp);
+                    }
                     return;
                 }
-                f.celdas.push({ col: i, span: 1, equipo: e, vacia: false });
+                f.celdas.push({ col: i, span: 1, equipo: e, vacia: false,
+                    etqComp: [String(l.esquema || l.id || "").trim()] });
             });
         });
 
@@ -5050,6 +5061,9 @@
 
                 return {
                     esquema: l.esquema || l.id,
+                    id: l.id || l.esquema,
+                    origen: l.origen || "",
+                    destino: l.destino || "",
                     clave: derivado.clave,
                     etiqueta: derivado.label || derivado.clave,
                     color: MATRIZ_COLOR_LINEA[derivado.clave] || MATRIZ_COLOR_LINEA.sin,
@@ -5073,7 +5087,29 @@
                 ancho: lineas.length >= 5 ? 2 : 1,
                 lineas: lineas
             };
+            /* v17.53: un tajo de UNA sola bomba (Patilla Norte/Sur) no se
+               dibuja como rejilla Nivel/L1: se presenta como una fila
+               descriptiva (nombre, línea · nivel, destino → bomba). */
             tajoDatos.filas = filasPorNivelMatriz(tajoDatos, tajo);
+            tajoDatos.simple = lineas.length === 1
+                && tajoDatos.filas.reduce(function (n, f) {
+                    return n + f.celdas.filter(function (c) { return !c.vacia; }).length;
+                }, 0) === 1;
+            if (tajoDatos.simple) {
+                var f0 = tajoDatos.filas[0];
+                var c0 = f0.celdas.filter(function (c) { return !c.vacia; })[0];
+                if (c0) {
+                    tajoDatos.simpleFila = {
+                        nombre: tajoDatos.nombre,
+                        linea: lineas[0].esquema || "",
+                        nivel: f0.nivel || nivelTexto(c0.equipo.nivel, ""),
+                        destino: lineas[0].destino || "",
+                        c: c0
+                    };
+                } else {
+                    tajoDatos.simple = false;
+                }
+            }
             salida.push(tajoDatos);
 
             global.operativo += cuenta.operativo;
@@ -5783,29 +5819,129 @@
        ancho de la ventana: al ceder el 20 % derecho a la bitácora la matriz
        se queda con menos espacio y `auto-fit` colaría una columna de más,
        recortando la última tarjeta. */
-    function columnasDeMatriz(cont, unidades, tajos) {
-        var ancho = cont && cont.clientWidth ? cont.clientWidth : 0;
-        var ancha = 0;
-        (tajos || []).forEach(function (t) { if (t.ancho > 1) ancha = 1; });
-        /* Piso real de una tarjeta legible, más el ancho extra de los tajos
-           de 5+ líneas cuando existen. */
-        var minimo = ancha ? 300 : 200;
-        var cabe = ancho > 0 ? Math.floor(ancho / minimo) : 3;
-        if (cabe < 1) cabe = 1;
+    /* ============================================================
+       DISTRIBUCIÓN DE TARJETAS (v17.53)
+       ------------------------------------------------------------
+       Las tarjetas se agrupan en FILAS según la estructura operativa:
 
-        /* Se prefieren 2 filas exactas y, si no, el mayor número de columnas
-           que no deje hueco al final. Si ni así caben en 2 filas, se usa el
-           máximo de columnas: las tarjetas se hacen más estrechas antes que
-           desbordar en horizontal. */
-        for (var c = cabe; c >= 1; c--) {
-            if (unidades % c === 0 && Math.ceil(unidades / c) <= 2) return c;
-        }
-        for (var c2 = cabe; c2 >= 1; c2--) {
-            if (Math.ceil(unidades / c2) <= 2) return c2;
-        }
-        return cabe;
+         Escritorio / tablet horizontal (>= 1024 px):
+           1) Annex · La Puente · Tabaco
+           2) CRS (55 %) · Embalse 140 (45 %)
+           3) Patilla (1/3) · EWP (2/3)
+
+         Tablet vertical / móvil (< 1024 px):
+           1) Annex · La Puente
+           2) Tabaco · Patilla
+           3) CRS · Embalse 140
+           4) EWP (ancho completo)
+
+       La preferencia vive en CONFIG.geometria.matrizMonitoreo.distribucion
+       y `proporciones`. Si un tajo no aparece en la distribución (o hay un
+       filtro activo), se recalculan las filas con lo que quede: nunca se
+       pierde información ni se deja hueco al final.
+       ============================================================ */
+
+    function confMatriz() {
+        return (window.CONFIG && CONFIG.geometria && CONFIG.geometria.matrizMonitoreo) || {};
     }
 
+    /* Suma las cuentas de varios tajos (Patilla = Norte + Sur). */
+    function sumarCuentas(lista) {
+        var c = { operativo: 0, standby: 0, down: 0, otro: 0, noreportado: 0 };
+        (lista || []).forEach(function (t) {
+            ["operativo", "standby", "down", "otro", "noreportado"].forEach(function (k) {
+                c[k] += Number((t.cuenta || {})[k]) || 0;
+            });
+        });
+        return c;
+    }
+
+    /* Construye las TARJETAS visuales: un grupo (Patilla) o un tajo suelto. */
+    function tarjetasDeMatriz(tajos) {
+        var cfg = confMatriz();
+        var porClave = Object.create(null);
+        (tajos || []).forEach(function (t) {
+            porClave[normalizarClaveTajo(t.tajo)] = t;
+        });
+        var usados = Object.create(null);
+        var salida = [];
+        (cfg.tajosAgrupados || []).forEach(function (g) {
+            var miembros = (g.miembros || []).map(function (m) {
+                return porClave[normalizarClaveTajo(m)];
+            }).filter(Boolean);
+            if (!miembros.length) return;
+            miembros.forEach(function (m) {
+                usados[normalizarClaveTajo(m.tajo)] = true;
+            });
+            salida.push({
+                clave: normalizarClaveTajo(g.titulo || miembros[0].tajo),
+                titulo: g.titulo || miembros[0].tajo,
+                grupo: miembros.length > 1,
+                tajos: miembros,
+                cuenta: sumarCuentas(miembros)
+            });
+        });
+        (tajos || []).forEach(function (t) {
+            var clave = normalizarClaveTajo(t.tajo);
+            if (usados[clave]) return;
+            salida.push({
+                clave: clave,
+                titulo: t.nombre,
+                grupo: false,
+                tajos: [t],
+                cuenta: t.cuenta
+            });
+        });
+        return salida;
+    }
+
+    /* Reparte las tarjetas en filas según el ancho real. */
+    function filasDeTarjetas(tarjetas, vertical) {
+        var cfg = confMatriz();
+        var plan = vertical ? (cfg.distribucion || {}).vertical
+            : (cfg.distribucion || {}).horizontal;
+        var mapa = Object.create(null);
+        tarjetas.forEach(function (c) { mapa[c.clave] = c; });
+        var usados = Object.create(null);
+        var filas = [];
+
+        (plan || []).forEach(function (fila) {
+            var keys = (fila || []).map(normalizarClaveTajo).filter(function (k) {
+                return mapa[k] && !usados[k];
+            });
+            if (!keys.length) return;
+            keys.forEach(function (k) { usados[k] = true; });
+            filas.push(keys.map(function (k) { return mapa[k]; }));
+        });
+
+        /* Tarjetas fuera de plan (o filas vacías por un filtro): se añaden
+           al final en filas de hasta 3 (horizontal) o 2 (vertical). */
+        var resto = tarjetas.filter(function (c) { return !usados[c.clave]; });
+        var porFila = vertical ? 2 : 3;
+        while (resto.length) {
+            filas.push(resto.splice(0, porFila));
+        }
+        /* Una tarjeta suelta no debe quedar a media fila si puede compartir:
+           se compacta la última fila con la anterior cuando sobra una sola. */
+        if (filas.length >= 2 && filas[filas.length - 1].length === 1
+            && filas[filas.length - 2].length < porFila) {
+            filas[filas.length - 2].push(filas[filas.length - 1][0]);
+            filas.pop();
+        }
+        return filas;
+    }
+
+    /* Anchos (fr) de una fila: proporciones declaradas si coinciden en número
+       de tarjetas; si no, columnas iguales. */
+    function proporcionesDeFila(fila, indiceFila, vertical) {
+        var cfg = confMatriz();
+        var props = !vertical && (cfg.proporciones || {}).horizontal;
+        var p = props && props[indiceFila];
+        if (p && p.length === fila.length) return p;
+        return fila.map(function () { return 1; });
+    }
+
+    /* Tarjeta HTML. `simple`: fila descriptiva; `grupo`: varias vistas. */
     function pintarMatriz() {
         var cont = $("[data-rd-matriz-grid]");
         if (!cont) return;
@@ -5890,150 +6026,267 @@
             return;
         }
 
-        /* Orden por PESO: las tarjetas angostas van primero y las anchas (5+
-           líneas, como EWP) al final. Así el «span 2» cierra la fila en lugar
-           de dejar huecos a la derecha. */
-        datos.tajos.sort(function (a, b) {
-            if (a.ancho !== b.ancho) return a.ancho - b.ancho;
-            return a.nombre.localeCompare(b.nombre, "es", { sensitivity: "base" });
+        /* Texto de la leyenda del pie: cuántos tajos y bombas únicas. */
+        pintarPieMatriz(datos);
+
+        /* v17.53: «Sin clasificar» cierra la suma de los indicadores. */
+        setNum("[data-rd-matriz-num-otro]", g.otro || 0);
+
+        /* Tarjetas visuales (Patilla agrupada) repartidas en filas según el
+           ancho real disponible. */
+        /* v17.53: la orientación del reparto la decide el VIEWPORT, no el
+           ancho del contenedor. En tablet horizontal (1024×768) la matriz
+           recibe todo el ancho y cabe en el plan horizontal de 3/2/2; la
+           tablet vertical (768×1024, 820×1180) usa el plan de 2 columnas. */
+        var tarjetas = tarjetasDeMatriz(datos.tajos);
+        var vertical = (window.innerWidth || 0) < 900;
+        var filas = filasDeTarjetas(tarjetas, vertical);
+
+        cont.classList.toggle("is-vertical", vertical);
+
+        var htmlFilas = filas.map(function (fila, iFila) {
+            var props = proporcionesDeFila(fila, iFila, vertical);
+            var cols = props.map(function (p) { return (Number(p) || 1) + "fr"; }).join(" ");
+            return '<div class="rd-matriz-row" style="grid-template-columns:' + cols + '">'
+                + fila.map(function (card) {
+                    return tarjetaMatrizHtml(card);
+                }).join("")
+                + "</div>";
+        }).join("");
+
+        cont.innerHTML = htmlFilas || '<p class="rd-matriz-vacia">No hay tajos con líneas '
+            + "configuradas.</p>";
+
+        aplicarFiltroMatriz();
+    }
+
+    /* Leyenda y totales del pie de la matriz (solo con datos reales). */
+    function pintarPieMatriz(datos) {
+        var pie = $("[data-rd-matriz-pie]");
+        if (!pie) return;
+        var tajos = (datos.tajos || []).length;
+        var codigos = Object.create(null);
+        var sinPos = 0;
+        (datos.tajos || []).forEach(function (t) {
+            (t.lineas || []).forEach(function (l) {
+                (l.equipos || []).forEach(function (e) {
+                    if (e.vacante || !e.codigo) return;
+                    if (codigos[e.codigo]) return;
+                    codigos[e.codigo] = true;
+                    if (!marcaTipoMotorBomba(e.codigo)) sinPos += 1;
+                });
+            });
         });
+        var total = Object.keys(codigos).length;
+        var txt = $("[data-rd-matriz-pie-totales]");
+        if (txt) {
+            txt.textContent = tajos + (tajos === 1 ? " tajo · " : " tajos · ")
+                + total + (total === 1 ? " bomba única" : " bombas únicas");
+        }
+        var sp = $("[data-rd-matriz-pie-sinpos]");
+        if (sp) {
+            sp.hidden = sinPos === 0;
+            sp.textContent = "— Sin posición (" + sinPos + ")";
+        }
+        pie.hidden = false;
+    }
 
-        /* COLUMNAS CALCULADAS: cada tajo ocupa 1 unidad y los anchos (5+
-           líneas) 2. Se elige el número de columnas que reparte esas unidades
-           en 1–3 filas EXACTAS, sin huecos ni recortes. Con los 5 tajos
-           actuales son 6 unidades → 3 columnas × 2 filas perfectas. */
-        var unidades = datos.tajos.reduce(function (n, t) { return n + (t.ancho || 1); }, 0);
-        var cols = columnasDeMatriz(cont, unidades, datos.tajos);
-        cont.style.setProperty("--matriz-cols", String(cols));
+    /* Celda de bomba (o hueco, o vacante). Devuelve el botón HTML. */
+    function celdaMatrizHtml(t, c, f) {
+        if (c.vacia) {
+            return '<div class="rd-matriz-hueco" aria-hidden="true"'
+                + ' style="grid-column:' + (c.col + 2) + '">'
+                + escapar((CONFIG.geometria && CONFIG.geometria.matrizMonitoreo
+                    && CONFIG.geometria.matrizMonitoreo.etiquetaSinBomba) || "—")
+                + "</div>";
+        }
+        var e = c.equipo;
+        if (e.vacante) {
+            return '<button type="button" class="rd-matriz-celda rd-matriz-vacante"'
+                + ' data-rd-matriz-vacante="' + escapar(e.posicionClave || "") + '"'
+                + ' data-rd-matriz-tajo="' + escapar(t.tajo) + '"'
+                + ' data-rd-matriz-linea="' + escapar(l0EsquemaPara(c, t)) + '"'
+                + ' style="grid-column:' + (c.col + 2) + " / span " + c.span + '"'
+                + ' title="' + escapar("Posición vacante · sin bomba instalada · " + (e.posicionClave || "")) + '">'
+                + "Sin bomba instalada</button>";
+        }        var esNoRep = e.clase === "noreportado";
+        var col = esNoRep ? COLOR_NO_REPORTADO : MATRIZ_COLOR[e.clase];
+        var esHistorico = !esNoRep && !e.cargando && e.estado.origen === "historico";
+        var sinDato = !esNoRep && !(e.estado && e.estado.etiqueta);
+        var etqCelda = esNoRep ? ETQ_NO_REPORTADO : etiquetaEstado(e.estado.etiqueta);
+        /* v17.53: etiqueta de compartida DERIVADA de las líneas reales
+           (Annex → L1/L2; EWP → L5/L6), nunca un texto fijo. */
+        var etqComp = (c.etqComp && c.etqComp.length > 1)
+            ? c.etqComp.join("/")
+            : (c.compartida ? "L1/L2" : "");
+        var titulo = e.codigo + " · " + etqCelda
+            + " · " + textoNivelBomba(e.codigo, e.nivel)
+            + (c.compartida ? " · compartida (" + etqComp + ")" : "")
+            + (esHistorico
+                ? " · último estado reportado"
+                    + (e.estado.cuando ? " " + horaBitacora(e.estado.cuando) : "")
+                : "");
+        var boton = '<button type="button" class="rd-matriz-celda"'
+            + ' data-rd-matriz-celda="' + escapar(e.codigo) + '"'
+            + ' data-rd-matriz-tajo="' + escapar(t.tajo) + '"'
+            + ' data-rd-matriz-linea="' + escapar(l0EsquemaPara(c, t)) + '"'
+            + (c.span > 1 ? ' data-rd-matriz-span="' + c.span + '"' : "")
+            + (c.compartida ? ' data-rd-matriz-compartida="1"' : "")
+            + (sinDato ? ' data-rd-matriz-sin-dato="1"' : "")
+            + (esNoRep ? ' data-rd-matriz-noreportado="1"' : "")
+            + (esHistorico ? ' data-rd-matriz-historico="1"' : "")
+            + ' data-rd-matriz-estado="' + e.clase + '"'
+            + ' style="background:' + col.bg + ';color:' + col.fg
+            + (esNoRep ? ";border:1px solid " + col.borde : "") + '"'
+            + ' title="' + escapar(titulo) + '">'
+            + escapar(e.corto)
+            + (e.enCola ? '<i class="rd-matriz-cola" aria-hidden="true"></i>' : "")
+            + (function () {
+                var mk = marcaTipoMotorBomba(e.codigo);
+                if (!mk) return "";
+                return '<span class="rd-matriz-acc ' + mk.clase + '" title="'
+                    + escapar(mk.titulo) + '" aria-hidden="true">' + mk.letra + "</span>";
+            })()
+            + "</button>";
 
-        cont.innerHTML = datos.tajos.map(function (t) {
-            var cab = '<span class="rd-matriz-mini">'
-                + '<i class="rd-matriz-punto" style="background:#16a34a" aria-hidden="true"></i>' + t.cuenta.operativo
-                + '<i class="rd-matriz-punto" style="background:#eab308" aria-hidden="true"></i>' + t.cuenta.standby
-                + '<i class="rd-matriz-punto" style="background:#dc2626" aria-hidden="true"></i>' + t.cuenta.down
-                + "</span>";
+        /* v17.53: una bomba COMPARTIDA ocupa las dos columnas pero la BOMBA
+           conserva el MISMO tamaño y queda CENTRADA entre ellas; la etiqueta
+           «L1/L2» / «L5/L6» va discreta al lado. Antes la celda se estiraba a
+           lo ancho de las dos columnas. */
+        if (c.span > 1 || c.compartida) {
+            return '<div class="rd-matriz-shared"'
+                + ' style="grid-column:' + (c.col + 2) + " / span " + c.span + '">'
+                + boton
+                + (etqComp ? '<span class="rd-matriz-comp">' + escapar(etqComp) + "</span>" : "")
+                + "</div>";
+        }
+        return '<div class="rd-matriz-cellwrap" style="grid-column:' + (c.col + 2) + '">'
+            + boton + "</div>";
+    }
 
-            /* Fila de ENCABEZADOS: 1.ª columna estrecha con la etiqueta
-               «Nivel», luego una columna por línea. Es un encabezado técnico,
-               NO un equipo: solo las bombas llevan bloque sólido. */
-            var heads = '<div class="rd-matriz-lhead rd-matriz-lhead-nivel">'
-                + '<span class="rd-matriz-lnom">Nivel</span></div>'
-                + t.lineas.map(function (l) {
-                    var sinDatoLinea = l.clave === "sin" ? ' data-sin-dato="1"' : "";
-                    return '<div class="rd-matriz-lhead"' + sinDatoLinea + ">"
-                        + '<i class="rd-matriz-ldot" style="background:' + l.color + '" aria-hidden="true"></i>'
-                        + '<span class="rd-matriz-lnom">' + escapar(l.esquema) + "</span>"
-                        + "</div>";
-                }).join("");
+    /* Indicadores compactos del encabezado de una tarjeta. */
+    function cabeceraCuentaHtml(cuenta) {
+        var c = cuenta || {};
+        return '<span class="rd-matriz-mini">'
+            + (c.operativo ? '<span class="rd-matriz-mini-it" data-estado="operativo">'
+                + '<i class="rd-matriz-punto" aria-hidden="true"></i>' + c.operativo + "</span>" : "")
+            + (c.standby ? '<span class="rd-matriz-mini-it" data-estado="standby">'
+                + '<i class="rd-matriz-punto" aria-hidden="true"></i>' + c.standby + "</span>" : "")
+            + (c.down ? '<span class="rd-matriz-mini-it" data-estado="down">'
+                + '<i class="rd-matriz-punto" aria-hidden="true"></i>' + c.down + "</span>" : "")
+            + (c.otro ? '<span class="rd-matriz-mini-it" data-estado="otro">'
+                + '<i class="rd-matriz-punto" aria-hidden="true"></i>' + c.otro + "</span>" : "")
+            + "</span>";
+    }
 
-            /* CUERPO: una fila por nivel. La celda de la izquierda es la
-               etiqueta del nivel; las demás son bombas o huecos. */
-            var filasHtml = t.filas.map(function (f) {
-                var celdas = f.celdas.map(function (c) {
-                    /* HUECO: no hay bomba en ese nivel y esa línea. No es un
-                       estado, no es interactivo y no cuenta. */
-                    if (c.vacia) {
-                        return '<div class="rd-matriz-hueco" aria-hidden="true">'
-                            + escapar((CONFIG.geometria && CONFIG.geometria.matrizMonitoreo
-                                && CONFIG.geometria.matrizMonitoreo.etiquetaSinBomba) || "—")
-                            + "</div>";
-                    }
-                    var e = c.equipo;
-                    /* Posicion vacante migrada: «Sin bomba instalada», nunca
-                       Down ni el codigo anterior; no cuenta en indicadores. */
-                    if (e.vacante) {
-                        return '<button type="button" class="rd-matriz-celda rd-matriz-vacante"'
-                            + ' data-rd-matriz-vacante="' + escapar(e.posicionClave || "") + '"'
-                            + ' data-rd-matriz-tajo="' + escapar(t.tajo) + '"'
-                            + ' data-rd-matriz-linea="' + escapar(l0EsquemaPara(c, t)) + '"'
-                            + (c.span > 1 ? ' data-rd-matriz-span="' + c.span + '"' : "")
-                            + ' style="grid-column:' + (c.col + 2)
-                            + ' / span ' + c.span + ';background:#F8FAFB;color:#8A6D00;border:1px dashed #BEA791"'
-                            + ' title="' + escapar("Posición vacante · sin bomba instalada · " + (e.posicionClave || "")) + '">'
-                            + "Sin bomba instalada</button>";
-                    }
-                    /* «No reportado» tiene su propio color: gris muy claro
-                       tirando a blanco, para no confundirse con un estado real
-                       ni con el gris de «sin estado» del modo en vivo. */
-                    var esNoRep = e.clase === "noreportado";
-                    var col = esNoRep ? COLOR_NO_REPORTADO : MATRIZ_COLOR[e.clase];
-                    var esHistorico = !esNoRep && !e.cargando
-                        && e.estado.origen === "historico";
-                    /* «Sin dato» del modo en vivo: la bomba no tiene NINGÚN
-                       estado conocido. En fecha histórica el equivalente es
-                       «No reportado», que ya trae su propio estilo. */
-                    var sinDato = !esNoRep && !(e.estado && e.estado.etiqueta);
-                    var etqCelda = esNoRep ? ETQ_NO_REPORTADO
-                        : etiquetaEstado(e.estado.etiqueta);
-                    var titulo = e.codigo + " · " + etqCelda
-                        + " · " + textoNivelBomba(e.codigo, e.nivel)
-                        + (c.compartida ? " · compartida entre líneas" : "")
-                        + (esHistorico
-                            ? " · último estado reportado"
-                                + (e.estado.cuando ? " " + horaBitacora(e.estado.cuando) : "")
-                            : "");
-                    /* La celda lleva el estado como atributo para que el
-                       filtro pueda atenuarla sin recalcular nada. El nivel ya
-                       NO se repite dentro: está en la fila. */
-                    return '<button type="button" class="rd-matriz-celda"'
-                        + ' data-rd-matriz-celda="' + escapar(e.codigo) + '"'
-                        + ' data-rd-matriz-tajo="' + escapar(t.tajo) + '"'
-                        + ' data-rd-matriz-linea="' + escapar(l0EsquemaPara(c, t)) + '"'
-                        + (c.span > 1 ? ' data-rd-matriz-span="' + c.span + '"' : "")
-                        + (c.compartida ? ' data-rd-matriz-compartida="1"' : "")
-                        + (sinDato ? ' data-rd-matriz-sin-dato="1"' : "")
-                        + (esNoRep ? ' data-rd-matriz-noreportado="1"' : "")
-                        + (esHistorico ? ' data-rd-matriz-historico="1"' : "")
-                        + ' data-rd-matriz-estado="' + e.clase + '"'
-                        + ' style="grid-column:' + (c.col + 2)
-                        + ' / span ' + c.span
-                        + ';background:' + col.bg + ';color:' + col.fg
-                        + (esNoRep ? ";border:1px solid " + col.borde : "") + '"'
-                        + ' title="' + escapar(titulo) + '">'
-                        + escapar(e.corto)
-                        + (e.enCola ? '<i class="rd-matriz-cola" aria-hidden="true"></i>' : "")
-                        /* TIPO DE MOTOR: UNA sola letra (E eléctrica / D
-                           diésel), en la esquina SUPERIOR IZQUIERDA.
-                           Antes se pintaban DOS spans con la misma letra
-                           (`.rd-matriz-acc` y `.rd-matriz-tipo`), ambos desde
-                           BomActivos.TipoMotor: dos implementaciones históricas
-                           superpuestas. Se conserva solo esta. Sin tipo
-                           identificado NO se pinta nada. */
-                        + (function () {
-                            var mk = marcaTipoMotorBomba(e.codigo);
-                            if (!mk) return "";
-                            return '<span class="rd-matriz-acc ' + mk.clase + '" title="'
-                                + escapar(mk.titulo) + '" aria-hidden="true">'
-                                + mk.letra + "</span>";
-                        })()
-                        + (c.compartida ? '<span class="rd-matriz-comp">L5/L6</span>' : "")
-                        + "</button>";
-                }).join("");
+    /* Tarjeta visual: un tajo (rejilla o fila simple) o un grupo (Patilla). */
+    function tarjetaMatrizHtml(card) {
+        /* ---- Grupo (Patilla): una fila por vista, con línea separadora. ---- */
+        if (card.grupo) {
+            var filasGrupo = card.tajos.map(function (t) {
+                var sf = t.simpleFila;
+                if (!sf) {
+                    /* Una vista del grupo que no es «simple» no debería pasar;
+                       se muestra igual como rejilla compacta. */
+                    return '<div class="rd-matriz-grupo-fila">'
+                        + '<div class="rd-matriz-grupo-txt"><p class="rd-matriz-grupo-nom">'
+                        + escapar(t.nombre) + "</p></div>"
+                        + rejillaTajoHtml(t) + "</div>";
+                }
+                return '<div class="rd-matriz-grupo-fila" data-matriz-tajo="' + escapar(t.tajo) + '">'
+                    + '<div class="rd-matriz-grupo-txt">'
+                    + '  <p class="rd-matriz-grupo-nom">' + escapar(sf.nombre) + "</p>"
+                    + '  <p class="rd-matriz-grupo-meta">'
+                    + escapar(sf.linea) + " · " + escapar(sf.nivel) + "</p>"
+                    + (sf.destino
+                        ? '  <p class="rd-matriz-grupo-dest">'
+                            + '<span aria-hidden="true">&rarr;</span> '
+                            + escapar(sf.destino) + "</p>"
+                        : "")
+                    + "</div>"
+                    + '<div class="rd-matriz-grupo-bomba">'
+                    + celdaMatrizHtml(t, Object.assign({}, sf.c, { col: 0, span: 1 }), null)
+                    + "</div>"
+                    + "</div>";
+            }).join("");
+            return '<article class="rd-matriz-tajo rd-matriz-grupo"'
+                + ' data-matriz-grupo="' + escapar(card.clave) + '"'
+                + ' data-matriz-tajo="' + escapar(card.tajos[0].tajo) + '">'
+                + '<header class="rd-matriz-tajo-head">'
+                + '<h3 class="rd-matriz-tajo-nom">' + escapar(String(card.titulo).toUpperCase()) + "</h3>"
+                + cabeceraCuentaHtml(card.cuenta)
+                + "</header>"
+                + '<div class="rd-matriz-grupo-filas">' + filasGrupo + "</div>"
+                + "</article>";
+        }
 
-                return '<div class="rd-matriz-fila">'
-                    + '<div class="rd-matriz-nivelcelda" title="'
-                    + escapar(f.nivel) + '">' + escapar(f.nivel) + "</div>"
-                    + celdas
+        /* ---- Tajo simple: una sola bomba → fila descriptiva. ---- */
+        var t = card.tajos[0];
+        if (t.simple && t.simpleFila) {
+            var sf2 = t.simpleFila;
+            return '<article class="rd-matriz-tajo rd-matriz-tajo-simple"'
+                + ' data-matriz-tajo="' + escapar(t.tajo) + '"'
+                + ' data-lineas="' + t.lineas.length + '"'
+                + ' data-filas="' + t.filas.length + '">'
+                + '<header class="rd-matriz-tajo-head">'
+                + '<h3 class="rd-matriz-tajo-nom">' + escapar(t.nombre.toUpperCase()) + "</h3>"
+                + cabeceraCuentaHtml(t.cuenta)
+                + "</header>"
+                + '<div class="rd-matriz-simple-fila">'
+                + '  <div class="rd-matriz-grupo-txt">'
+                + '    <p class="rd-matriz-grupo-nom">' + escapar(sf2.nombre) + "</p>"
+                + '    <p class="rd-matriz-grupo-meta">' + escapar(sf2.linea) + " · "
+                + escapar(sf2.nivel) + "</p>"
+                + (sf2.destino
+                    ? '    <p class="rd-matriz-grupo-dest"><span aria-hidden="true">&rarr;</span> '
+                        + escapar(sf2.destino) + "</p>" : "")
+                + "  </div>"
+                + '  <div class="rd-matriz-grupo-bomba">'
+                + celdaMatrizHtml(t, Object.assign({}, sf2.c, { col: 0, span: 1 }), null)
+                + "  </div>"
+                + "</div>"
+                + "</article>";
+        }
+
+        /* ---- Tajo con rejilla ---- */
+        return '<article class="rd-matriz-tajo" data-matriz-tajo="' + escapar(t.tajo) + '"'
+            + ' data-lineas="' + t.lineas.length + '"'
+            + ' data-filas="' + t.filas.length + '"'
+            + '>'
+            + '<header class="rd-matriz-tajo-head">'
+            + '<h3 class="rd-matriz-tajo-nom">' + escapar(t.nombre.toUpperCase()) + "</h3>"
+            + cabeceraCuentaHtml(t.cuenta)
+            + "</header>"
+            + rejillaTajoHtml(t)
+            + "</article>";
+    }
+
+    /* Rejilla Nivel × líneas de un tajo. */
+    function rejillaTajoHtml(t) {
+        var heads = '<div class="rd-matriz-lhead rd-matriz-lhead-nivel">'
+            + '<span class="rd-matriz-lnom">Nivel</span></div>'
+            + t.lineas.map(function (l) {
+                var sinDatoLinea = l.clave === "sin" ? ' data-sin-dato="1"' : "";
+                return '<div class="rd-matriz-lhead"' + sinDatoLinea + ">"
+                    + '<span class="rd-matriz-lnom">' + escapar(l.esquema) + "</span>"
                     + "</div>";
             }).join("");
 
-            return '<article class="rd-matriz-tajo" data-matriz-tajo="' + escapar(t.tajo) + '"'
-                + ' data-lineas="' + t.lineas.length + '"'
-                + ' data-filas="' + t.filas.length + '"'
-                + (t.ancho > 1 ? ' data-ancho="2"' : "")
-                + ">"
-                + '<header class="rd-matriz-tajo-head">'
-                + '<h3 class="rd-matriz-tajo-nom">' + escapar(t.nombre.toUpperCase()) + "</h3>"
-                + cab
-                + "</header>"
-                + '<div class="rd-matriz-matriz" style="--cols:' + t.lineas.length + '">'
-                + '  <div class="rd-matriz-heads">' + heads + "</div>"
-                + '  <div class="rd-matriz-filas">' + filasHtml + "</div>"
-                + "</div>"
-                + "</article>";
+        var filasHtml = t.filas.map(function (f) {
+            var celdas = f.celdas.map(function (c) {
+                return celdaMatrizHtml(t, c, f);
+            }).join("");
+            return '<div class="rd-matriz-fila">'
+                + '<div class="rd-matriz-nivelcelda" title="'
+                + escapar(f.nivel) + '">' + escapar(f.nivel) + "</div>"
+                + celdas
+                + "</div>";
         }).join("");
 
-        aplicarFiltroMatriz();
+        return '<div class="rd-matriz-matriz" style="--cols:' + t.lineas.length + '">'
+            + '  <div class="rd-matriz-heads">' + heads + "</div>"
+            + '  <div class="rd-matriz-filas">' + filasHtml + "</div>"
+            + "</div>";
     }
 
     /* Atenúa las celdas que no coinciden con el filtro y resalta las que sí.
@@ -6750,6 +7003,10 @@
         if (!bitListo) return;
 
         sincronizarChipsBit();
+
+        /* v17.53: contador del botón «Historial» de la cabecera (solo tablet). */
+        var hN = $("[data-rd-historial-n]");
+        if (hN) hN.textContent = String(bitEventos.length);
 
         var visibles = bitEventos.filter(function (e) {
             /* El evento señalado por el enlace del correo SIEMPRE se muestra:
@@ -12834,7 +13091,90 @@
            no deben quedar flotando por encima de su fondo. */
         var pop = $("[data-rd-matriz-pop]");
         if (pop && !pop.hidden) return true;
+        /* v17.53: en tablet el historial es un panel deslizante con fondo
+           oscuro. Mientras esté abierto las notificaciones se ocultan y no
+           suenan (los Down quedan pendientes y se recuperan al cerrar). */
+        if (bitPanelAbierto()) return true;
         return false;
+    }
+
+    /* ============================================================
+       HISTORIAL COMO PANEL DESLIZANTE (v17.53, tablets)
+       ------------------------------------------------------------
+       En escritorio el historial es una columna fija (`>= 1200 px`). En
+       tablet/móvil ocupa una hoja lateral que se abre desde el botón
+       «Historial» de la cabecera, con fondo oscuro e interacción bloqueada
+       mientras está abierto.
+       El corte es 1200 px (y no 1024): la tablet horizontal 1024×768
+       necesita todo el ancho para la matriz y usa el panel, igual que la
+       tablet vertical. Debe coincidir con el media query del CSS.
+       ============================================================ */
+    function bitPanelModo() {
+        try {
+            return window.matchMedia("(max-width: 1199px)").matches;
+        } catch (e) { return (window.innerWidth || 0) < 1200; }
+    }
+
+    function bitPanelAbierto() {
+        return !!(bitPanelModo()
+            && document.body.classList.contains("rd-bit-panel-abierto"));
+    }
+
+    function abrirBitPanel() {
+        if (!bitPanelModo()) return;
+        var velo = $("[data-rd-bit-velo]");
+        if (velo) velo.hidden = false;
+        document.body.classList.add("rd-bit-panel-abierto");
+        var btn = document.getElementById("rd-btn-historial");
+        if (btn) btn.setAttribute("aria-expanded", "true");
+        var cerrar = $("[data-rd-bit-cerrar]");
+        if (cerrar) { try { cerrar.focus(); } catch (e) { } }
+        sincronizarCapas();
+    }
+
+    function cerrarBitPanel() {
+        var velo = $("[data-rd-bit-velo]");
+        if (velo) velo.hidden = true;
+        document.body.classList.remove("rd-bit-panel-abierto");
+        var btn = document.getElementById("rd-btn-historial");
+        if (btn) btn.setAttribute("aria-expanded", "false");
+        sincronizarCapas();
+    }
+
+    function enlazarBitPanel() {
+        var btn = document.getElementById("rd-btn-historial");
+        if (btn && !btn.__rdBitPanel) {
+            btn.__rdBitPanel = true;
+            btn.addEventListener("click", function (ev) {
+                ev.preventDefault();
+                if (bitPanelAbierto()) cerrarBitPanel(); else abrirBitPanel();
+            });
+        }
+        var velo = $("[data-rd-bit-velo]");
+        if (velo && !velo.__rdBitPanel) {
+            velo.__rdBitPanel = true;
+            velo.addEventListener("click", cerrarBitPanel);
+        }
+        var cerrar = $("[data-rd-bit-cerrar]");
+        if (cerrar && !cerrar.__rdBitPanel) {
+            cerrar.__rdBitPanel = true;
+            cerrar.addEventListener("click", cerrarBitPanel);
+        }
+        if (!window.__rdBitPanelEsc) {
+            window.__rdBitPanelEsc = true;
+            document.addEventListener("keydown", function (ev) {
+                if (ev.key === "Escape" && bitPanelAbierto()) cerrarBitPanel();
+            });
+            window.addEventListener("resize", function () {
+                var b = document.getElementById("rd-btn-historial");
+                if (b) b.hidden = !bitPanelModo();
+                if (!bitPanelModo() && document.body.classList.contains("rd-bit-panel-abierto")) {
+                    cerrarBitPanel();
+                }
+            });
+            var b0 = document.getElementById("rd-btn-historial");
+            if (b0) b0.hidden = !bitPanelModo();
+        }
     }
 
     function drawerEstaAbierto() {
@@ -12847,19 +13187,24 @@
        emergente vuelve a estar disponible si corresponde. */
     function sincronizarCapas() {
         var instalar = document.getElementById("rd-instalar-modal");
-        if (!instalar) return;
-        var tapado = hayModalAbierto() || drawerEstaAbierto();
-        if (tapado) {
-            if (!instalar.hidden) {
-                instalar.hidden = true;
-                instalar.__rdOcultoPorCapa = true;
-            }
-        } else if (instalar.__rdOcultoPorCapa) {
-            /* Se reabre SOLO si fue la capa la que lo escondió y la app no
-               está instalada. Nunca se reabre si el usuario lo descartó. */
-            instalar.__rdOcultoPorCapa = false;
-            if (!estaInstalada() && !descartadoEnSesion()) {
-                mostrarModalInstalar(true);
+        /* v17.53: si el aviso de instalación no existe en esta página, la
+           sincronización de notificaciones DEBE correr igual. Antes el
+           `return` temprano también la saltaba y las notificaciones podían
+           volver a mostrarse con el menú o un modal abiertos. */
+        if (instalar) {
+            var tapado = hayModalAbierto() || drawerEstaAbierto();
+            if (tapado) {
+                if (!instalar.hidden) {
+                    instalar.hidden = true;
+                    instalar.__rdOcultoPorCapa = true;
+                }
+            } else if (instalar.__rdOcultoPorCapa) {
+                /* Se reabre SOLO si fue la capa la que lo escondió y la app no
+                   está instalada. Nunca se reabre si el usuario lo descartó. */
+                instalar.__rdOcultoPorCapa = false;
+                if (!estaInstalada() && !descartadoEnSesion()) {
+                    mostrarModalInstalar(true);
+                }
             }
         }
         /* Misma compuerta para las notificaciones operativas: al abrir menú
@@ -14590,6 +14935,7 @@
         enlazarModo();
         enlazarMatriz();
         enlazarBitacora();
+        enlazarBitPanel();
         enlazarFiltrosPanel();
         pintarFiltrosPanel();
         sonidoActivo = leerPreferencia(CLAVE_SONIDO, true);

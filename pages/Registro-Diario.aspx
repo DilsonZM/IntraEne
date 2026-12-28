@@ -63,15 +63,15 @@
     <link href="../lib/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
     <link href="../lib/sweetalert2/sweetalert2.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=17.52" rel="stylesheet">
+    <link href="../css/energia.css?v=17.53" rel="stylesheet">
     <!-- Estilos EXCLUSIVOS de esta vista. Se cargan solo aqui y todas las
          reglas van prefijadas con .rd- para que no alcancen al mapa, a los
          reportes ni a las demas paginas. -->
-    <link href="../css/registro-diario.css?v=17.52" rel="stylesheet">
+    <link href="../css/registro-diario.css?v=17.53" rel="stylesheet">
     <!-- Panel de administración. Solo esta vista lo carga. -->
-    <link href="../css/panel-admin.css?v=17.52" rel="stylesheet">
-    <link href="../css/panel-montaje.css?v=17.52" rel="stylesheet">
-    <link href="../css/confirmar.css?v=17.52" rel="stylesheet">
+    <link href="../css/panel-admin.css?v=17.53" rel="stylesheet">
+    <link href="../css/panel-montaje.css?v=17.53" rel="stylesheet">
+    <link href="../css/confirmar.css?v=17.53" rel="stylesheet">
 
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
     <link rel="alternate icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
@@ -80,7 +80,7 @@
          negro, por eso se usa un archivo RGB dedicado y no el favicon.
          Ruta relativa directa, sin redirecciones. El `?v=` lo versiona
          tools\subir-version.ps1 junto con el resto de los assets. -->
-    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.52">
+    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.53">
 
     <!-- ============================================================
          PWA — Sistema de Bombeo (instalable en tablet, celular y PC).
@@ -92,7 +92,7 @@
          al login, con lo que el manifiesto se ignora y la app se instala como
          un marcador sin ícono ni nombre.
          ============================================================ -->
-    <link rel="manifest" href="manifest-registro-diario.json?v=17.52" crossorigin="use-credentials">
+    <link rel="manifest" href="manifest-registro-diario.json?v=17.53" crossorigin="use-credentials">
     <meta name="theme-color" content="#00649E">
     <meta name="application-name" content="Sistema de Bombeo">
 
@@ -146,6 +146,17 @@
             <i class="rd-conexion-dot" aria-hidden="true"></i>
             <span data-rd-conexion-txt>En línea</span>
         </span>
+
+        <!-- v17.53: en tablet el historial deja de ocupar una columna fija y
+             se abre como panel deslizante desde la derecha. El botón solo se
+             muestra en ese modo (el escritorio conserva la columna fija). -->
+        <button type="button" class="rd-app-historial" id="rd-btn-historial"
+                aria-label="Abrir historial de estados" aria-controls="rd-bitacora"
+                aria-expanded="false" hidden>
+            <i class="fas fa-history" aria-hidden="true"></i>
+            <span class="rd-app-historial-txt">Historial</span>
+            <span class="rd-app-historial-n" data-rd-historial-n>0</span>
+        </button>
     </header>
 
     <!-- Aviso de solo lectura: se muestra cuando el perfil resuelto no puede
@@ -718,19 +729,27 @@
                         <span class="rd-matriz-chip-num" data-rd-matriz-total></span>
                     </button>
                     <button type="button" class="rd-matriz-chip" data-rd-matriz-filtro="operativo">
-                        <i class="rd-matriz-chip-dot" style="background:#16a34a" aria-hidden="true"></i>
+                        <i class="rd-matriz-chip-dot" style="background:#1f9d6b" aria-hidden="true"></i>
                         <span class="rd-matriz-chip-etq">Operativas</span>
                         <span class="rd-matriz-chip-num" data-rd-matriz-num-operativo></span>
                     </button>
                     <button type="button" class="rd-matriz-chip" data-rd-matriz-filtro="standby">
-                        <i class="rd-matriz-chip-dot" style="background:#eab308" aria-hidden="true"></i>
+                        <i class="rd-matriz-chip-dot" style="background:#e0a800" aria-hidden="true"></i>
                         <span class="rd-matriz-chip-etq">Standby</span>
                         <span class="rd-matriz-chip-num" data-rd-matriz-num-standby></span>
                     </button>
                     <button type="button" class="rd-matriz-chip" data-rd-matriz-filtro="down">
-                        <i class="rd-matriz-chip-dot" style="background:#dc2626" aria-hidden="true"></i>
+                        <i class="rd-matriz-chip-dot" style="background:#c73143" aria-hidden="true"></i>
                         <span class="rd-matriz-chip-etq">Down</span>
                         <span class="rd-matriz-chip-num" data-rd-matriz-num-down></span>
+                    </button>
+                    <!-- v17.53: «Sin clasificar» = bombas cuyo estado no es
+                         Operativo/Standby/Down (clase «otro», p. ej. 5000339).
+                         Cierra la suma de los indicadores: 29+9+6+1 = 45. -->
+                    <button type="button" class="rd-matriz-chip" data-rd-matriz-filtro="otro">
+                        <i class="rd-matriz-chip-dot" style="background:#8a9aad" aria-hidden="true"></i>
+                        <span class="rd-matriz-chip-etq">Sin clasificar</span>
+                        <span class="rd-matriz-chip-num" data-rd-matriz-num-otro></span>
                     </button>
                     <!-- «No reportado»: solo se ve con una FECHA histórica
                          filtrada. Cuenta las bombas sin ningún registro en ese
@@ -917,12 +936,21 @@
 
                 <!-- HISTORIAL DE ESTADOS: qué cambió, cuándo y por qué.
                      Lee `BomBitacoraEstados` (append-only) y la cola offline.
-                     Se rellena en JS con `refrescarBitacora()`. -->
+                     Se rellena en JS con `refrescarBitacora()`.
+                     v17.53: en escritorio es una columna fija (≈340–390 px); en
+                     tablet/móvil se convierte en panel deslizante desde la
+                     derecha, con fondo oscuro, abierto desde el botón
+                     «Historial» de la cabecera. -->
+                <div class="rd-bit-velo" data-rd-bit-velo hidden></div>
                 <aside class="rd-bit" data-rd-bitacora
                        aria-label="Historial de estados">
                     <header class="rd-bit-head">
                         <h3 class="rd-bit-titulo">Historial de estados</h3>
                         <span class="rd-bit-cuenta" data-rd-bit-cuenta></span>
+                        <button type="button" class="rd-bit-cerrar" data-rd-bit-cerrar
+                                aria-label="Cerrar historial">
+                            <i class="fas fa-times" aria-hidden="true"></i>
+                        </button>
                     </header>
 
                     <div class="rd-bit-filtros" role="group" aria-label="Filtro del historial">
@@ -968,6 +996,16 @@
                         </div>
                     </div>
                 </aside>
+            </div>
+
+            <!-- v17.53: leyenda y totales al pie de la matriz (los rellena JS
+                 con los datos reales: marcas E/D, «Sin posición» y
+                 «n tajos · m bombas únicas»). -->
+            <div class="rd-matriz-pie" data-rd-matriz-pie hidden>
+                <span class="rd-matriz-pie-leyenda">
+                    <b>E</b> Eléctrica · <b>D</b> Diésel · <span data-rd-matriz-pie-sinpos>— Sin posición</span>
+                </span>
+                <span class="rd-matriz-pie-totales" data-rd-matriz-pie-totales></span>
             </div>
 
             <!-- Detalle rápido de una celda (código, tajo, línea, estado,
@@ -1153,20 +1191,20 @@
     <script src="../lib/jquery/jquery.min.js"></script>
     <script src="../lib/bootstrap/bootstrap.bundle.min.js"></script>
     <script src="../lib/sweetalert2/sweetalert2.all.min.js"></script>
-    <script src="../js/confirmar.js?v=17.52"></script>
+    <script src="../js/confirmar.js?v=17.53"></script>
     <!-- Three.js LOCAL. Se usa solo en el visor 3D de esta vista; ninguna
          otra pagina lo carga. Sin CDN: el sitio debe funcionar en la red
          corporativa sin salida a Internet. -->
     <script src="../lib/three/three.min.js"></script>
-    <script src="../js/config.js?v=17.52"></script>
-    <script src="../js/env.js?v=17.52"></script>
-    <script src="../js/montaje-core.js?v=17.52"></script>
-    <script src="../js/montaje-repo.js?v=17.52"></script>
-    <script src="../js/sharepoint-api.js?v=17.52"></script>
-    <script src="../js/panel-montaje.js?v=17.52"></script>
+    <script src="../js/config.js?v=17.53"></script>
+    <script src="../js/env.js?v=17.53"></script>
+    <script src="../js/montaje-core.js?v=17.53"></script>
+    <script src="../js/montaje-repo.js?v=17.53"></script>
+    <script src="../js/sharepoint-api.js?v=17.53"></script>
+    <script src="../js/panel-montaje.js?v=17.53"></script>
     <!-- Script EXCLUSIVO de esta vista. No lo carga ninguna otra página. -->
-    <script src="../js/registro-diario.js?v=17.52"></script>
+    <script src="../js/registro-diario.js?v=17.53"></script>
     <!-- Panel de administración. Depende de SPApi y de la vista. -->
-    <script src="../js/panel-admin.js?v=17.52"></script>
+    <script src="../js/panel-admin.js?v=17.53"></script>
 </body>
 </html>
