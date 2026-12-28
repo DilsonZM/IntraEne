@@ -1,46 +1,39 @@
 /* ============================================================================
-   UBICACIÓN FÍSICA DE ACTIVOS DEL SISTEMA DE BOMBEO
+   UBICACIÓN FÍSICA DE ACTIVOS DEL SISTEMA DE BOMBEO (v17.55)
    ----------------------------------------------------------------------------
    Capa de DATOS, independiente de la vista «Reportar movimiento».
 
-   QUÉ RESUELVE
-     · Dónde queda físicamente una bomba: en una posición de tajo
-       (tajo · línea · nivel), en un taller, en una bodega/almacén o sin
-       ubicación confirmada.
-     · Permite registrar la ubicación INICIAL de un equipo que nunca tuvo
-       una, y el TRASLADO de un equipo ya ubicado.
+   SEIS CATEGORÍAS DE DESTINO (definidas por el usuario, en este orden):
+     1. Taller de bombas       → taller o sede de bombas
+     2. Taller de reconstrucción → taller de reconstrucción
+     3. Patio de preservación  → patio y sector
+     4. Estación de bombeo     → tajo, línea, nivel y posición (BomEstaciones)
+     5. Mina                   → zona o tajo y referencia física
+     6. Bodega                 → bodega y ubicación interna, si existe
 
-   FUENTES (SharePoint es la verdad)
-     · BomActivos             inventario maestro: código (`Bomba`), tipo de
-                              motor, línea, posición, ubicación, referencia.
-     · BomAsignacionesBombas  ubicación vigente por bomba (una fila por
-                              bomba): `PosicionClave` + `EstacionBombeo` +
-                              `DestinoTipo`/`DestinoDetalle` para taller,
-                              bodega o sin asignación.
-     · BomEstaciones          catálogo de posiciones: tajo, línea, nivel y
-                              la estación de bombeo (`EstacionBombeo`).
-     · BomMovimientosBombas   registro maestro de movimientos (append-only).
-                              Se usa su `ClaveIdempotencia` para impedir
-                              duplicados por doble toque o reintento.
+   FUENTES (SharePoint es la verdad; nada inventado):
+     · BomActivos             inventario maestro y su `Ubicacion`/`Referencia`
+                              (de ahí salen los catálogos de talleres, patios,
+                              bodegas y referencias de mina).
+     · BomEstaciones          estaciones de bombeo con Tajo, LineaId, Nivel,
+                              EstacionBombeo y ClavePosicion.
+     · BomTajos               tajos y su Zona (zona/tajo para Mina).
+     · BomAsignacionesBombas  ubicación vigente por bomba.
+     · BomMovimientosBombas   registro de movimientos (idempotencia).
 
-   QUÉ NO HACE (deliberadamente)
-     · NO cambia horas, estado operativo ni composición de la estación. Un
-       traslado NO es un montaje ni un desmontaje: eso vive en
-       `MontajeCore` / `montaje-repo.js` y mueve `BombaInstalada` sobre una
-       posición, lo que tiene reglas propias (permiso, reservas, comisiones).
-       Aquí solo se mueve la UBICACIÓN FÍSICA del equipo.
-     · NO crea ni modifica listas. Si el esquema no permite escribir, la
-       vista deja el guardado deshabilitado y lo explica.
+   MAPEO AL ESQUEMA DE SHAREPOINT (sin cambios de esquema):
+     BomAsignacionesBombas.DestinoTipo  → "Taller" | "Almacen" | "Otra linea o posicion" | "Sin asignacion"
+     BomAsignacionesBombas.DestinoDetalle → el detalle legible ("K4", "Patio K5 · Sector A", ...)
+     BomAsignacionesBombas.PosicionClave/EstacionBombeo → solo Estación de bombeo
+     BomMovimientosBombas.Tajo/LineaId/Nivel/EstacionBombeo → estación de bombeo
+     BomMovimientosBombas.DestinoTipo/DestinoDetalle → categoría y detalle
 
-   REGLAS DE UBICACIÓN
-     · Tajo (posición en línea): tajo + línea + nivel (clave de posición o
-       estación de bombeo). Requiere línea y nivel.
-     · Taller / Bodega: solo el nombre de la instalación; NO requiere
-       línea ni nivel.
-     · Sin ubicación confirmada: el equipo figura en el taller de origen o
-       con `DestinoTipo = "Sin asignacion"` y sin posición.
-
-   Rutas RELATIVAS y REST a través de `SPApi` (única capa de red).
+   REGLAS
+     · Un traslado de UBICACIÓN no cambia horas, estado operativo, montaje ni
+       desmontaje.
+     · Si el catálogo de una categoría está vacío, la categoría se muestra pero
+       el destino no puede confirmarse.
+     · No hay «Otro»: las seis categorías son las únicas admitidas.
    ============================================================================ */
 (function (root) {
     "use strict";
@@ -52,107 +45,37 @@
             : txt(s).toUpperCase().replace(/\s+/g, " ").trim();
     }
     function api() { return root.SPApi || {}; }
-    function cfg() { return root.CONFIG || {}; }
-    function listas() { return (cfg().sharePoint && cfg().sharePoint.lists) || {}; }
+    function listas() { return ((root.CONFIG || {}).sharePoint || {}).lists || {}; }
 
-    /* ---------- Tipos de ubicación ---------- */
-    var TIPOS_UBICACION = {
-        TAJO: "tajo",
-        TALLER: "taller",
-        BODEGA: "bodega",
-        SIN_UBICACION: "sin-ubicacion"
-    };
+    /* ---------- Las seis categorías (orden fijo) ---------- */
+    var CATEGORIAS = [
+        { id: "taller-bombas",  etiqueta: "Taller de bombas",         destinoTipo: "Taller",
+          detalle: "taller de bombas" },
+        { id: "taller-recon",   etiqueta: "Taller de reconstrucción", destinoTipo: "Taller",
+          detalle: "taller de reconstrucción" },
+        { id: "patio",          etiqueta: "Patio de preservación",    destinoTipo: "Taller",
+          detalle: "patio de preservación" },
+        { id: "estacion",       etiqueta: "Estación de bombeo",       destinoTipo: "Otra linea o posicion",
+          detalle: "estación de bombeo" },
+        { id: "mina",           etiqueta: "Mina",                     destinoTipo: "Otra linea o posicion",
+          detalle: "mina" },
+        { id: "bodega",         etiqueta: "Bodega",                   destinoTipo: "Almacen",
+          detalle: "bodega" }
+    ];
 
-    var ETIQUETA_TIPO = {
-        "tajo": "Tajo · línea · nivel",
-        "taller": "Taller",
-        "bodega": "Bodega / almacén",
-        "sin-ubicacion": "Sin ubicación confirmada"
-    };
-
-    /* Catálogo verificable de instalaciones. Sólo se ofrecen nombres que
-       ya existen en los datos; nunca se inventan talleres ni bodegas.
-       `K4` es el taller que usa hoy el flujo de montaje. */
-    function catalogoTalleres() {
-        var m = cfg().montaje || {};
-        var extra = (m.ubicaciones && m.talleres) || [];
-        var base = ["K4"];
-        return base.concat(extra).filter(function (v, i, a) { return v && a.indexOf(v) === i; });
+    function categoriaPorId(id) {
+        var k = cmp(id);
+        return CATEGORIAS.filter(function (c) { return c.id === id || cmp(c.etiqueta) === k; })[0] || null;
     }
 
-    function catalogoBodegas() {
-        var m = cfg().montaje || {};
-        var extra = (m.ubicaciones && m.bodegas) || [];
-        var base = ["Bodega principal"];
-        return base.concat(extra).filter(function (v, i, a) { return v && a.indexOf(v) === i; });
-    }
-
-    /* ---------- Catálogos reales desde SharePoint ---------- */
-
-    var cache = { posiciones: null, asignaciones: null, maestros: null, movimientos: null, cuando: 0 };
+    /* ---------- Caché de catálogos ---------- */
+    var cache = { maestros: null, posiciones: null, asignaciones: null, tajos: null };
 
     function invalidar() {
-        cache.posiciones = null; cache.asignaciones = null;
-        cache.maestros = null; cache.movimientos = null; cache.cuando = 0;
+        cache.maestros = null; cache.posiciones = null;
+        cache.asignaciones = null; cache.tajos = null;
     }
 
-    /* Posiciones de bombeo (tajos · líneas · niveles). */
-    function getPosiciones() {
-        if (cache.posiciones) return Promise.resolve(cache.posiciones);
-        var L = listas();
-        var lista = L.estaciones || "BomEstaciones";
-        return api().getListItemsResiliente(lista,
-            ["Id", "Title", "Nombre", "ClavePosicion", "EstacionBombeo", "BombaInstalada",
-                "Tajo", "LineaId", "Nivel", "Estado", "TipoEstacion", "Equipo"])
-            .then(function (filas) {
-                var out = (filas || []).map(function (f) {
-                    return {
-                        id: Number(f.Id) || 0,
-                        clavePosicion: txt(f.ClavePosicion),
-                        estacionBombeo: txt(f.EstacionBombeo),
-                        bombaInstalada: txt(f.BombaInstalada),
-                        tajo: txt(f.Tajo),
-                        lineaId: txt(f.LineaId),
-                        nivel: txt(f.Nivel),
-                        estado: txt(f.Estado),
-                        nombre: txt(f.Nombre) || txt(f.Title),
-                        tipoEstacion: txt(f.TipoEstacion)
-                    };
-                }).filter(function (p) { return p.clavePosicion || p.estacionBombeo; });
-                cache.posiciones = out;
-                return out;
-            });
-    }
-
-    /* Asignaciones: ubicación vigente por bomba. */
-    function getAsignaciones() {
-        if (cache.asignaciones) return Promise.resolve(cache.asignaciones);
-        var L = listas();
-        var lista = L.asignacionesBombas || "BomAsignacionesBombas";
-        return api().getListItemsResiliente(lista,
-            ["Id", "Title", "Bomba", "PosicionClave", "EstacionBombeo", "CondicionActual",
-                "DestinoTipo", "DestinoDetalle", "MovimientoVigenteId", "FechaEfectiva", "Version"])
-            .then(function (filas) {
-                var out = (filas || []).map(function (f) {
-                    return {
-                        id: Number(f.Id) || 0,
-                        bomba: txt(f.Bomba) || txt(f.Title),
-                        posicionClave: txt(f.PosicionClave),
-                        estacionBombeo: txt(f.EstacionBombeo),
-                        condicion: txt(f.CondicionActual),
-                        destinoTipo: txt(f.DestinoTipo),
-                        destinoDetalle: txt(f.DestinoDetalle),
-                        movimientoVigente: txt(f.MovimientoVigenteId),
-                        fechaEfectiva: txt(f.FechaEfectiva),
-                        version: txt(f.Version)
-                    };
-                }).filter(function (a) { return a.bomba; });
-                cache.asignaciones = out;
-                return out;
-            });
-    }
-
-    /* Inventario maestro. */
     function getMaestros() {
         if (cache.maestros) return Promise.resolve(cache.maestros);
         var L = listas();
@@ -162,9 +85,8 @@
                 "Referencia", "EstadoBomba", "ModeloBomba", "Motor", "TipoMotor",
                 "Activo", "TieneEstacion", "Flota", "ClaseEstacion"])
             .then(function (filas) {
-                var out = (filas || []).map(function (f) {
+                cache.maestros = (filas || []).map(function (f) {
                     return {
-                        id: Number(f.Id) || 0,
                         bomba: txt(f.Bomba) || txt(f.Title),
                         estacion: txt(f.Estacion),
                         linea: txt(f.Linea),
@@ -181,20 +103,157 @@
                         claseEstacion: txt(f.ClaseEstacion)
                     };
                 }).filter(function (m) { return m.bomba; });
-                cache.maestros = out;
-                return out;
+                return cache.maestros;
             });
+    }
+
+    function getPosiciones() {
+        if (cache.posiciones) return Promise.resolve(cache.posiciones);
+        var L = listas();
+        var lista = L.estaciones || "BomEstaciones";
+        return api().getListItemsResiliente(lista,
+            ["Id", "Title", "Nombre", "ClavePosicion", "EstacionBombeo", "BombaInstalada",
+                "Tajo", "LineaId", "Nivel", "Estado", "TipoEstacion"])
+            .then(function (filas) {
+                cache.posiciones = (filas || []).map(function (f) {
+                    return {
+                        id: Number(f.Id) || 0,
+                        clavePosicion: txt(f.ClavePosicion),
+                        estacionBombeo: txt(f.EstacionBombeo),
+                        bombaInstalada: txt(f.BombaInstalada),
+                        tajo: txt(f.Tajo),
+                        lineaId: txt(f.LineaId),
+                        nivel: txt(f.Nivel),
+                        estado: txt(f.Estado),
+                        nombre: txt(f.Nombre) || txt(f.Title),
+                        tipoEstacion: txt(f.TipoEstacion)
+                    };
+                }).filter(function (p) { return p.tajo || p.clavePosicion || p.estacionBombeo; });
+                return cache.posiciones;
+            });
+    }
+
+    function getAsignaciones() {
+        if (cache.asignaciones) return Promise.resolve(cache.asignaciones);
+        var L = listas();
+        var lista = L.asignacionesBombas || "BomAsignacionesBombas";
+        return api().getListItemsResiliente(lista,
+            ["Id", "Title", "Bomba", "PosicionClave", "EstacionBombeo", "CondicionActual",
+                "DestinoTipo", "DestinoDetalle", "MovimientoVigenteId", "FechaEfectiva", "Version"])
+            .then(function (filas) {
+                cache.asignaciones = (filas || []).map(function (f) {
+                    return {
+                        id: Number(f.Id) || 0,
+                        bomba: txt(f.Bomba) || txt(f.Title),
+                        posicionClave: txt(f.PosicionClave),
+                        estacionBombeo: txt(f.EstacionBombeo),
+                        condicion: txt(f.CondicionActual),
+                        destinoTipo: txt(f.DestinoTipo),
+                        destinoDetalle: txt(f.DestinoDetalle),
+                        movimientoVigente: txt(f.MovimientoVigenteId),
+                        fechaEfectiva: txt(f.FechaEfectiva),
+                        version: txt(f.Version)
+                    };
+                }).filter(function (a) { return a.bomba; });
+                return cache.asignaciones;
+            });
+    }
+
+    function getTajos() {
+        if (cache.tajos) return Promise.resolve(cache.tajos);
+        var L = listas();
+        var lista = L.tajos || "BomTajos";
+        return api().getListItemsResiliente(lista, ["Title", "Nombre", "Zona"])
+            .then(function (filas) {
+                cache.tajos = (filas || []).map(function (f) {
+                    return { title: txt(f.Title), nombre: txt(f.Nombre) || txt(f.Title), zona: txt(f.Zona) };
+                }).filter(function (t) { return t.title; });
+                return cache.tajos;
+            })
+            .catch(function () { cache.tajos = []; return []; });
+    }
+
+    /* ---------- Clasificación de los catálogos reales ----------
+       Se recorre el inventario maestro y se reparte cada `Ubicacion`/
+       `Referencia` en su categoría. NO se inventan nombres: sólo los que ya
+       existen en los datos. `K4` no aparece en el maestro: se clasifica
+       explícitamente como Taller de bombas (taller de mantenimiento), que es
+       la clasificación operativa confirmada por el flujo de montaje. */
+    var K4_DEFAULT = "K4";
+
+    function catalogoDeMaestros(maestros, catId) {
+        var vals = Object.create(null);
+        var orden = [];
+        function add(v) {
+            var t = txt(v);
+            if (!t) return;
+            var k = t.toUpperCase();
+            if (vals[k]) return;
+            vals[k] = true; orden.push(t);
+        }
+        (maestros || []).forEach(function (m) {
+            var ub = cmp(m.ubicacion);
+            var ref = txt(m.referencia);
+            if (catId === "taller-bombas") {
+                if (ub === "TALLER" && /MTTO|MANTENIMIENTO|BOMBAS/i.test(ref)) add(ref || "Taller de bombas");
+            } else if (catId === "taller-recon") {
+                if (ub === "TALLER" && /RECONSTRU/i.test(ref)) add(ref || "Taller de reconstrucción");
+            } else if (catId === "patio") {
+                if (/PATIO/i.test(ref) || /PATIO/i.test(m.ubicacion)) add(ref || m.ubicacion);
+            } else if (catId === "bodega") {
+                if (ub === "BODEGA" || /BODEGA/i.test(ref)) add(ref || "Bodega");
+            } else if (catId === "mina") {
+                /* Referencia física fuera de estación: lagunas, embalses,
+                   rampas, niveles, tajos… todo lo que el maestro llama
+                   `Ubicacion`/`Referencia` y no es taller, patio ni bodega. */
+                if (ub && ub !== "TALLER" && ub !== "BODEGA"
+                    && !/PATIO/i.test(ref) && !/PATIO/i.test(m.ubicacion)
+                    && !/RECONSTRUCC/i.test(ref)) add(m.ubicacion);
+            }
+        });
+        if (catId === "taller-bombas") {
+            /* El taller de mantenimiento vigente es K4. */
+            add(K4_DEFAULT);
+        }
+        return orden;
+    }
+
+    /* Zonas/tajos para la categoría Mina: sólo BomTajos (Title). */
+    function catalogoMina(tajos) {
+        var vals = Object.create(null), orden = [];
+        function add(v) { var t = txt(v); if (!t) return; var k = t.toUpperCase(); if (vals[k]) return; vals[k] = true; orden.push(t); }
+        (tajos || []).forEach(function (t) { add(t.title); });
+        return orden;
+    }
+
+    /* Puntos de referencia de mina: la `Referencia` de los equipos cuya
+       `Ubicacion` es un tajo válido de BomTajos y que describen un lugar
+       físico (laguna, embalse, rampa, nivel, sumidero…).
+       Se excluyen talleres, patios, bodegas y los valores que son códigos
+       de bomba (p. ej. «MTTO BOMBAS || 5000237»), que no son ubicaciones. */
+    var REF_MINA = /LAGUNA|EMBALSE|RAMPA|NIVEL|SUMIDERO|CASA|PUEBLO|BOOSTER|CLUB|BARRERA|MACUIRA|CALAGUALA/i;
+    var NO_MINA = /PATIO|TALLER|BODEGA|RECONSTRUCC|MTTO/i;
+
+    function esCodigoEquipo(v) { return /^\d[\d\-]*$/.test(txt(v)); }
+
+    function catalogoReferenciasMina(maestros, tajos) {
+        var setTajo = Object.create(null);
+        (tajos || []).forEach(function (t) { setTajo[cmp(t.title)] = true; });
+        var vals = Object.create(null), orden = [];
+        function add(v) { var t = txt(v); if (!t) return; var k = t.toUpperCase(); if (vals[k]) return; vals[k] = true; orden.push(t); }
+        (maestros || []).forEach(function (m) {
+            var ub = cmp(m.ubicacion), ref = txt(m.referencia);
+            if (!ref || esCodigoEquipo(ref)) return;
+            if (NO_MINA.test(ref) || NO_MINA.test(m.ubicacion)) return;
+            if (!REF_MINA.test(ref)) return;
+            if (!setTajo[ub]) return;
+            add(ref);
+        });
+        return orden;
     }
 
     /* ---------- Búsqueda y resolución de un equipo ---------- */
 
-    function normalizar(y) {
-        return cmp(y);
-    }
-
-    /* Catálogo de equipos para el buscador: código, nombre y tipo.
-       Se combina el maestro con las asignaciones para saber si tiene
-       ubicación vigente. */
     function buscarEquipos(texto, limite) {
         var q = cmp(texto);
         var tope = Number(limite) || 30;
@@ -204,12 +263,12 @@
             asign.forEach(function (a) { porBomba[cmp(a.bomba)] = a; });
             var out = [];
             maestros.forEach(function (m) {
-                var mq = cmp(m.bomba + " " + (m.ubicacion || ""));
+                var mq = cmp([m.bomba, m.modelo, m.ubicacion, m.referencia].join(" "));
                 if (q && mq.indexOf(q) === -1) return;
                 var a = porBomba[cmp(m.bomba)];
                 out.push({
                     bomba: m.bomba,
-                    nombre: m.modelo || m.ubicacion || m.bomba,
+                    modelo: m.modelo,
                     tipoMotor: m.tipoMotor,
                     tieneUbicacion: !!(a && (a.posicionClave || a.destinoDetalle || a.destinoTipo)),
                     ubicacionResumen: resumenUbicacionCorto(a, null)
@@ -219,115 +278,172 @@
         });
     }
 
-    /* Resuelve un equipo por código exacto (o por el nombre del maestro). */
+    /* Resuelve un equipo y su ubicación vigente. Devuelve:
+         { equipo, maestro, asignacion, ubicacionActual|null, lecturaOk, errorLectura } */
     function resolverEquipo(codigo) {
         var c = cmp(codigo);
         if (!c) return Promise.resolve(null);
-        return Promise.all([getMaestros(), getAsignaciones()]).then(function (r) {
-            var maestros = r[0], asign = r[1];
-            var m = maestros.filter(function (x) { return cmp(x.bomba) === c || cmp(x.bomba + " " + x.ubicacion) === c; })[0];
+        return Promise.all([getMaestros(), getAsignaciones(), getPosiciones()]).then(function (r) {
+            var maestros = r[0], asign = r[1], posiciones = r[2];
+            var m = maestros.filter(function (x) {
+                return cmp(x.bomba) === c || cmp([x.bomba, x.modelo, x.ubicacion].join(" ")) === c;
+            })[0];
             if (!m) {
-                /* Búsqueda por coincidencia parcial única: un código puede
-                   venir con prefijo o sufijo (p. ej. «5000304») */
                 var parcial = maestros.filter(function (x) { return cmp(x.bomba).indexOf(c) !== -1; });
                 if (parcial.length === 1) m = parcial[0];
             }
             if (!m) return null;
             var a = asign.filter(function (x) { return cmp(x.bomba) === cmp(m.bomba); })[0] || null;
+            var ubicActual = ubicacionDeAsignacion(a, posiciones);
             return {
                 maestro: m,
                 asignacion: a,
-                tieneUbicacion: !!(a && (a.posicionClave || a.destinoDetalle || a.destinoTipo))
+                ubicacionActual: ubicActual,      // null = sin ubicación confirmada
+                tieneUbicacion: !!ubicActual,
+                lecturaOk: true
             };
         });
     }
 
-    /* Resumen legible de una asignación (ubicación vigente). */
+    /* Traduce una asignación a la ubicación normalizada; devuelve null si no
+       hay ninguna (ausencia CONFIRMADA de ubicación). */
+    function ubicacionDeAsignacion(a, posiciones) {
+        if (!a) return null;
+        if (a.posicionClave) {
+            var pos = (posiciones || []).filter(function (p) {
+                return cmp(p.clavePosicion) === cmp(a.posicionClave);
+            })[0];
+            return {
+                categoriaId: "estacion",
+                etiqueta: "Estación de bombeo",
+                tajo: (pos && pos.tajo) || "",
+                linea: (pos && pos.lineaId) || "",
+                nivel: (pos && pos.nivel) || "",
+                clavePosicion: a.posicionClave,
+                estacionBombeo: a.estacionBombeo || (pos && pos.estacionBombeo) || "",
+                detalle: [pos && pos.tajo, pos && pos.lineaId, pos && pos.nivel].filter(Boolean).join(" · ")
+                    || a.posicionClave,
+                destinoTipo: "Otra linea o posicion",
+                texto: [pos && pos.tajo, pos && pos.lineaId, pos && pos.nivel].filter(Boolean).join(" · ")
+                    || a.posicionClave,
+                origenAsignacion: true
+            };
+        }
+        if (!a.destinoTipo && !a.destinoDetalle) return null;
+        var dt = cmp(a.destinoTipo);
+        var dd = txt(a.destinoDetalle);
+        var cat = null;
+        if (dt === "TALLER") {
+            if (/RECONSTRUCC/i.test(dd)) cat = "taller-recon";
+            else if (/PATIO|PRESERVAC/i.test(dd)) cat = "patio";
+            else cat = "taller-bombas";
+        } else if (dt === "ALMACEN" || /BODEGA/i.test(dd)) {
+            cat = "bodega";
+        } else if (/^OTRA|^MINA/i.test(dt) || /MINA/i.test(dd)) {
+            cat = "mina";
+        } else if (/SIN ASIG/i.test(dt)) {
+            /* «Sin asignación» no es una de las seis categorías: se trata como
+               sin ubicación confirmada, no como destino válido. */
+            return null;
+        }
+        var det = dd || a.destinoTipo;
+        return {
+            categoriaId: cat || "mina",
+            etiqueta: (categoriaPorId(cat) || { etiqueta: a.destinoTipo }).etiqueta,
+            tajo: "", linea: "", nivel: "", clavePosicion: "", estacionBombeo: a.estacionBombeo || "",
+            detalle: det,
+            destinoTipo: a.destinoTipo,
+            texto: det,
+            origenAsignacion: true
+        };
+    }
+
     function resumenUbicacionCorto(a, pos) {
         if (!a) return "Sin ubicación registrada";
         if (a.posicionClave) {
-            if (pos) {
-                return [pos.tajo, pos.lineaId, pos.nivel].filter(Boolean).join(" · ");
-            }
+            if (pos) return [pos.tajo, pos.lineaId, pos.nivel].filter(Boolean).join(" · ");
             return a.posicionClave;
         }
         if (a.destinoDetalle) return a.destinoDetalle;
-        if (a.destinoTipo) return a.destinoTipo === "Taller" ? "En taller"
-            : a.destinoTipo === "Almacen" ? "En bodega"
-            : a.destinoTipo === "Sin asignacion" ? "Sin asignación" : a.destinoTipo;
+        if (a.destinoTipo) {
+            var t = cmp(a.destinoTipo);
+            if (t === "TALLER") return "En taller";
+            if (t === "ALMACEN") return "En bodega";
+            if (/SIN ASIG/.test(t)) return "Sin asignación";
+            return a.destinoTipo;
+        }
         return a.estacionBombeo ? "Estación " + a.estacionBombeo : "Sin ubicación registrada";
     }
 
-    /* ---------- Descripción de una ubicación elegida ---------- */
+    /* ---------- Construcción del destino por categoría ---------- */
 
-    /* Construye el objeto de ubicación y valida los campos que correspondan
-       al tipo. Devuelve { ok, error, ubicacion }. */
-    function construirUbicacion(datos) {
+    /* `datos` trae la categoría elegida y los campos dependientes. Valida que
+       los campos correspondan a la categoría y que exista catálogo. */
+    function construirDestino(catId, datos) {
+        var cat = categoriaPorId(catId);
+        if (!cat) return { ok: false, error: "Tipo de ubicación no reconocido.", campo: "categoria" };
         var d = datos || {};
-        var tipo = txt(d.tipo) || TIPOS_UBICACION.TAJO;
         var ub = {
-            tipo: tipo,
-            tajo: txt(d.tajo),
-            linea: txt(d.linea),
-            nivel: txt(d.nivel),
-            clavePosicion: txt(d.clavePosicion),
-            estacionBombeo: txt(d.estacionBombeo),
-            destinoTipo: "",
-            destinoDetalle: "",
+            categoriaId: cat.id,
+            etiqueta: cat.etiqueta,
+            destinoTipo: cat.destinoTipo,
+            tajo: "", linea: "", nivel: "", clavePosicion: "", estacionBombeo: "",
+            detalle: "",
             texto: ""
         };
-        if (tipo === TIPOS_UBICACION.TAJO) {
+        if (cat.id === "estacion") {
+            ub.tajo = txt(d.tajo);
+            ub.linea = txt(d.linea);
+            ub.nivel = txt(d.nivel);
+            ub.clavePosicion = txt(d.clavePosicion);
+            ub.estacionBombeo = txt(d.estacionBombeo);
+            var nombre = txt(d.estacionNombre);
             if (!ub.tajo) return { ok: false, error: "Falta el tajo.", campo: "tajo" };
             if (!ub.linea) return { ok: false, error: "Falta la línea.", campo: "linea" };
-            if (!ub.nivel) return { ok: false, error: "Falta el nivel.", campo: "nivel" };
-            if (!ub.clavePosicion && !ub.estacionBombeo) {
-                return { ok: false, error: "Falta la posición exacta.", campo: "clavePosicion" };
+            if (!ub.nivel && d.permitirSinNivel !== true) {
+                return { ok: false, error: "Falta el nivel.", campo: "nivel" };
             }
-            ub.destinoTipo = "Otra linea o posicion";
-            ub.destinoDetalle = ub.estacionBombeo || ub.clavePosicion;
-            ub.texto = [ub.tajo, ub.linea, ub.nivel].join(" · ");
-        } else if (tipo === TIPOS_UBICACION.TALLER) {
-            if (!ub.destinoDetalle) return { ok: false, error: "Falta el taller.", campo: "destinoDetalle" };
-            ub.destinoTipo = "Taller";
-            ub.texto = "Taller " + ub.destinoDetalle;
-        } else if (tipo === TIPOS_UBICACION.BODEGA) {
-            if (!ub.destinoDetalle) return { ok: false, error: "Falta la bodega.", campo: "destinoDetalle" };
-            ub.destinoTipo = "Almacen";
-            ub.texto = "Bodega " + ub.destinoDetalle;
-        } else if (tipo === TIPOS_UBICACION.SIN_UBICACION) {
-            ub.destinoTipo = "Sin asignacion";
-            ub.texto = "Sin ubicación confirmada";
+            if (!ub.clavePosicion && !ub.estacionBombeo && !nombre) {
+                return { ok: false, error: "Falta la posición o estación.", campo: "clavePosicion" };
+            }
+            ub.detalle = ub.clavePosicion
+                ? [ub.tajo, ub.linea, ub.nivel].filter(Boolean).join(" · ")
+                : (nombre || [ub.tajo, ub.linea, ub.nivel].filter(Boolean).join(" · "));
+            ub.estacionNombre = nombre;
+            ub.texto = ub.detalle;
+        } else if (cat.id === "mina") {
+            ub.tajo = txt(d.tajo);
+            ub.detalle = txt(d.estacionBombeo || d.detalle);
+            if (!ub.tajo) return { ok: false, error: "Falta la zona o tajo.", campo: "tajo" };
+            if (!ub.detalle) return { ok: false, error: "Falta el punto de referencia.", campo: "detalle" };
+            ub.texto = ub.tajo + " · " + ub.detalle;
+        } else if (cat.id === "patio") {
+            ub.detalle = txt(d.detalle);
+            if (!ub.detalle) return { ok: false, error: "Falta el patio o sector.", campo: "detalle" };
+            ub.texto = ub.detalle;
         } else {
-            return { ok: false, error: "Tipo de ubicación no reconocido." };
+            ub.detalle = txt(d.detalle);
+            if (!ub.detalle) return { ok: false, error: "Falta la instalación.", campo: "detalle" };
+            ub.texto = ub.detalle;
         }
         return { ok: true, ubicacion: ub };
     }
 
-    /* ¿Las dos ubicaciones son la misma? Se compara el destino resuelto,
-       no el texto libre: cambiar de mayúsculas o guiones no es un traslado. */
+    /* Compara dos ubicaciones normalizadas (destino repetido). */
     function ubicacionIgual(a, b) {
         if (!a || !b) return false;
-        if (a.tipo !== b.tipo) return false;
-        if (a.tipo === TIPOS_UBICACION.TAJO) {
-            return cmp(a.clavePosicion) === cmp(b.clavePosicion)
-                && cmp(a.estacionBombeo) === cmp(b.estacionBombeo)
-                && cmp(a.tajo) === cmp(b.tajo)
-                && cmp(a.linea) === cmp(b.linea)
-                && cmp(a.nivel) === cmp(b.nivel);
-        }
-        if (a.tipo === TIPOS_UBICACION.TALLER
-            || a.tipo === TIPOS_UBICACION.BODEGA) {
-            return cmp(a.destinoDetalle) === cmp(b.destinoDetalle);
-        }
-        return a.tipo === b.tipo;
+        if (cmp(a.categoriaId) !== cmp(b.categoriaId)) return false;
+        if (cmp(a.clavePosicion) !== cmp(b.clavePosicion)) return false;
+        if (cmp(a.tajo) !== cmp(b.tajo)) return false;
+        if (cmp(a.linea) !== cmp(b.linea)) return false;
+        if (cmp(a.nivel) !== cmp(b.nivel)) return false;
+        if (cmp(a.estacionBombeo) !== cmp(b.estacionBombeo)) return false;
+        if (cmp(a.detalle) !== cmp(b.detalle)) return false;
+        return true;
     }
 
     /* ---------- Idempotencia y escritura ---------- */
 
-    /* Clave de idempotencia: bomba + destino + minuto del movimiento.
-       Incluye el minuto para que un reintento o un doble toque del MISMO
-       movimiento no cree dos filas, sin impedir un traslado legítimo
-       posterior al mismo destino. */
     function claveIdempotencia(bomba, ubicacion, iso) {
         var b = cmp(bomba);
         var u = cmp((ubicacion && ubicacion.texto) || "").replace(/[^A-Z0-9]+/g, "-");
@@ -335,8 +451,6 @@
         return "MOVUI-" + b + "-" + u + (t ? "-" + t : "");
     }
 
-    /* Movimientos en vuelo por clave: evita que un doble toque cree dos
-       filas mientras la comprobación de idempotencia aún no ve la primera. */
     var enVuelo = Object.create(null);
 
     function getMovimientoPorClave(clave) {
@@ -355,28 +469,23 @@
             });
     }
 
-    /* Comprueba si otro usuario ya cambió la ubicación entre la lectura y el
-       intento de guardar. `antes` es la asignación tal como se leyó. */
     function ubicacionCambio(antes, actual) {
         if (!antes && !actual) return false;
         if (!antes || !actual) return true;
-        if (cmp(antes.posicionClave) !== cmp(actual.posicionClave)) return true;
-        if (cmp(antes.estacionBombeo) !== cmp(actual.estacionBombeo)) return true;
-        if (cmp(antes.destinoTipo) !== cmp(actual.destinoTipo)) return true;
-        if (cmp(antes.destinoDetalle) !== cmp(actual.destinoDetalle)) return true;
-        return false;
+        return cmp(antes.posicionClave) !== cmp(actual.posicionClave)
+            || cmp(antes.estacionBombeo) !== cmp(actual.estacionBombeo)
+            || cmp(antes.destinoTipo) !== cmp(actual.destinoTipo)
+            || cmp(antes.destinoDetalle) !== cmp(actual.destinoDetalle);
     }
 
-    /* Escribe la ubicación vigente en BomAsignacionesBombas (una fila por
-       bomba) y registra el movimiento en BomMovimientosBombas. Devuelve
-       { ok, pendiente, movimientoId, error }. NUNCA informa éxito si la
-       escritura falló. */
+    /* Guarda el movimiento. Devuelve { ok, repetido, confirmado, movimientoId,
+       error }. Nunca informa éxito si la escritura falló. */
     function guardarMovimiento(entrada) {
         var e = entrada || {};
         var bomba = txt(e.bomba);
         var ubic = e.ubicacion;
         if (!bomba) return Promise.reject(new Error("Falta el código del equipo."));
-        if (!ubic || !ubic.tipo) return Promise.reject(new Error("Falta la ubicación de destino."));
+        if (!ubic || !ubic.categoriaId) return Promise.reject(new Error("Falta la ubicación de destino."));
         var L = listas();
         var listaAsig = L.asignacionesBombas || "BomAsignacionesBombas";
         var listaMov = L.movimientosBombas || "BomMovimientosBombas";
@@ -384,10 +493,6 @@
         var iso = isNaN(ahora.getTime()) ? new Date().toISOString() : ahora.toISOString();
         var clave = e.claveIdempotencia || claveIdempotencia(bomba, ubic, iso);
 
-        /* 0. Candado por clave: dos envíos simultáneos del MISMO movimiento
-           (doble toque) comparten la misma promesa. Sin esto, ambos pasaban
-           la comprobación de idempotencia antes de que el primero escribiera
-           y se creaban dos filas. */
         if (enVuelo[clave]) return enVuelo[clave];
         var ejecucion = guardarInterno(clave);
         enVuelo[clave] = ejecucion;
@@ -395,91 +500,112 @@
             function () { delete enVuelo[clave]; });
         return ejecucion;
 
-        /* 1. Idempotencia: si ya existe ese movimiento, no se repite. */
         function guardarInterno(clave) {
-        return getMovimientoPorClave(clave).then(function (existente) {
-            if (existente) {
-                return { ok: true, repetido: true, movimientoId: existente.Title || existente.Id || "" };
-            }
-            /* 2. Relectura de la asignación vigente para detectar cambio
-               concurrente. */
-            return getAsignaciones().then(function (asig) {
-                var actual = asig.filter(function (a) { return cmp(a.bomba) === cmp(bomba); })[0] || null;
-                if (ubicacionCambio(e.antes, actual)) {
-                    var err = new Error("Otro usuario cambió la ubicación de este equipo. "
-                        + "Recarga e intenta de nuevo.");
-                    err.codigo = "CONCURRENCIA";
-                    throw err;
+            return getMovimientoPorClave(clave).then(function (existente) {
+                if (existente) {
+                    return { ok: true, repetido: true, movimientoId: existente.Title || existente.Id || "" };
                 }
-                /* 3. Cabecera del movimiento (append-only). */
-                var titulo = "MOVUI-" + iso.replace(/[-:T.Z]/g, "").slice(0, 14)
-                    + "-" + bomba;
-                var cabecera = {
-                    Title: titulo,
-                    ClaveIdempotencia: clave,
-                    TipoOperacion: "Traslado",
-                    PosicionClave: ubic.clavePosicion || "",
-                    PosicionOrigenClave: e.origiPosicionClave || "",
-                    PosicionDestinoClave: ubic.clavePosicion || "",
-                    BombaInstalada: bomba,
-                    DestinoTipo: ubic.destinoTipo || "",
-                    DestinoDetalle: ubic.destinoDetalle || "",
-                    MotivoDescripcion: e.motivo || "",
-                    Observaciones: txt(e.observaciones),
-                    UsuarioResponsable: txt(e.usuario),
-                    Resultado: "Pendiente",
-                    DetalleResultado: "",
-                    FechaEfectiva: iso,
-                    FechaRegistro: new Date().toISOString(),
-                    Tajo: ubic.tajo || "",
-                    LineaId: ubic.linea || "",
-                    Nivel: ubic.nivel || "",
-                    EstacionBombeo: ubic.estacionBombeo || ""
-                };
-                return api().crearItemBombeo(listaMov, cabecera).then(function (r) {
-                    var movId = r && r.Id ? r.Id : 0;
-                    /* 4. Actualizar la asignación vigente (una fila por bomba). */
-                    var datosAsig = {
-                        Bomba: bomba,
-                        PosicionClave: ubic.clavePosicion || "",
-                        EstacionBombeo: ubic.estacionBombeo || "",
-                        DestinoTipo: ubic.tipo === TIPOS_UBICACION.TAJO ? "" : (ubic.destinoTipo || ""),
-                        DestinoDetalle: ubic.tipo === TIPOS_UBICACION.TAJO ? "" : (ubic.destinoDetalle || ""),
-                        MovimientoVigenteId: titulo,
-                        FechaEfectiva: iso
-                    };
-                    if (ubic.tipo === TIPOS_UBICACION.TAJO) {
-                        datosAsig.CondicionActual = actual ? actual.condicion : "";
+                return getAsignaciones().then(function (asig) {
+                    var actual = asig.filter(function (a) { return cmp(a.bomba) === cmp(bomba); })[0] || null;
+                    if (ubicacionCambio(e.antes, actual)) {
+                        var err = new Error("Otro usuario cambió la ubicación de este equipo. "
+                            + "Recarga e intenta de nuevo.");
+                        err.codigo = "CONCURRENCIA";
+                        throw err;
                     }
-                    var guardarAsig = actual
-                        ? api().actualizarItemBombeo(listaAsig, actual.id, datosAsig).then(function () { return actual.id; })
-                        : api().crearItemBombeo(listaAsig, Object.assign({ Title: bomba }, datosAsig)).then(function (n) { return n && n.Id ? n.Id : 0; });
-                    return guardarAsig.then(function () {
-                        /* 5. Verificación por relectura. */
-                        return api().getListItemsResiliente(listaAsig,
-                            ["Id", "Bomba", "PosicionClave", "EstacionBombeo", "DestinoTipo", "DestinoDetalle", "MovimientoVigenteId"])
-                            .then(function (filas) {
-                                var leida = (filas || []).filter(function (x) { return cmp(x.Bomba) === cmp(bomba); })[0] || null;
-                                var coincide = !!leida
-                                    && cmp(leida.PosicionClave) === cmp(ubic.clavePosicion || "")
-                                    && cmp(leida.DestinoDetalle) === cmp(ubic.tipo === TIPOS_UBICACION.TAJO ? "" : (ubic.destinoDetalle || ""))
-                                    && cmp(leida.DestinoTipo) === cmp(ubic.tipo === TIPOS_UBICACION.TAJO ? "" : (ubic.destinoTipo || ""));
-                                if (!coincide) {
-                                    var err = new Error("La ubicación no quedó guardada (la relectura no coincide).");
-                                    err.codigo = "NO_CONFIRMADO";
-                                    throw err;
-                                }
-                                return { ok: true, movimientoId: titulo, asignacionId: leida.Id || 0, confirmado: true };
-                            });
+                    var titulo = "MOVUI-" + iso.replace(/[-:T.Z]/g, "").slice(0, 14) + "-" + bomba;
+                    var cabecera = {
+                        Title: titulo,
+                        ClaveIdempotencia: clave,
+                        TipoOperacion: "Traslado",
+                        PosicionClave: ubic.clavePosicion || "",
+                        PosicionOrigenClave: e.origenPosicionClave || "",
+                        PosicionDestinoClave: ubic.clavePosicion || "",
+                        BombaInstalada: bomba,
+                        DestinoTipo: ubic.destinoTipo || "",
+                        DestinoDetalle: ubic.detalle || "",
+                        Observaciones: txt(e.observaciones),
+                        UsuarioResponsable: txt(e.usuario),
+                        Resultado: "Pendiente",
+                        DetalleResultado: "",
+                        FechaEfectiva: iso,
+                        FechaRegistro: new Date().toISOString(),
+                        Tajo: ubic.tajo || "",
+                        LineaId: ubic.linea || "",
+                        Nivel: ubic.nivel || "",
+                        EstacionBombeo: ubic.estacionBombeo || ""
+                    };
+                    return api().crearItemBombeo(listaMov, cabecera).then(function () {
+                        var datosAsig = {
+                            Bomba: bomba,
+                            PosicionClave: ubic.clavePosicion || "",
+                            EstacionBombeo: ubic.estacionBombeo || "",
+                            DestinoTipo: ubDestinoTipoAsig(ubic),
+                            DestinoDetalle: ubDestinoDetalleAsig(ubic),
+                            MovimientoVigenteId: titulo,
+                            FechaEfectiva: iso
+                        };
+                        if (ubic.categoriaId === "estacion") {
+                            datosAsig.CondicionActual = actual ? actual.condicion : "";
+                        }
+                        var guardarAsig = actual
+                            ? api().actualizarItemBombeo(listaAsig, actual.id, datosAsig)
+                                .then(function () { return actual.id; })
+                            : api().crearItemBombeo(listaAsig, Object.assign({ Title: bomba }, datosAsig))
+                                .then(function (n) { return n && n.Id ? n.Id : 0; });
+                        return guardarAsig.then(function () {
+                            return api().getListItemsResiliente(listaAsig,
+                                ["Id", "Bomba", "PosicionClave", "EstacionBombeo", "DestinoTipo", "DestinoDetalle"])
+                                .then(function (filas) {
+                                    var leida = (filas || []).filter(function (x) {
+                                        return cmp(x.Bomba) === cmp(bomba);
+                                    })[0] || null;
+                                    var coincide = !!leida
+                                        && cmp(leida.PosicionClave) === cmp(ubic.clavePosicion || "")
+                                        && cmp(leida.DestinoTipo) === cmp(ubDestinoTipoAsig(ubic))
+                                        && cmp(leida.DestinoDetalle) === cmp(ubDestinoDetalleAsig(ubic));
+                                    if (!coincide) {
+                                        var e2 = new Error("La ubicación no quedó guardada (la relectura no coincide).");
+                                        e2.codigo = "NO_CONFIRMADO";
+                                        throw e2;
+                                    }
+                                    return {
+                                        ok: true, movimientoId: titulo,
+                                        asignacionId: leida.Id || 0, confirmado: true
+                                    };
+                                });
+                        });
                     });
                 });
+            }).catch(function (error) {
+                return { ok: false, error: String((error && error.message) || error) };
             });
-        }).catch(function (error) {
-            /* Sólo se reporta fallo: la cola offline y el reintento viven en
-               la vista, no aquí. */
-            return { ok: false, error: String((error && error.message) || error) };
-        });
         }
+    }
+
+    /* DestinoTipo/DestinoDetalle que entiende el resto de la app:
+         · Estación → "Otra linea o posicion" y el detalle legible
+         · Taller / Patio → "Taller" y el nombre real del lugar
+         · Mina → "Otra linea o posicion" y la referencia física
+         · Bodega → "Almacen" y el nombre real de la bodega
+       Se conserva la categoría dentro del detalle cuando ayuda a distinguirlo. */
+    function ubDestinoTipoAsig(ub) {
+        if (!ub) return "";
+        if (ub.categoriaId === "estacion") return "Otra linea o posicion";
+        if (ub.categoriaId === "mina") return "Otra linea o posicion";
+        if (ub.categoriaId === "bodega") return "Almacen";
+        return "Taller";
+    }
+    function ubDestinoDetalleAsig(ub) {
+        if (!ub) return "";
+        /* Estación con `ClavePosicion` → el vínculo va en PosicionClave y el
+           detalle se deja vacío. Estación sin clave (32 de las 38 filas de
+           BomEstaciones no la tienen) → el detalle legible es lo único que
+           queda en la asignación, así que sí se escribe. */
+        if (ub.categoriaId === "estacion") {
+            return ub.clavePosicion ? "" : (ub.detalle || ub.texto || "");
+        }
+        return ub.detalle || ub.texto || "";
     }
 
     /* Historial de movimientos de ubicación de un equipo. */
@@ -497,25 +623,48 @@
                 return (filas || []).filter(function (f) {
                     return cmp(f.BombaInstalada) === b || cmp(f.BombaRetirada) === b;
                 }).sort(function (x, y) {
-                    var a = txt(x.FechaEfectiva || x.FechaRegistro), c = txt(y.FechaEfectiva || y.FechaRegistro);
-                    return c.localeCompare(a);
+                    var a1 = txt(x.FechaEfectiva || x.FechaRegistro), c1 = txt(y.FechaEfectiva || y.FechaRegistro);
+                    return c1.localeCompare(a1);
                 });
             });
     }
 
+    /* Arma los catálogos por categoría para la vista. */
+    function getCatalogos() {
+        return Promise.all([getMaestros(), getTajos(), getPosiciones(), getAsignaciones()])
+            .then(function (r) {
+                var maestros = r[0], tajos = r[1], posiciones = r[2];
+                var cat = {
+                    "taller-bombas": catalogoDeMaestros(maestros, "taller-bombas"),
+                    "taller-recon": catalogoDeMaestros(maestros, "taller-recon"),
+                    "patio": catalogoDeMaestros(maestros, "patio"),
+                    "mina": catalogoMina(tajos),
+                    "minaRef": catalogoReferenciasMina(maestros, tajos),
+                    "bodega": catalogoDeMaestros(maestros, "bodega")
+                };
+                /* Estaciones: filas de BomEstaciones con tajo y línea (el nivel
+                   puede faltar en 12 de las 64 filas reales). Se incluyen las
+                   de tipo `ind` cuando traen línea, para no dejar fuera
+                   posiciones existentes. */
+                var est = posiciones.filter(function (p) { return p.tajo && p.lineaId; });
+                cat.estacion = est;
+                return { maestros: maestros, tajos: tajos, posiciones: posiciones, catalogos: cat, estacion: est };
+            });
+    }
+
     root.UbicacionFisica = {
-        TIPOS_UBICACION: TIPOS_UBICACION,
-        ETIQUETA_TIPO: ETIQUETA_TIPO,
-        catalogoTalleres: catalogoTalleres,
-        catalogoBodegas: catalogoBodegas,
+        CATEGORIAS: CATEGORIAS,
+        categoriaPorId: categoriaPorId,
         invalidar: invalidar,
+        getMaestros: getMaestros,
         getPosiciones: getPosiciones,
         getAsignaciones: getAsignaciones,
-        getMaestros: getMaestros,
+        getTajos: getTajos,
+        getCatalogos: getCatalogos,
         buscarEquipos: buscarEquipos,
         resolverEquipo: resolverEquipo,
         resumenUbicacionCorto: resumenUbicacionCorto,
-        construirUbicacion: construirUbicacion,
+        construirDestino: construirDestino,
         ubicacionIgual: ubicacionIgual,
         claveIdempotencia: claveIdempotencia,
         getMovimientoPorClave: getMovimientoPorClave,

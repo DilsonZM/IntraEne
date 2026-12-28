@@ -5,240 +5,334 @@
     <meta charset="utf-8">
     <title>Reportar movimiento — Sistema de Bombeo</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <meta name="theme-color" content="#007C78">
+    <meta name="theme-color" content="#007970">
 
     <link rel="stylesheet" href="../lib/fontawesome/all.css">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=17.54" rel="stylesheet">
-    <link href="../css/reportar-movimiento.css?v=17.54" rel="stylesheet">
+    <link href="../css/energia.css?v=17.55" rel="stylesheet">
+    <link href="../css/reportar-movimiento.css?v=17.55" rel="stylesheet">
 
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
     <link rel="alternate icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.54">
+    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.55">
 
-    <script src="../js/config.js?v=17.54"></script>
-    <script src="../js/env.js?v=17.54"></script>
-    <script src="../js/sharepoint-api.js?v=17.54"></script>
-    <script src="../js/ubicacion-fisica.js?v=17.54"></script>
+    <script src="../js/config.js?v=17.55"></script>
+    <script src="../js/env.js?v=17.55"></script>
+    <script src="../js/sharepoint-api.js?v=17.55"></script>
+    <script src="../js/ubicacion-fisica.js?v=17.55"></script>
 </head>
 <body class="rm-body">
 
-<div class="rm-wrap">
-
-    <header class="rm-head">
-        <div class="rm-head-txt">
-            <p class="rm-marca">Mina Cerrejón · Superintendencia de Energía</p>
-            <h1 class="rm-titulo">Reportar movimiento</h1>
-            <p class="rm-sub">Registra la ubicación inicial de un equipo o su traslado.</p>
+    <!-- CABECERA INSTITUCIONAL DE LA VISTA -->
+    <header class="rm-topbar">
+        <div class="rm-topbar-in">
+            <div class="rm-marca">
+                <a class="rm-logo" href="Acceso-Bombeo.aspx" aria-label="Sistema de Bombeo">
+                    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor"
+                         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 2C10 5 4.8 10 4.8 14.1a7.2 7.2 0 1 0 14.4 0C19.2 10 14 5 12 2Z"/>
+                        <path d="M8.6 14.2q.3 3.1 3.4 3.6"/>
+                    </svg>
+                </a>
+                <a class="rm-nombre" href="Acceso-Bombeo.aspx">Sistema de Bombeo</a>
+                <span class="rm-depto">Mina Cerrejón · Superintendencia de Energía</span>
+            </div>
+            <a class="rm-volver" href="Acceso-Bombeo.aspx" id="rm-volver">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M19 12H5M11 6l-6 6 6 6"/>
+                </svg>
+                Volver al selector
+            </a>
         </div>
-        <a class="rm-volver" href="Acceso-Bombeo.aspx">
-            <i class="fas fa-arrow-left" aria-hidden="true"></i>
-            Volver al selector
-        </a>
     </header>
 
-    <!-- Aviso de bloqueo: el guardado real queda deshabilitado si el esquema
-         de SharePoint no permite escribir. Nunca se simula un éxito. -->
-    <div class="rm-bloqueo" id="rm-bloqueo" hidden role="alert">
-        <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
-        <div>
-            <b>Guardado deshabilitado</b>
-            <span data-rm-bloqueo-txt>El esquema de SharePoint todavía no permite
-                registrar movimientos. El formulario está listo; falta habilitar el
-                soporte en la lista de movimientos.</span>
-        </div>
-    </div>
+    <main class="rm-wrap">
 
-    <!-- PASO 1: buscar el equipo -->
-    <section class="rm-card" aria-labelledby="rm-paso1-tit">
-        <header class="rm-card-head">
-            <span class="rm-card-num" aria-hidden="true">1</span>
+        <!-- TÍTULO + PASOS -->
+        <div class="rm-heading">
             <div>
-                <h2 class="rm-card-tit" id="rm-paso1-tit">Buscar el equipo</h2>
-                <p class="rm-card-desc">Por código o nombre del inventario maestro de bombas.</p>
+                <h1 class="rm-titulo">Reportar movimiento</h1>
+                <p class="rm-sub">Registra la ubicación inicial de un equipo o su traslado.</p>
             </div>
-        </header>
-
-        <div class="rm-buscar">
-            <label class="rm-campo" style="flex:1 1 220px;min-width:0;">
-                <span class="visually-hidden">Código o nombre del equipo</span>
-                <input type="search" id="rm-buscar-txt" list="rm-buscar-list"
-                       placeholder="Ej.: 5000304 o bomba EWP"
-                       autocomplete="off" inputmode="search"
-                       aria-label="Buscar equipo por código o nombre">
-            </label>
-            <datalist id="rm-buscar-list"></datalist>
-            <button type="button" class="rm-btn" id="rm-buscar-btn">
-                <i class="fas fa-search" aria-hidden="true"></i>
-                Buscar
-            </button>
+            <ol class="rm-pasos" id="rm-pasos" aria-label="Pasos del registro">
+                <li class="rm-paso is-now" data-paso="0"><i>1</i>Equipo</li>
+                <b aria-hidden="true"></b>
+                <li class="rm-paso" data-paso="1"><i>2</i>Destino</li>
+                <b aria-hidden="true"></b>
+                <li class="rm-paso" data-paso="2"><i>3</i>Revisión</li>
+            </ol>
         </div>
 
-        <div class="rm-estado is-error" id="rm-buscar-error" hidden role="alert">
-            <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
-            <span data-rm-buscar-error-txt></span>
-        </div>
-        <div class="rm-estado is-info" id="rm-buscar-vacio" hidden>
-            <i class="fas fa-info-circle" aria-hidden="true"></i>
-            <span>No se encontró un equipo con ese código o nombre.</span>
-        </div>
+        <div class="rm-grid">
 
-        <ul class="rm-lista" id="rm-resultados" role="listbox"
-            aria-label="Equipos encontrados" hidden></ul>
-    </section>
+            <!-- ====================================================
+                 FORMULARIO (izquierda)
+                 ==================================================== -->
+            <div class="rm-card is-form">
 
-    <!-- PASO 2: ficha del equipo + origen + destino -->
-    <section class="rm-card" id="rm-paso2" hidden aria-labelledby="rm-paso2-tit">
-        <header class="rm-card-head">
-            <span class="rm-card-num" aria-hidden="true">2</span>
-            <div>
-                <h2 class="rm-card-tit" id="rm-paso2-tit">Ubicación del equipo</h2>
-                <p class="rm-card-desc">Origen en solo lectura y destino a registrar.</p>
+                <!-- PASO 1 · EQUIPO -->
+                <div class="rm-section">
+                    <h2 class="rm-h2"><label for="rm-buscar-txt">Buscar equipo</label></h2>
+                    <button type="button" class="rm-link" id="rm-cambiar" hidden>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M3 11a9 9 0 1 1 2 7M3 5v6h6"/>
+                        </svg>
+                        Cambiar equipo
+                    </button>
+                </div>
+
+                <div class="rm-buscar" id="rm-buscar-caja">
+                    <label class="rm-buscar-campo" for="rm-buscar-txt">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM15 15l6 6"/>
+                        </svg>
+                        <input class="rm-buscar-input" type="search" id="rm-buscar-txt"
+                               placeholder="Código o nombre" autocomplete="off"
+                               autocapitalize="off" spellcheck="false"
+                               aria-describedby="rm-buscar-msg">
+                    </label>
+                    <button type="button" class="rm-btn" id="rm-buscar-btn">Buscar</button>
+                </div>
+
+                <p class="rm-msg is-info" id="rm-buscar-msg" role="status" aria-live="polite" hidden></p>
+                <div class="rm-resultados" id="rm-resultados" hidden></div>
+
+                <!-- Ficha del equipo seleccionado -->
+                <div class="rm-aviso is-info" id="rm-eq-ficha" hidden>
+                    <div>
+                        <strong data-rm-eq-cod></strong>
+                        <span data-rm-eq-tipo></span>
+                        <div><small data-rm-eq-ubic></small></div>
+                    </div>
+                </div>
+
+                <hr class="rm-rule">
+
+                <!-- PASO 2 · DESTINO -->
+                <h2 class="rm-h2">Tipo de ubicación</h2>
+                <p class="rm-hint">Selecciona el destino del equipo.</p>
+                <p class="rm-hint" id="rm-sin-datos">Selecciona primero un equipo para elegir el destino.</p>
+
+                <div class="rm-tipos" id="rm-tipos" role="group" aria-label="Tipo de ubicación"></div>
+                <p class="rm-sinCat" id="rm-sinCat" hidden></p>
+
+                <!-- Campos del destino (se muestran según la categoría) -->
+                <div class="rm-fields" id="rm-fields">
+                    <!-- Estación de bombeo: cascada tajo/linea/nivel/posición -->
+                    <label class="rm-field" data-cat="estacion" hidden>
+                        <span>Tajo <span class="rm-req">*</span></span>
+                        <select id="rm-tajo" aria-required="true"></select>
+                    </label>
+                    <label class="rm-field" data-cat="estacion" hidden>
+                        <span>Línea <span class="rm-req">*</span></span>
+                        <select id="rm-linea" aria-required="true"></select>
+                    </label>
+                    <label class="rm-field" data-cat="estacion" hidden>
+                        <span>Nivel <span class="rm-req">*</span></span>
+                        <select id="rm-nivel" aria-required="true"></select>
+                    </label>
+                    <label class="rm-field" data-cat="estacion" hidden>
+                        <span>Posición o estación <span class="rm-req">*</span></span>
+                        <select id="rm-posicion" aria-required="true"></select>
+                        <small class="rm-sin" id="rm-pos-sin" hidden></small>
+                    </label>
+
+                    <!-- Talleres, patio y bodega: catálogo del maestro -->
+                    <label class="rm-field" data-cat="taller-bombas" hidden>
+                        <span data-rm-label-inst>Taller o sede de bombas <span class="rm-req">*</span></span>
+                        <select id="rm-inst-taller-bombas" aria-required="true"></select>
+                        <small class="rm-sin" id="rm-sin-taller-bombas" hidden>Sin ubicaciones configuradas</small>
+                    </label>
+                    <label class="rm-field" data-cat="taller-recon" hidden>
+                        <span>Taller de reconstrucción <span class="rm-req">*</span></span>
+                        <select id="rm-inst-taller-recon" aria-required="true"></select>
+                        <small class="rm-sin" id="rm-sin-taller-recon" hidden>Sin ubicaciones configuradas</small>
+                    </label>
+                    <label class="rm-field" data-cat="patio" hidden>
+                        <span>Patio y sector aplicable <span class="rm-req">*</span></span>
+                        <select id="rm-inst-patio" aria-required="true"></select>
+                        <small class="rm-sin" id="rm-sin-patio" hidden>Sin ubicaciones configuradas</small>
+                    </label>
+                    <label class="rm-field" data-cat="bodega" hidden>
+                        <span>Bodega <span class="rm-req">*</span></span>
+                        <select id="rm-inst-bodega" aria-required="true"></select>
+                        <small class="rm-sin" id="rm-sin-bodega" hidden>Sin ubicaciones configuradas</small>
+                    </label>
+                    <label class="rm-field" data-cat="bodega" hidden>
+                        <span>Ubicación interna <em class="rm-opc">(opcional)</em></span>
+                        <input type="text" id="rm-bodega-int" maxlength="60"
+                               placeholder="Estante, zona o pasillo" autocomplete="off">
+                    </label>
+
+                    <!-- Mina: zona/tajo + referencia física (catálogos reales) -->
+                    <label class="rm-field" data-cat="mina" hidden>
+                        <span>Zona o tajo <span class="rm-req">*</span></span>
+                        <select id="rm-mina-zona" aria-required="true"></select>
+                        <small class="rm-sin" id="rm-sin-mina-zona" hidden>Sin ubicaciones configuradas</small>
+                    </label>
+                    <label class="rm-field" data-cat="mina" hidden>
+                        <span>Punto de referencia <span class="rm-req">*</span></span>
+                        <select id="rm-mina-ref" aria-required="true"></select>
+                        <small class="rm-sin" id="rm-sin-mina-ref" hidden>Sin ubicaciones configuradas</small>
+                    </label>
+                </div>
+
+                <!-- Fecha y hora (Colombia) + responsable -->
+                <div class="rm-fields" style="margin-top:14px;">
+                    <label class="rm-field">
+                        <span>Fecha y hora del movimiento <span class="rm-req">*</span></span>
+                        <span class="rm-fecha">
+                            <input type="datetime-local" id="rm-fecha" aria-required="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="12" cy="12" r="9"/><path d="M12 6.8v5.6l3.8 2.3"/>
+                            </svg>
+                        </span>
+                    </label>
+                    <label class="rm-field">
+                        <span>Reportado por</span>
+                        <input type="text" id="rm-responsable" readonly tabindex="-1"
+                               aria-readonly="true" aria-label="Reportado por (cuenta autenticada)">
+                    </label>
+                </div>
+
+                <label class="rm-memo">
+                    <span>Observaciones <em>(opcional)</em></span>
+                    <textarea id="rm-obs" rows="2" maxlength="400"
+                              placeholder="Agrega un detalle sobre el movimiento"></textarea>
+                </label>
             </div>
-        </header>
 
-        <!-- Ficha del equipo -->
-        <dl class="rm-ficha" id="rm-ficha-eq"></dl>
+            <!-- ====================================================
+                 RESUMEN (derecha en PC/tablet horizontal; debajo en
+                 tablet vertical y móvil)
+                 ==================================================== -->
+            <aside class="rm-card is-resumen" aria-label="Resumen del movimiento">
+                <h2 class="rm-resumen-tit">Resumen del movimiento</h2>
 
-        <div class="rm-estado is-aviso" id="rm-aviso-montaje" hidden>
-            <i class="fas fa-info-circle" aria-hidden="true"></i>
-            <span data-rm-aviso-montaje-txt></span>
+                <div class="rm-equipo">
+                    <span class="rm-equipo-ico" aria-hidden="true">
+                        <svg viewBox="0 0 72 54" fill="none" stroke="currentColor"
+                             stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                            <path fill="#d1e6f1" stroke="none"
+                                  d="M5 45h61v4H5zM11 37h6v8h-6zm30-1h6v9h-6zm15 0h6v9h-6z"/>
+                            <path fill="#e4f3fa" stroke="none" d="M13 21V9h11v15M10 9h17V5H10Z"/>
+                            <path fill="#afd5e8" stroke="none"
+                                  d="M29 23h9v11h-9zM38 17h21q6 0 6 7v9q0 6-6 6H38z"/>
+                            <path d="M42 21h17m-17 5h17m-17 5h17m-17 4h17M44 17v-5h10v5M7 27H3v6h6"/>
+                            <circle cx="19" cy="29" r="13" fill="#77c1c1" stroke="none"/>
+                            <circle cx="19" cy="29" r="8.5" fill="#ecfafc" stroke="none"/>
+                            <circle cx="19" cy="29" r="3" fill="none"/>
+                        </svg>
+                    </span>
+                    <span class="rm-equipo-txt">
+                        <b class="rm-equipo-cod" id="rm-res-cod">Sin equipo</b>
+                        <span class="rm-equipo-tipo" id="rm-res-tipo">Busca un código o nombre</span>
+                    </span>
+                </div>
+
+                <div class="rm-ruta">
+                    <div class="rm-parada">
+                        <span class="rm-parada-ico" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                                 stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>
+                            </svg>
+                        </span>
+                        <span class="rm-parada-lbl">Ubicación actual</span>
+                        <b class="rm-parada-val" id="rm-res-origen">Por consultar</b>
+                        <p class="rm-parada-sub" id="rm-res-origen-sub"></p>
+                    </div>
+                    <div class="rm-parada">
+                        <span class="rm-parada-ico" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                                 stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M12 22S4 14.6 4 9.5a8 8 0 0 1 16 0C20 14.6 12 22 12 22Z"/>
+                                <circle cx="12" cy="9.5" r="3"/>
+                            </svg>
+                        </span>
+                        <span class="rm-parada-lbl">Nueva ubicación</span>
+                        <b class="rm-parada-val" id="rm-res-destino">Por seleccionar</b>
+                        <p class="rm-parada-sub" id="rm-res-destino-sub"></p>
+                    </div>
+                </div>
+
+                <hr class="rm-rule">
+
+                <div class="rm-feat">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="9"/><path d="M12 6.8v5.6l3.8 2.3"/>
+                    </svg>
+                    <div>
+                        <span class="rm-parada-lbl">Fecha y hora · Colombia</span>
+                        <span class="rm-feat-val" id="rm-res-fecha">Sin fecha</span>
+                    </div>
+                </div>
+
+                <div class="rm-feat">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M16 7.2a4 4 0 1 1-8 0 4 4 0 1 1 8 0Z"/>
+                        <path d="M4 21v-2a6 5 0 0 1 6-5h4a6 5 0 0 1 6 5v2"/>
+                    </svg>
+                    <div>
+                        <span class="rm-parada-lbl">Reportado por</span>
+                        <span class="rm-feat-val" id="rm-res-responsable">Usuario de la sesión</span>
+                    </div>
+                </div>
+
+                <p class="rm-aviso is-error" id="rm-aviso" hidden role="status" aria-live="polite"></p>
+                <p class="rm-aviso is-warn" id="rm-bloqueo" hidden role="alert"></p>
+
+                <button type="button" class="rm-btn is-primary" id="rm-revisar" disabled>
+                    Revisar movimiento
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M4 12h16m-7-7 7 7-7 7"/>
+                    </svg>
+                </button>
+            </aside>
         </div>
 
-        <!-- Origen -->
-        <div class="rm-origen" id="rm-origen">
-            <i class="fas fa-map-marker-alt" aria-hidden="true"></i>
-            <div class="rm-origen-txt">
-                <p class="rm-origen-titulo">Ubicación actual</p>
-                <p class="rm-origen-valor" data-rm-origen-valor>—</p>
+        <!-- Historial de movimientos del equipo -->
+        <section class="rm-card" id="rm-historial" hidden style="margin-top:21px;padding:18px 22px;"
+                 aria-labelledby="rm-hist-tit">
+            <h2 class="rm-h2" id="rm-hist-tit">Historial de movimientos</h2>
+            <div id="rm-hist-lista" style="margin-top:10px;display:flex;flex-direction:column;gap:8px;"></div>
+        </section>
+
+        <!-- PIE -->
+        <footer class="rm-pie">
+            <div class="rm-pie-nota">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.6"/>
+                </svg>
+                <span data-rm-pie-nota>Uso interno · las ubicaciones provienen de SharePoint</span>
             </div>
+            <span>Gerencia de Activos Eléctricos</span>
+        </footer>
+    </main>
+
+    <!-- DIÁLOGO DE REVISIÓN (paso 3) -->
+    <dialog class="rm-dlg" id="rm-dlg" aria-labelledby="rm-dlg-tit">
+        <button type="button" class="rm-dlg-close" id="rm-dlg-cerrar" aria-label="Cerrar">×</button>
+        <h2 id="rm-dlg-tit">Revisar movimiento</h2>
+        <p class="rm-dlg-sub" id="rm-dlg-sub"></p>
+        <div class="rm-dlg-route" id="rm-dlg-route"></div>
+        <p class="rm-dlg-obs" id="rm-dlg-obs" hidden></p>
+        <p class="rm-dlg-msg" id="rm-dlg-msg" hidden role="alert"></p>
+        <div class="rm-dlg-acc">
+            <button type="button" class="rm-btn is-sec" id="rm-dlg-editar">Editar</button>
+            <button type="button" class="rm-btn is-sec" id="rm-dlg-cancelar">Cancelar</button>
+            <button type="button" class="rm-btn" id="rm-dlg-confirmar">Confirmar movimiento</button>
         </div>
+    </dialog>
 
-        <div class="rm-grid" style="margin-top:14px;">
-            <label class="rm-campo">
-                <span>Tipo de ubicación de destino <span class="rm-req">*</span></span>
-                <select id="rm-tipo" aria-required="true">
-                    <option value="">Selecciona…</option>
-                </select>
-            </label>
-        </div>
-
-        <!-- Campos de destino por tipo -->
-        <div class="rm-grid is-tres" id="rm-destino-tajo" hidden style="margin-top:12px;">
-            <label class="rm-campo">
-                <span>Tajo <span class="rm-req">*</span></span>
-                <select id="rm-tajo" aria-required="true"></select>
-            </label>
-            <label class="rm-campo">
-                <span>Línea <span class="rm-req">*</span></span>
-                <select id="rm-linea" aria-required="true"></select>
-            </label>
-            <label class="rm-campo">
-                <span>Nivel <span class="rm-req">*</span></span>
-                <select id="rm-nivel" aria-required="true"></select>
-            </label>
-            <label class="rm-campo">
-                <span>Posición <span class="rm-req">*</span></span>
-                <select id="rm-posicion" aria-required="true"></select>
-            </label>
-        </div>
-
-        <div class="rm-grid" id="rm-destino-instalacion" hidden style="margin-top:12px;">
-            <label class="rm-campo">
-                <span data-rm-inst-label>Instalación <span class="rm-req">*</span></span>
-                <select id="rm-instalacion" aria-required="true"></select>
-            </label>
-            <label class="rm-campo" id="rm-otro-nombre-wrap" hidden>
-                <span>Nombre <span class="rm-req">*</span></span>
-                <input type="text" id="rm-otro-nombre" autocomplete="off">
-            </label>
-        </div>
-
-        <!-- Fecha y hora del movimiento (hora de Colombia) y responsable -->
-        <div class="rm-grid" style="margin-top:12px;">
-            <label class="rm-campo">
-                <span>Fecha y hora del movimiento (Colombia) <span class="rm-req">*</span></span>
-                <input type="datetime-local" id="rm-fecha" aria-required="true">
-            </label>
-            <label class="rm-campo">
-                <span>Reportado por</span>
-                <input type="text" id="rm-responsable" readonly>
-            </label>
-            <label class="rm-campo" style="grid-column:1 / -1;">
-                <span>Observaciones</span>
-                <textarea id="rm-obs" rows="3" maxlength="500"
-                          placeholder="Opcional. Ej.: Equipo trasladado a campo."></textarea>
-            </label>
-        </div>
-
-        <div class="rm-acciones">
-            <button type="button" class="rm-btn is-secundario" id="rm-limpiar">Limpiar</button>
-            <button type="button" class="rm-btn is-confirmar" id="rm-revisar">
-                <i class="fas fa-arrow-right" aria-hidden="true"></i>
-                Revisar movimiento
-            </button>
-        </div>
-    </section>
-
-    <!-- PASO 3: resumen y confirmación -->
-    <section class="rm-card" id="rm-paso3" hidden aria-labelledby="rm-paso3-tit">
-        <header class="rm-card-head">
-            <span class="rm-card-num" aria-hidden="true">3</span>
-            <div>
-                <h2 class="rm-card-tit" id="rm-paso3-tit">Resumen del movimiento</h2>
-                <p class="rm-card-desc">Verifica antes de confirmar.</p>
-            </div>
-        </header>
-
-        <div class="rm-resumen" id="rm-resumen"></div>
-
-        <div class="rm-estado is-info" id="rm-guardado-pendiente" hidden>
-            <i class="fas fa-cloud-upload-alt" aria-hidden="true"></i>
-            <span>El movimiento se guardará en cuanto el guardado esté habilitado.</span>
-        </div>
-
-        <div class="rm-acciones">
-            <button type="button" class="rm-btn is-secundario" id="rm-editar">
-                <i class="fas fa-pen" aria-hidden="true"></i>
-                Editar
-            </button>
-            <button type="button" class="rm-btn is-secundario" id="rm-cancelar">
-                Cancelar
-            </button>
-            <button type="button" class="rm-btn is-confirmar" id="rm-confirmar">
-                <i class="fas fa-check" aria-hidden="true"></i>
-                Confirmar movimiento
-            </button>
-        </div>
-        <div class="rm-estado is-error" id="rm-confirmar-error" hidden role="alert">
-            <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
-            <span data-rm-confirmar-error-txt></span>
-        </div>
-    </section>
-
-    <!-- Resultado del guardado -->
-    <div class="rm-card" id="rm-resultado" hidden aria-live="polite">
-        <div class="rm-estado" id="rm-resultado-estado">
-            <i class="fas fa-info-circle" aria-hidden="true"></i>
-            <span data-rm-resultado-txt></span>
-        </div>
-    </div>
-
-    <!-- Historial del equipo -->
-    <section class="rm-card" id="rm-historial" hidden aria-labelledby="rm-hist-tit">
-        <header class="rm-card-head">
-            <span class="rm-card-num" aria-hidden="true"><i class="fas fa-history"></i></span>
-            <div>
-                <h2 class="rm-card-tit" id="rm-hist-tit">Historial de movimientos</h2>
-                <p class="rm-card-desc">Últimos movimientos registrados para este equipo.</p>
-            </div>
-        </header>
-        <ul class="rm-hist" id="rm-hist-lista"></ul>
-    </section>
-
-    <p class="rm-pie"><strong>Uso interno</strong> · Gerencia de Activos Eléctricos</p>
-</div>
-
-<script src="../js/reportar-movimiento.js?v=17.54"></script>
+<script src="../js/reportar-movimiento.js?v=17.55"></script>
 </body>
 </html>
