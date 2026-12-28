@@ -362,8 +362,7 @@
         var acciones = e.acciones || [];
         cont.hidden = false;
         if (!acciones.length) {
-            cont.innerHTML = "<div class='rm-sinCat'>No hay operaciones disponibles para este "
-                + "equipo en su situación actual.</div>";
+            cont.innerHTML = tarjetaSinAcciones(e);
             return;
         }
         cont.innerHTML = acciones.map(function (a) {
@@ -407,6 +406,61 @@
             msgBuscar("error", "No se pudo consultar el equipo: "
                 + ((err && err.message) || err) + ". Reintenta.");
         });
+    }
+
+    /* Tarjeta informativa cuando no hay operaciones disponibles. Prioriza el
+       motivo REAL: lectura incompleta, conflicto o movimiento pendiente. */
+    function tarjetaSinAcciones(e) {
+        if (!e.lecturaCompleta) {
+            return "<div class='rm-pendiente'>"
+                + "<b>No se pudo verificar la situación del equipo</b>"
+                + "<p>La lectura de SharePoint quedó incompleta"
+                + (e.errorLectura ? ": " + esc(e.errorLectura) : "") + ".</p>"
+                + "<div class='rm-pendiente-acc'><button type='button' class='rm-btn is-sec'"
+                + " data-rm-reverificar>Verificar nuevamente</button></div>"
+                + "</div>";
+        }
+        if (e.conflicto) {
+            return "<div class='rm-pendiente'>"
+                + "<b>" + esc(e.conflicto.titulo) + "</b>"
+                + "<p>" + esc(e.conflicto.detalle) + "</p>"
+                + "<div class='rm-pendiente-acc'>"
+                + "<button type='button' class='rm-btn is-sec' data-rm-reverificar>Verificar nuevamente</button>"
+                + "</div></div>";
+        }
+        if (e.pendiente) {
+            var m = e.pendiente;
+            var fecha = textoColombia(m.FechaEfectiva || m.FechaRegistro) || "—";
+            var origen = txt(m.PosicionOrigenClave) || txt(m.PosicionClave) || "—";
+            var destino = txt(m.DestinoDetalle) || txt(m.DestinoEstacion) || "—";
+            return "<div class='rm-pendiente is-warn'>"
+                + "<b>Movimiento pendiente de verificación</b>"
+                + "<dl class='rm-pendiente-dl'>"
+                + "<dt>Identificador</dt><dd>" + esc(txt(m.Title)) + "</dd>"
+                + "<dt>Fecha</dt><dd>" + esc(fecha) + "</dd>"
+                + "<dt>Responsable</dt><dd>" + esc(txt(m.UsuarioResponsable) || "—") + "</dd>"
+                + "<dt>Origen</dt><dd>" + esc(origen) + "</dd>"
+                + "<dt>Destino</dt><dd>" + esc(destino) + "</dd>"
+                + "<dt>Motivo del bloqueo</dt><dd>La operación «" + esc(txt(m.Title))
+                + "» quedó en estado «" + esc(txt(m.Resultado)) + "» y no se cerró. "
+                + "Por integridad no se permiten movimientos nuevos sobre este equipo hasta "
+                + "conciliarla.</dd></dl>"
+                + "<div class='rm-pendiente-acc'>"
+                + "<button type='button' class='rm-btn is-sec' data-rm-ver-op>Consultar operación</button>"
+                + "<button type='button' class='rm-btn is-sec' data-rm-reverificar>Verificar nuevamente</button>"
+                + (esAdminActual()
+                    ? "<button type='button' class='rm-btn' data-rm-conciliar>Ir a conciliación</button>"
+                    : "<span class='rm-pendiente-nota'>Solicita revisión administrativa.</span>")
+                + "</div></div>";
+        }
+        return "<div class='rm-sinCat'>No hay operaciones disponibles para este equipo "
+            + "en su situación actual.</div>";
+    }
+
+    function esAdminActual() {
+        var p = ui.permiso || {};
+        var rol = String(p.rol || "").toUpperCase();
+        return rol.indexOf("ADMIN") !== -1 || p.esAdmin === true || p.puedeAdministrar === true;
     }
 
     function cambiarEquipo() {
@@ -860,13 +914,44 @@
         refrescar();
     }
 
-    /* ---------- Último movimiento e historial ---------- */
+    /* ---------- Último movimiento e historial ---------------------------
+       Tres fechas que NO son lo mismo y se muestran por separado:
+         · último CONFIRMADO  → el movimiento Completado más reciente
+                                (BomMovimientosBombas), si existe.
+         · PENDIENTE          → movimiento sin cerrar; nunca se presenta
+                                como completado.
+         · histórico del maestro → BomActivos.FechaMovimiento (referencia). */
     function pintarUltimo(m) {
         var box = $("#rm-ultimo"), t = $("#rm-ultimo-txt");
         if (!box) return;
-        if (!m || !txt(m.fechaMovimiento)) { box.hidden = true; return; }
+        var e = ui.equipo;
+        var filas = [];
+
+        if (e && e.ultimoConfirmado) {
+            var uc = e.ultimoConfirmado;
+            filas.push("Último movimiento confirmado: "
+                + (textoColombia(uc.FechaEfectiva || uc.FechaRegistro) || "—")
+                + (txt(uc.Title) ? " · " + txt(uc.Title) : ""));
+        }
+        if (e && e.pendiente) {
+            var p = e.pendiente;
+            filas.push("Movimiento PENDIENTE de verificación: "
+                + (textoColombia(p.FechaEfectiva || p.FechaRegistro) || "—")
+                + " · " + txt(p.Title)
+                + " (" + (txt(p.Resultado) || "sin resultado") + ")");
+        }
+        if (m && txt(m.fechaMovimiento)) {
+            filas.push("Último movimiento del inventario maestro: "
+                + (textoColombia(m.fechaMovimiento) || "—"));
+        }
+
+        if (!filas.length) { box.hidden = true; return; }
         box.hidden = false;
-        if (t) t.textContent = "Último movimiento: " + textoColombia(m.fechaMovimiento);
+        if (t) {
+            t.innerHTML = filas.map(function (f) {
+                return "<span style='display:block'>" + esc(f) + "</span>";
+            }).join("");
+        }
     }
 
     function pintarHistorial(bomba) {
@@ -889,6 +974,50 @@
                     + "</div></div>";
             }).join("");
         }).catch(function () { sec.hidden = true; });
+    }
+
+    /* ---------- Detalle de la operación pendiente ------------------------
+       «Consultar operación»: muestra los datos reales del movimiento que
+       bloquea al equipo. Sólo lee. */
+    function abrirDetalleOperacion() {
+        var e = ui.equipo;
+        if (!e || !e.pendiente) return;
+        var m = e.pendiente;
+        var dlg = $("#rm-dlg");
+        if (!dlg) return;
+        var tit = $("#rm-dlg-tit"), sub = $("#rm-dlg-sub"), ruta = $("#rm-dlg-route"),
+            efectos = $("#rm-dlg-efectos"), obs = $("#rm-dlg-obs"), msg = $("#rm-dlg-msg"),
+            btnConf = $("#rm-dlg-confirmar"), btnEdit = $("#rm-dlg-editar"),
+            btnCanc = $("#rm-dlg-cancelar");
+        if (tit) tit.textContent = "Operación pendiente";
+        if (sub) sub.textContent = txt(m.Title);
+        if (ruta) {
+            ruta.innerHTML = "<div style='font-size:13px;color:#52697e'>Tipo</div>"
+                + "<div style='font-weight:650;margin-bottom:10px'>" + esc(txt(m.TipoOperacion)) + "</div>"
+                + "<div style='font-size:13px;color:#52697e'>Resultado</div>"
+                + "<div style='font-weight:650;margin-bottom:10px'>" + esc(txt(m.Resultado)) + "</div>"
+                + "<div style='font-size:13px;color:#52697e'>Fecha</div>"
+                + "<div style='font-weight:650'>"
+                + esc(textoColombia(m.FechaEfectiva || m.FechaRegistro) || "—") + "</div>";
+        }
+        if (efectos) {
+            efectos.innerHTML = "<div class='rm-efecto'>Origen: "
+                + esc(txt(m.PosicionOrigenClave) || txt(m.PosicionClave) || "—") + "</div>"
+                + "<div class='rm-efecto'>Destino: "
+                + esc(txt(m.DestinoDetalle) || txt(m.DestinoEstacion) || "—") + "</div>"
+                + "<div class='rm-efecto'>Responsable: "
+                + esc(txt(m.UsuarioResponsable) || "—") + "</div>";
+        }
+        if (obs) { obs.hidden = true; obs.textContent = ""; }
+        if (msg) {
+            msg.hidden = false;
+            msg.textContent = "Mientras esta operación no esté conciliada, la vista no permite "
+                + "movimientos nuevos sobre el equipo.";
+        }
+        if (btnConf) btnConf.hidden = true;
+        if (btnEdit) btnEdit.hidden = true;
+        if (btnCanc) btnCanc.textContent = "Cerrar";
+        if (dlg.showModal) { try { dlg.showModal(); } catch (err) { dlg.setAttribute("open", ""); } }
     }
 
     /* ---------- Revisión ---------- */
@@ -1029,6 +1158,11 @@
             .then(function () { return resolverPermiso(); })
             .then(function () { return comprobarEsquema(); })
             .then(function () { pintarBloqueo(); })
+            .then(function () {
+                /* Enlace a Conciliación sólo para administradores. */
+                var conc = $("#rm-conciliacion");
+                if (conc) conc.hidden = !esAdminActual();
+            })
             .then(function () { return U.getCatalogos(); })
             .then(function (c) {
                 ui.catalogos = c;
@@ -1062,6 +1196,26 @@
         var acciones = $("#rm-acciones");
         if (acciones) {
             acciones.addEventListener("click", function (ev) {
+                /* Botones de la tarjeta de pendiente / conflicto. */
+                if (ev.target.closest("[data-rm-reverificar]")) {
+                    if (ui.equipo) {
+                        var cod = ui.equipo.maestro ? ui.equipo.maestro.codigo : "";
+                        if (cod) seleccionarEquipo(cod);
+                    }
+                    return;
+                }
+                if (ev.target.closest("[data-rm-ver-op]")) {
+                    abrirDetalleOperacion();
+                    return;
+                }
+                if (ev.target.closest("[data-rm-conciliar]")) {
+                    var url = "Reportar-Movimiento.aspx?conciliar=1";
+                    if (ui.equipo && ui.equipo.maestro) {
+                        url += "&bomba=" + encodeURIComponent(ui.equipo.maestro.codigo);
+                    }
+                    window.location.href = url;
+                    return;
+                }
                 var b = ev.target.closest("[data-accion]");
                 if (!b) return;
                 seleccionarAccion(b.getAttribute("data-accion"));

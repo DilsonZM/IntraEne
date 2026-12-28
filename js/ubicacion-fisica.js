@@ -688,19 +688,84 @@
                                         e2.codigo = "NO_CONFIRMADO";
                                         throw e2;
                                     }
-                                    return {
-                                        ok: true, movimientoId: titulo,
-                                        asignacionId: leida.Id || 0, confirmado: true
-                                    };
+                                    /* CIERRE DEL CICLO (v17.58).
+                                       La relectura confirmó la asignación, así
+                                       que AHORA se marca el movimiento como
+                                       Completado. Antes se devolvía
+                                       `confirmado: true` dejando la cabecera
+                                       en Resultado="Pendiente": ese estado
+                                       fantasma bloqueaba después cualquier
+                                       operación sobre el equipo. */
+                                    return cerrarMovimiento(titulo, "Verificado por relectura")
+                                        .then(function (cierre) {
+                                            if (!cierre.ok) {
+                                                /* No se puede afirmar éxito si el
+                                                   histórico no quedó cerrado. */
+                                                return {
+                                                    ok: false, pendienteVerificacion: true,
+                                                    movimientoId: titulo, asignacionId: leida.Id || 0,
+                                                    codigo: "HISTORICO_SIN_CERRAR",
+                                                    error: "La ubicación se guardó, pero el histórico "
+                                                        + "no quedó en Completado: "
+                                                        + (cierre.error || "error al actualizar")
+                                                        + ". La operación queda pendiente de verificación."
+                                                };
+                                            }
+                                            return {
+                                                ok: true, movimientoId: titulo,
+                                                asignacionId: leida.Id || 0, confirmado: true,
+                                                resultado: cierre.resultado
+                                            };
+                                        });
                                 });
                         });
                     });
                     });
                 });
             }).catch(function (error) {
-                return { ok: false, error: String((error && error.message) || error) };
+                return { ok: false, pendienteVerificacion: true,
+                    movimientoId: error && error.operacionId,
+                    error: String((error && error.message) || error) };
             });
         }
+    }
+
+    /* Marca el histórico como Completado DESPUÉS de verificar y comprueba que
+       la escritura quedó. Si falla, la operación NO se da por buena. */
+    function cerrarMovimiento(titulo, detalle) {
+        var L = listas();
+        var lista = L.movimientosBombas || "BomMovimientosBombas";
+        return api().getListItemsResiliente(lista,
+            ["Id", "Title", "ClaveIdempotencia", "Resultado"])
+            .then(function (filas) {
+                var f = (filas || []).filter(function (x) {
+                    return txt(x.Title) === txt(titulo);
+                })[0];
+                if (!f) {
+                    return { ok: false, error: "No se encontró el movimiento " + titulo + "." };
+                }
+                if (String(f.Resultado || "").toUpperCase() === "COMPLETADO") {
+                    return { ok: true, resultado: "Completado", yaEstaba: true };
+                }
+                return api().actualizarItemBombeo(lista, f.Id, {
+                    Resultado: "Completado",
+                    DetalleResultado: txt(detalle) || "Verificado por relectura"
+                }, f.__etag || "*").then(function () {
+                    /* Se comprueba que el histórico quedó actualizado de verdad. */
+                    return api().getListItemsResiliente(lista, ["Id", "Title", "Resultado"])
+                        .then(function (f2) {
+                            var leido = (f2 || []).filter(function (x) {
+                                return txt(x.Title) === txt(titulo);
+                            })[0];
+                            if (!leido || String(leido.Resultado || "").toUpperCase() !== "COMPLETADO") {
+                                return { ok: false, error: "La relectura no muestra Completado." };
+                            }
+                            return { ok: true, resultado: "Completado" };
+                        });
+                });
+            }).catch(function (err) {
+                return { ok: false, error: String((err && err.message) || err) };
+            });
     }
 
     /* PROTECCIÓN v17.57 · FASE A

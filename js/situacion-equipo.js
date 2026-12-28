@@ -216,13 +216,28 @@
         var asigPos = asig ? txt(asig.posicionClave) : "";
         var asigTaller = asig && !asigPos && (txt(asig.destinoTipo) || txt(asig.destinoDetalle));
 
-        /* Operación no terminada sobre este equipo. */
-        var pendiente = (d.movimientos || []).filter(function (m) {
-            var r = cmp(m.Resultado);
-            if (r === "COMPLETADO") return false;
-            if (!r) return false;
+        /* Operaciones del equipo que NO están en Completado (ni Cancelado).
+           «Pendiente» viene del campo Text Resultado: incluye las creadas por
+           el formulario anterior (MOVUI-…) que nunca se cerraron. */
+        var movEquipo = (d.movimientos || []).filter(function (m) {
             return claveBomba(m.BombaInstalada) === k || claveBomba(m.BombaRetirada) === k;
+        });
+        var pendiente = movEquipo.filter(function (m) {
+            var r = cmp(m.Resultado);
+            if (r === "COMPLETADO" || r === "CANCELADO") return false;
+            return !!r;
         })[0] || null;
+
+        /* Último movimiento CONFIRMADO: el Completado más reciente. */
+        var confirmados = movEquipo.filter(function (m) {
+            return cmp(m.Resultado) === "COMPLETADO";
+        });
+        confirmados.sort(function (a, b) {
+            var fa = txt(a.FechaEfectiva || a.FechaRegistro);
+            var fb = txt(b.FechaEfectiva || b.FechaRegistro);
+            return fb.localeCompare(fa);
+        });
+        var ultimoConfirmado = confirmados[0] || null;
 
         var conflicto = null;
 
@@ -354,6 +369,7 @@
             asignacion: asig,
             conflicto: conflicto,
             pendiente: pendiente,
+            ultimoConfirmado: ultimoConfirmado,
             ubicacionTexto: ubicacionTexto,
             lecturaCompleta: !!d.lecturaCompleta,
             errorLectura: d.errorLectura || ""

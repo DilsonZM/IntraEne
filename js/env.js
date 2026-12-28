@@ -63,7 +63,8 @@
            física y la presentación de Estado de Activos. Se registran para
            que APP_ENV.pageUrl() resuelva su ruta como las demás. */
         "estado-activos": "Estado-Activos",
-        "reportar-movimiento": "Reportar-Movimiento"
+        "reportar-movimiento": "Reportar-Movimiento",
+        "conciliacion-movimientos": "Conciliacion-Movimientos"
     };
 
     /* Alias: nombres antiguos con guion simple, por si algun enlace los usa. */
