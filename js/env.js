@@ -58,7 +58,12 @@
         /* Vista de captura. No se enlaza desde el menú ni el mapa: se abre
            solo por URL directa. Se registra aquí para que APP_ENV.pageUrl()
            resuelva su ruta como cualquier otra página. */
-        "registro-diario": "Registro-Diario"
+        "registro-diario": "Registro-Diario",
+        /* Accesos del Sistema de Bombeo (v17.54): la vista de ubicación
+           física y la presentación de Estado de Activos. Se registran para
+           que APP_ENV.pageUrl() resuelva su ruta como las demás. */
+        "estado-activos": "Estado-Activos",
+        "reportar-movimiento": "Reportar-Movimiento"
     };
 
     /* Alias: nombres antiguos con guion simple, por si algun enlace los usa. */

@@ -66,7 +66,9 @@ $paginas = @(
     @("pages/Indicadores.aspx",           "pages/Indicadores.aspx"),
     @("pages/Seguridad.aspx",             "pages/Seguridad.aspx"),
     @("pages/Contactos.aspx",             "pages/Contactos.aspx"),
-    @("pages/Registro-Diario.aspx",       "pages/Registro-Diario.aspx")
+    @("pages/Registro-Diario.aspx",       "pages/Registro-Diario.aspx"),
+    @("pages/Estado-Activos.aspx",        "pages/Estado-Activos.aspx"),
+    @("pages/Reportar-Movimiento.aspx",   "pages/Reportar-Movimiento.aspx")
 )
 
 Write-Host ""

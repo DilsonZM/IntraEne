@@ -2651,6 +2651,58 @@ const SPApi = (function () {
         });
     }
 
+    /* ---------- Escritura genérica de una fila (POST / MERGE) ----------
+       Usada por la vista de UBICACIÓN FÍSICA («Reportar movimiento») sobre
+       BomMovimientosBombas y BomAsignacionesBombas. Misma mecánica que la
+       bitácora de estados: digest obligatorio y metadatos del tipo de item.
+
+       NO valida reglas de negocio: eso vive en quien llama. Aquí sólo se
+       garantiza que el POST llegue completo y que un fallo se propague
+       (nunca se informa éxito sin respuesta del servidor). */
+    function crearItemBombeo(lista, datos) {
+        if (!puedeConsultar()) {
+            return Promise.reject(new Error("SharePoint no disponible en este entorno."));
+        }
+        const ref = refLista(lista);
+        if (!ref) return Promise.reject(new Error("La lista no está configurada."));
+        const cuerpo = Object.assign({
+            __metadata: { "type": "SP.Data." + String(lista).replace(/\s/g, "_") + "ListItem" }
+        }, datos || {});
+        return fetchJson("web/" + ref + "/items", {
+            method: "POST",
+            headers: {
+                "X-RequestDigest": getDigest(),
+                "Content-Type": "application/json;odata=verbose"
+            },
+            body: JSON.stringify(cuerpo)
+        }).then(res => {
+            const d = (res && (res.d || res)) || {};
+            return { Id: Number(d.Id || d.ID) || 0, Title: String(d.Title || cuerpo.Title || "") };
+        });
+    }
+
+    function actualizarItemBombeo(lista, id, datos, etag) {
+        if (!puedeConsultar()) {
+            return Promise.reject(new Error("SharePoint no disponible en este entorno."));
+        }
+        const n = Number(id) || 0;
+        if (!n) return Promise.reject(new Error("No se puede actualizar: falta el Id del item."));
+        const ref = refLista(lista);
+        const cuerpo = Object.assign({
+            __metadata: { "type": "SP.Data." + String(lista).replace(/\s/g, "_") + "ListItem" }
+        }, datos || {});
+        return fetchJson("web/" + ref + "/items(" + n + ")", {
+            method: "POST",
+            headers: {
+                "X-RequestDigest": getDigest(),
+                "Content-Type": "application/json;odata=verbose",
+                "X-HTTP-Method": "MERGE",
+                "IF-MATCH": etag || "*"
+            },
+            body: JSON.stringify(cuerpo)
+        }).then(() => ({ Id: n }));
+    }
+
     function invalidarBitacora() {
         bitacoraCache = null;
         bitacoraEventosCache = null;
@@ -6649,6 +6701,9 @@ const SPApi = (function () {
         getEventosBitacoraEnRango,
         getEstadoVigentePorBomba,
         guardarEstadoBitacora,
+        /* Escritura genérica de una fila (ubicación física / movimientos). */
+        crearItemBombeo,
+        actualizarItemBombeo,
         invalidarBitacora,
         /* Motivos legibles: código + descripción del catálogo compartido. */
         descripcionMotivo,
