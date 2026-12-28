@@ -608,19 +608,31 @@
         return ejecucion;
 
         function guardarInterno(clave) {
-            return getMovimientoPorClave(clave).then(function (existente) {
-                if (existente) {
-                    return { ok: true, repetido: true, movimientoId: existente.Title || existente.Id || "" };
-                }
-                return getAsignaciones().then(function (asig) {
-                    var actual = asig.filter(function (a) { return cmp(a.bomba) === cmp(bomba); })[0] || null;
-                    if (ubicacionCambio(e.antes, actual)) {
-                        var err = new Error("Otro usuario cambió la ubicación de este equipo. "
-                            + "Recarga e intenta de nuevo.");
-                        err.codigo = "CONCURRENCIA";
-                        throw err;
+            /* PROTECCIÓN v17.57 · FASE A
+               Una bomba MONTADA no se puede retirar cambiando sólo su
+               ubicación: hay que desmontarla (Defitment) primero. Sin esta
+               guarda, `guardarMovimiento` escribía BomAsignacionesBombas sin
+               liberar BomEstaciones.BombaInstalada y dejaba la posición
+               ocupada por una bomba que ya no está.
+               Se comprueba contra BomEstaciones en cada intento (no se confía
+               en la caché) y con lectura completa. */
+            return bloquearSiMontada(bomba).then(function (bloqueo) {
+                if (bloqueo) return bloqueo;
+                return getMovimientoPorClave(clave).then(function (existente) {
+                    if (existente) {
+                        return { ok: existente.Resultado === "Completado", repetido: true,
+                            pendienteVerificacion: existente.Resultado !== "Completado",
+                            movimientoId: existente.Title || existente.Id || "" };
                     }
-                    var titulo = "MOVUI-" + iso.replace(/[-:T.Z]/g, "").slice(0, 14) + "-" + bomba;
+                    return getAsignaciones().then(function (asig) {
+                        var actual = asig.filter(function (a) { return cmp(a.bomba) === cmp(bomba); })[0] || null;
+                        if (ubicacionCambio(e.antes, actual)) {
+                            var err = new Error("Otro usuario cambió la ubicación de este equipo. "
+                                + "Recarga e intenta de nuevo.");
+                            err.codigo = "CONCURRENCIA";
+                            throw err;
+                        }
+                        var titulo = "MOVUI-" + iso.replace(/[-:T.Z]/g, "").slice(0, 14) + "-" + bomba;
                     var cabecera = {
                         Title: titulo,
                         ClaveIdempotencia: clave,
@@ -683,11 +695,56 @@
                                 });
                         });
                     });
+                    });
                 });
             }).catch(function (error) {
                 return { ok: false, error: String((error && error.message) || error) };
             });
         }
+    }
+
+    /* PROTECCIÓN v17.57 · FASE A
+       Bloquea el traslado/ubicación de una bomba que está MONTADA en
+       BomEstaciones. Devuelve el objeto de rechazo (con el desmontaje
+       precargado) o null si se puede seguir.
+       No usa caché: lee BomEstaciones paginada en cada confirmación. */
+    function bloquearSiMontada(codigoBomba) {
+        var bomba = txt(codigoBomba);
+        var L = listas();
+        var listaEst = L.estaciones || "BomEstaciones";
+        return api().getListItemsResiliente(listaEst,
+            ["Id", "Title", "Nombre", "ClavePosicion", "EstacionBombeo", "BombaInstalada",
+                "Tajo", "LineaId", "Nivel", "Estado", "Equipo"])
+            .then(function (filas) {
+                var k = cmp(bomba);
+                var montada = (filas || []).filter(function (f) {
+                    return cmp(f.BombaInstalada) === k;
+                })[0];
+                if (!montada) return null;
+                return {
+                    ok: false, codigo: "BOMBA_MONTADA",
+                    error: "La bomba " + bomba + " está montada en la posición "
+                        + (txt(montada.ClavePosicion) || ("Id " + montada.Id))
+                        + ". Para trasladarla debes desmontarla primero (Defitment).",
+                    montaje: {
+                        id: Number(montada.Id) || 0,
+                        clavePosicion: txt(montada.ClavePosicion),
+                        tajo: txt(montada.Tajo),
+                        lineaId: txt(montada.LineaId),
+                        nivel: txt(montada.Nivel),
+                        estacionBombeo: txt(montada.EstacionBombeo),
+                        nombre: txt(montada.Nombre) || txt(montada.Title)
+                    }
+                };
+            })
+            .catch(function (err) {
+                /* Lectura incompleta: no se escribe sin verificar. */
+                return {
+                    ok: false, codigo: "SIN_VERIFICAR",
+                    error: "No se pudo verificar si la bomba está montada: "
+                        + ((err && err.message) || err) + ". No se registró nada."
+                };
+            });
     }
 
     /* DestinoTipo/DestinoDetalle que entiende el resto de la app:

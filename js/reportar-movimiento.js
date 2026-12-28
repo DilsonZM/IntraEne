@@ -1,41 +1,39 @@
 /* ============================================================================
-   REPORTAR MOVIMIENTO — vista de ubicación física (v17.55)
+   REPORTAR MOVIMIENTO — gestión de movimientos (v17.57)
    Página: pages/Reportar-Movimiento.aspx
    ----------------------------------------------------------------------------
-   Tres pasos visibles en una misma pantalla:
-     1. Equipo   → búsqueda por código o nombre (44–48 px de alto).
-     2. Destino  → SEIS categorías con tarjeta seleccionable y catálogo real.
-     3. Revisión → diálogo con Editar / Cancelar / Confirmar.
+   Centraliza las cuatro operaciones de montaje más la ubicación física:
 
-   Reglas
-     · En producción arranca con el buscador vacío y sin destino elegido.
-     · Un equipo SIN ubicación confirmada recibe una ASIGNACIÓN INICIAL.
-     · Un equipo ya ubicado se TRASLADA; el origen se muestra en lectura.
-     · Destino incompleto o idéntico al origen se rechaza.
-     · Catálogo vacío → «Sin ubicaciones configuradas» y confirmación bloqueada.
-     · Revisar y Cancelar no escriben. Confirmar escribe, relee y verifica.
-     · Un traslado no cambia horas, estado operativo ni montaje.
-     · Sin permiso o sin esquema, el guardado queda DESHABILITADO con motivo.
+      1. EQUIPO    → búsqueda con situación (montada / libre / conflicto /
+                     pendiente / fallo) y situación de montaje verificada.
+      2. OPERACIÓN → sólo las acciones compatibles con la situación:
+                       montada → Desmontar · Reemplazar · Trasladar entre estaciones
+                       libre   → Montar · Mover equipo · Asignar ubicación ·
+                                 Dejar como repuesto
+      3. REVISIÓN  → resumen + diálogo de confirmación.
 
+   TODA escritura pasa por MovimientoComandos. La vista NO escribe nunca.
    Sin dependencias externas. Sin build. Una sola capa REST: SPApi.
    ============================================================================ */
 (function (root) {
     "use strict";
 
-    var U = null;
-    var api = null;
+    var U = null;      // UbicacionFisica (catálogos de las seis categorías)
+    var api = null;    // SPApi
+    var MC = null;     // MovimientoComandos
+    var SE = null;     // SituacionEquipo
 
     var ui = {
-        equipo: null,        // { maestro, asignacion, ubicacionActual, tieneUbicacion }
-        origen: null,        // ubicación vigente normalizada (o null)
-        catalogos: null,     // { catalogos:{...}, estacion:[...] }
-        categoria: "",       // id de la categoría elegida
-        resumen: null,       // { ubicacion, iso, fechaTxt }
+        equipo: null,
+        accion: "",
+        destino: null,
+        catalogos: null,
         claveIdempotencia: "",
         guardando: false,
         permiso: null,
         hayEsquema: false,
-        usuario: ""
+        usuario: "",
+        usuarioId: ""
     };
 
     function $(s, c) { return (c || document).querySelector(s); }
@@ -69,75 +67,39 @@
         var d = new Date(v + ":00-05:00");
         return isNaN(d.getTime()) ? "" : d.toISOString();
     }
-    function isoATextoColombia(iso) {
-        var d = new Date(txt(iso));
-        if (isNaN(d.getTime())) return txt(iso) || "—";
-        try {
-            return d.toLocaleString("es-CO", {
-                timeZone: "America/Bogota", year: "numeric", month: "2-digit",
-                day: "2-digit", hour: "2-digit", minute: "2-digit"
-            });
-        } catch (e) { return d.toISOString(); }
-    }
-
-    /* Formato colombiano único: DD/MM/AAAA · hh:mm a. m./p. m.
-       Se calcula con las partes en America/Bogota para no depender del
-       formato regional del navegador (Edge/Safari/tablets devuelven así
-       «12/28/2026 11:17 AM»). */
-    function partesBogota(v) {
+    function textoColombia(v) {
         var d = v instanceof Date ? v : new Date(txt(v));
-        if (isNaN(d.getTime())) return null;
+        if (isNaN(d.getTime())) return "";
         var f;
         try {
             f = new Intl.DateTimeFormat("en-GB", {
                 timeZone: "America/Bogota", year: "numeric", month: "2-digit",
                 day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false
             }).formatToParts(d);
-        } catch (e) {
-            f = new Intl.DateTimeFormat("en-GB", {
-                timeZone: "UTC", year: "numeric", month: "2-digit",
-                day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false
-            }).formatToParts(d);
-        }
+        } catch (e) { return d.toISOString(); }
         var o = {};
         (f || []).forEach(function (p) { o[p.type] = p.value; });
-        var hh = Number(o.hour);
-        if (o.hour === "24") hh = 0;
-        return {
-            dd: o.day, mm: o.month, aa: o.year,
-            hh: hh, mi: Number(o.minute)
-        };
-    }
-    function textoColombia(v) {
-        var p = partesBogota(v);
-        if (!p) return "";
-        var h12 = p.hh % 12; if (h12 === 0) h12 = 12;
-        var suf = p.hh < 12 ? "a. m." : "p. m.";
-        var mi = String(p.mi).padStart(2, "0");
-        return p.dd + "/" + p.mm + "/" + p.aa + " · " + h12 + ":" + mi + " " + suf;
+        var hh = Number(o.hour); if (o.hour === "24" || hh === 24) hh = 0;
+        var h12 = hh % 12; if (h12 === 0) h12 = 12;
+        var mi = String(o.minute).padStart(2, "0");
+        return o.day + "/" + o.month + "/" + o.year + " · " + h12 + ":" + mi
+            + " " + (hh < 12 ? "a. m." : "p. m.");
     }
     function textoColombiaDeInputLocal(valor) {
         var v = txt(valor);
         if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)) return "";
-        /* El campo datetime-local ya está en hora de Colombia (no lleva zona):
-           se arma la fecha con sus partes para no reinterpretarla. */
         var a = v.slice(0, 4), m = v.slice(5, 7), d = v.slice(8, 10);
         var hh = Number(v.slice(11, 13)), mi = v.slice(14, 16);
         var h12 = hh % 12; if (h12 === 0) h12 = 12;
         return d + "/" + m + "/" + a + " · " + h12 + ":" + mi + " " + (hh < 12 ? "a. m." : "p. m.");
     }
 
-    /* ---------- Iconos industriales de las seis categorías ----------
-       SVG propios, mismo estilo gráfico: trazo firme y un relleno a dos
-       tonalidades (`.rm-ico-f` = tono claro de la categoría,
-        `.rm-ico-l` = acento). Heredan el color del contenedor para que la
-       tarjeta pase de azul corporativo a verde turquesa al seleccionarse. */
+    /* ---------- Iconos de las seis categorías ---------- */
     function svgIco(inner) {
         return '<svg viewBox="0 0 64 56" fill="none" stroke="currentColor" stroke-width="2"'
             + ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg>';
     }
     var ICONOS = {
-        /* Taller de bombas: nave industrial + bomba hidráulica centrífuga */
         "taller-bombas": svgIco(
             '<path class="rm-ico-f" fill="currentColor" fill-opacity=".16" stroke="none" '
             + 'd="M6 20 32 7l26 13H6Z"/>'
@@ -147,7 +109,6 @@
             + '<circle cx="44" cy="36" r="9"/><circle cx="44" cy="36" r="3.4"/>'
             + '<path d="M44 27v-5h8v8M14 27v-4h13v4"/>'
         ),
-        /* Taller de reconstrucción: martillo y llave cruzados */
         "taller-recon": svgIco(
             '<path class="rm-ico-f" fill="currentColor" fill-opacity=".18" stroke="none" '
             + 'd="M8 12 20 24 16 28 4 16Z"/>'
@@ -157,14 +118,12 @@
             + '<path d="M6 40l12-12 6 6-12 12Z"/>'
             + '<circle class="rm-ico-f" fill="currentColor" fill-opacity=".22" cx="44" cy="44" r="7"/>'
         ),
-        /* Patio de preservación: equipo protegido con escudo */
         "patio": svgIco(
             '<path class="rm-ico-f" fill="currentColor" fill-opacity=".16" stroke="none" '
             + 'd="M32 5 12 12v14c0 11 8 18 20 22 12-4 20-11 20-22V12L32 5Z"/>'
             + '<path d="M32 5 12 12v14c0 11 8 18 20 22 12-4 20-11 20-22V12L32 5Z"/>'
             + '<path d="M23 27l7 8 13-15"/>'
         ),
-        /* Estación de bombeo: bomba hidráulica con tubería y manómetro */
         "estacion": svgIco(
             '<path class="rm-ico-f" fill="currentColor" fill-opacity=".18" stroke="none" '
             + 'd="M6 45h44v5H6z"/>'
@@ -173,7 +132,6 @@
             + '<path d="M29 14V7h20v12h9M14 29H7v16h7"/>'
             + '<path d="M49 13l7 6-7 6"/>'
         ),
-        /* Mina: camión minero de acarreo */
         "mina": svgIco(
             '<path class="rm-ico-f" fill="currentColor" fill-opacity=".18" stroke="none" '
             + 'd="M8 14h30l-3 18H8V14Z"/>'
@@ -185,7 +143,6 @@
             + '<circle cx="47" cy="43" r="7"/><circle cx="47" cy="43" r="2.4"/>'
             + '<path d="M12 20h22M13 26h20"/>'
         ),
-        /* Bodega: almacén industrial con cajas apiladas */
         "bodega": svgIco(
             '<path d="M8 14 32 4l24 10v38H8V14Z"/>'
             + '<path class="rm-ico-f" fill="currentColor" fill-opacity=".16" stroke="none" '
@@ -199,37 +156,39 @@
     /* ---------- Permisos y esquema ---------- */
     function resolverPermiso() {
         if (!api || !api.getPermisosBombeo) {
-            ui.permiso = { disponible: false, puede: false, motivo: "Sin capa de permisos." };
+            ui.permiso = { disponible: false, puede: false };
             return Promise.resolve(ui.permiso);
         }
         return api.getPermisosBombeo().then(function (p) {
-            var puede = !!(p && p.disponible && !p.soloVista
-                && p.puedeGestionarMontajeYDesmontaje === true
-                && p.escrituraGlobal !== false);
             ui.permiso = {
-                disponible: !!(p && p.disponible),
-                puede: puede,
+                disponible: !!(p && p.disponible !== false),
+                puede: !!(p && MC.permisoValido(p)),
                 rol: (p && p.rol) || "",
-                motivo: (p && p.error) || ""
+                soloVista: !!(p && p.soloVista),
+                puedeGestionarMontajeYDesmontaje: !!(p && p.puedeGestionarMontajeYDesmontaje),
+                escrituraGlobal: !(p && p.escrituraGlobal === false)
             };
-            try { ui.usuario = (p && p.usuario && p.usuario.Title) || ""; } catch (e) { /* noop */ }
+            try {
+                ui.usuario = (p && p.usuario && p.usuario.Title) || "";
+                ui.usuarioId = (p && p.usuario && (p.usuario.Id || p.usuario.Email)) || "";
+            } catch (e) { /* noop */ }
             return ui.permiso;
         }).catch(function () {
-            ui.permiso = { disponible: false, puede: false, motivo: "No se pudo leer el rol." };
+            ui.permiso = { disponible: false, puede: false };
             return ui.permiso;
         });
     }
 
     function comprobarEsquema() {
         var L = ((root.CONFIG || {}).sharePoint || {}).lists || {};
-        var lista = L.movimientosBombas || "BomMovimientosBombas";
-        var listaAsig = L.asignacionesBombas || "BomAsignacionesBombas";
         if (!api || !api.getListItemsResiliente) return Promise.resolve(false);
         return Promise.all([
-            api.getListItemsResiliente(lista, ["Id", "Title", "ClaveIdempotencia", "FechaRegistro"])
-                .then(function () { return true; }).catch(function () { return false; }),
-            api.getListItemsResiliente(listaAsig, ["Id", "Title", "Bomba", "PosicionClave"])
-                .then(function () { return true; }).catch(function () { return false; })
+            api.getListItemsResiliente(L.movimientosBombas || "BomMovimientosBombas",
+                ["Id", "Title", "ClaveIdempotencia"]).then(function () { return true; })
+                .catch(function () { return false; }),
+            api.getListItemsResiliente(L.asignacionesBombas || "BomAsignacionesBombas",
+                ["Id", "Title", "Bomba"]).then(function () { return true; })
+                .catch(function () { return false; })
         ]).then(function (r) {
             ui.hayEsquema = !!(r[0] && r[1]);
             return ui.hayEsquema;
@@ -243,40 +202,28 @@
     function pintarBloqueo() {
         var el = $("#rm-bloqueo");
         if (!el) return;
-        var sinPermiso = !ui.permiso || !ui.permiso.puede;
-        if (sinPermiso) {
-            el.hidden = false;
-            el.textContent = "Tu rol no tiene el permiso para gestionar movimientos "
-                + "(PuedeGestionarMontajeYDesmontaje). El formulario queda en modo consulta.";
+        var m = "";
+        if (!ui.permiso || !ui.permiso.puede) {
+            m = "Tu rol no permite registrar movimientos. La vista queda en modo consulta.";
         } else if (!ui.hayEsquema) {
-            el.hidden = false;
-            el.textContent = "El esquema de SharePoint todavía no permite registrar movimientos. "
-                + "El formulario está listo; el guardado queda deshabilitado.";
-        } else {
-            el.hidden = true;
+            m = "El esquema de SharePoint todavía no permite registrar movimientos.";
         }
+        el.hidden = !m;
+        el.textContent = m;
     }
 
-    function tipoActivo(m) {
-        var t = txt(m && m.tipoMotor);
-        if (!t) return "Tipo de activo sin dato";
-        var u = t.toUpperCase();
-        if (u.indexOf("ELECTROSUMERGIBLE") !== -1) return "Bomba electrosumergible";
-        if (u.indexOf("DIESEL") !== -1 || u.indexOf("DIÉSEL") !== -1) return "Bomba diésel";
-        if (u.indexOf("ELECTRIC") !== -1 || u.indexOf("ELÉCTRIC") !== -1) return "Bomba eléctrica";
-        return t;
-    }
-
-    /* ---------- Pasos ---------- */
+    /* ---------- Pasos y guía ---------- */
     function marcarPaso(n) {
         $$(".rm-paso").forEach(function (li, i) {
-            if (i < n) { li.className = "rm-paso is-done"; }
-            else if (i === n) { li.className = "rm-paso is-now"; }
-            else { li.className = "rm-paso"; }
+            li.className = "rm-paso" + (i < n ? " is-done" : (i === n ? " is-now" : ""));
         });
     }
-
-    /* ---------- Avisos del buscador ---------- */
+    function guia(texto) {
+        var el = $("#rm-guia");
+        if (!el) return;
+        el.textContent = texto || "";
+        el.hidden = !texto;
+    }
     function msgBuscar(tipo, texto) {
         var el = $("#rm-buscar-msg");
         if (!el) return;
@@ -286,13 +233,212 @@
         el.textContent = texto;
     }
 
-    /* ---------- Tarjetas de las seis categorías ---------- */
+    function tipoActivo(m) {
+        var t = txt(m && m.tipoMotor);
+        if (!t) {
+            var eb = txt(m && m.estadoBomba);
+            return eb ? ("Bomba " + eb) : "Tipo de activo sin dato";
+        }
+        var u = t.toUpperCase();
+        if (u.indexOf("ELECTROSUMERGIBLE") !== -1) return "Bomba electrosumergible";
+        if (u.indexOf("DIESEL") !== -1 || u.indexOf("DIÉSEL") !== -1) return "Bomba diésel";
+        if (u.indexOf("ELECTRIC") !== -1 || u.indexOf("ELÉCTRIC") !== -1) return "Bomba eléctrica";
+        return t;
+    }
+
+    var SIT = {
+        montada: { txt: "Montada", clase: "is-montada" },
+        libre_ubicada: { txt: "Sin montar", clase: "is-libre" },
+        libre_sin_ubicacion: { txt: "Asignación inicial", clase: "is-sin" },
+        conflicto: { txt: "Revisar", clase: "is-conflicto" },
+        pendiente: { txt: "Por verificar", clase: "is-pendiente" },
+        fallo: { txt: "Sin verificar", clase: "is-fallo" }
+    };
+
+    /* ---------- Búsqueda ---------- */
+    var buscando = false;
+    var peticionBusqueda = 0;
+
+    function buscar() {
+        var q = txt(($("#rm-buscar-txt") || {}).value || "");
+        var res = $("#rm-resultados");
+        if (buscando) return;
+        if (!q) {
+            msgBuscar("info", "Escribe un código o nombre para buscar.");
+            if (res) { res.hidden = true; res.innerHTML = ""; }
+            return;
+        }
+        buscando = true;
+        var miPeticion = ++peticionBusqueda;
+        msgBuscar("info", "Buscando en el inventario maestro…");
+        if (res) { res.hidden = true; res.innerHTML = ""; }
+        MC.buscar(q, 20).then(function (r) {
+            if (miPeticion !== peticionBusqueda) return;
+            buscando = false;
+            if (!r.lecturaCompleta) {
+                msgBuscar("error", "No se pudo leer el inventario: "
+                    + (r.errorLectura || "error de lectura") + ". Reintenta.");
+                return;
+            }
+            if (!r.items.length) {
+                msgBuscar("error", "Sin coincidencias para «" + q + "». Verifica el código o el nombre.");
+                return;
+            }
+            msgBuscar("", "");
+            if (!res) return;
+            res.hidden = false;
+            res.innerHTML = "<p class='rm-resultados-tit'>" + r.items.length
+                + (r.total > r.items.length ? " de " + r.total : "") + " resultado(s)</p>"
+                + r.items.map(function (it) {
+                    var s = SIT[it.situacion] || SIT.fallo;
+                    var sub = it.situacion === "conflicto"
+                        ? (it.detalleConflicto || "Revisar")
+                        : (it.ubicacionTexto || "Sin ubicación registrada");
+                    return "<button type='button' class='rm-hit' data-bomba='" + esc(it.codigo) + "'>"
+                        + "<span class='rm-hit-txt'>"
+                        + "<span class='rm-hit-cod'>" + esc(it.codigo) + "</span>"
+                        + "<span class='rm-hit-tipo'>" + esc(tipoActivo(it)) + "</span>"
+                        + "<span class='rm-hit-ubic'>" + esc(sub) + "</span>"
+                        + "</span>"
+                        + "<span class='rm-chip " + s.clase + "'>" + esc(s.txt) + "</span>"
+                        + "</button>";
+                }).join("");
+        }).catch(function (err) {
+            if (miPeticion !== peticionBusqueda) return;
+            buscando = false;
+            msgBuscar("error", "No se pudo consultar el inventario: "
+                + ((err && err.message) || err) + ". Reintenta.");
+        });
+    }
+
+    /* ---------- Selección de equipo ---------- */
+    function pintarFicha() {
+        var box = $("#rm-eq-ficha");
+        if (!box) return;
+        var e = ui.equipo;
+        if (!e || !e.maestro) { box.hidden = true; return; }
+        var s = SIT[e.situacion] || SIT.fallo;
+        box.hidden = false;
+        var c = $("[data-rm-eq-cod]", box), t = $("[data-rm-eq-tipo]", box),
+            u = $("[data-rm-eq-ubic]", box), chip = $("[data-rm-eq-chip]", box),
+            det = $("#rm-eq-det");
+        if (c) c.textContent = e.maestro.codigo || "—";
+        if (t) t.textContent = " · " + tipoActivo(e.maestro);
+        if (chip) { chip.className = "rm-chip " + s.clase; chip.textContent = s.txt; }
+        if (u) {
+            u.textContent = e.ubicacionTexto
+                || (e.situacion === "libre_sin_ubicacion"
+                    ? "Sin ubicación registrada · ausencia comprobada"
+                    : "Sin ubicación registrada");
+        }
+        if (det) {
+            if (e.conflicto) {
+                det.hidden = false;
+                det.className = "rm-aviso is-warn";
+                det.textContent = e.conflicto.titulo + ": " + e.conflicto.detalle;
+            } else if (e.pendiente) {
+                det.hidden = false;
+                det.className = "rm-aviso is-warn";
+                det.textContent = "Existe la operación " + txt(e.pendiente.Title)
+                    + " en estado «" + txt(e.pendiente.Resultado)
+                    + "». Consulta su resultado antes de reintentar.";
+            } else if (!e.lecturaCompleta) {
+                det.hidden = false;
+                det.className = "rm-aviso is-error";
+                det.textContent = "No se pudo verificar la situación del equipo: "
+                    + (e.errorLectura || "lectura incompleta") + ". No se permite escribir.";
+            } else {
+                det.hidden = true;
+                det.textContent = "";
+            }
+        }
+    }
+
+    function pintarAcciones() {
+        var cont = $("#rm-acciones");
+        if (!cont) return;
+        var e = ui.equipo;
+        if (!e || !e.maestro) { cont.innerHTML = ""; cont.hidden = true; return; }
+        var acciones = e.acciones || [];
+        cont.hidden = false;
+        if (!acciones.length) {
+            cont.innerHTML = "<div class='rm-sinCat'>No hay operaciones disponibles para este "
+                + "equipo en su situación actual.</div>";
+            return;
+        }
+        cont.innerHTML = acciones.map(function (a) {
+            return "<button type='button' class='rm-accion' data-accion='" + esc(a.id) + "'"
+                + " aria-pressed='" + (ui.accion === a.id ? "true" : "false") + "'>"
+                + "<span class='rm-accion-marca' aria-hidden='true'>"
+                + "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='3'"
+                + " stroke-linecap='round' stroke-linejoin='round'><path d='M5 12.5 10 17.5 19 7'/></svg>"
+                + "</span>"
+                + "<span class='rm-accion-txt'><b>" + esc(a.texto) + "</b>"
+                + "<i>" + esc(a.sub) + "</i></span>"
+                + "</button>";
+        }).join("");
+    }
+
+    function seleccionarEquipo(codigo) {
+        return MC.clasificar(codigo).then(function (sit) {
+            if (!sit.maestro) {
+                msgBuscar("error", "No se encontró el equipo " + codigo + " en el inventario maestro.");
+                return;
+            }
+            ui.equipo = sit;
+            ui.accion = "";
+            ui.destino = null;
+            ui.claveIdempotencia = "";
+            ui.resumen = null;
+
+            var caja = $("#rm-buscar-caja"), res = $("#rm-resultados"), cam = $("#rm-cambiar");
+            if (caja) caja.hidden = true;
+            if (res) { res.hidden = true; res.innerHTML = ""; }
+            if (cam) cam.hidden = false;
+            msgBuscar("", "");
+
+            pintarFicha();
+            pintarAcciones();
+            pintarCamposOperacion();
+            refrescar();
+            pintarHistorial(sit.maestro.codigo);
+            pintarUltimo(sit.maestro);
+        }).catch(function (err) {
+            msgBuscar("error", "No se pudo consultar el equipo: "
+                + ((err && err.message) || err) + ". Reintenta.");
+        });
+    }
+
+    function cambiarEquipo() {
+        ui.equipo = null;
+        ui.accion = "";
+        ui.destino = null;
+        ui.resumen = null;
+        ui.claveIdempotencia = "";
+        var caja = $("#rm-buscar-caja"), cam = $("#rm-cambiar"), inp = $("#rm-buscar-txt");
+        if (caja) caja.hidden = false;
+        if (cam) cam.hidden = true;
+        pintarFicha();
+        pintarAcciones();
+        pintarCamposOperacion();
+        pintarUltimo(null);
+        var hist = $("#rm-historial"); if (hist) hist.hidden = true;
+        refrescar();
+        if (inp) { inp.value = ""; try { inp.focus(); } catch (e) { /* noop */ } }
+    }
+
+    /* ---------- Catálogos de destino ---------- */
+    function catalogoDe(catId) {
+        var c = (ui.catalogos && ui.catalogos.catalogos) || {};
+        return c[catId] || [];
+    }
+
     function renderTipos() {
         var cont = $("#rm-tipos");
-        if (!cont || !U) return;
-        cont.innerHTML = (U.CATEGORIAS || []).map(function (c) {
+        if (!cont || !MC) return;
+        cont.innerHTML = (MC.CATEGORIAS || []).map(function (c) {
             return "<button type='button' class='rm-tipo' data-cat-id='" + esc(c.id) + "'"
-                + " aria-pressed='false' aria-disabled='true'>"
+                + " aria-pressed='false'>"
                 + "<span class='rm-tipo-marca' aria-hidden='true'>"
                 + "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='3'"
                 + " stroke-linecap='round' stroke-linejoin='round'><path d='M5 12.5 10 17.5 19 7'/></svg>"
@@ -303,29 +449,6 @@
         }).join("");
     }
 
-    function habilitarTipos(on) {
-        $$("#rm-tipos .rm-tipo").forEach(function (b) {
-            b.setAttribute("aria-disabled", on ? "false" : "true");
-            b.tabIndex = on ? 0 : -1;
-        });
-    }
-
-    /* ---------- Instrucción contextual única ----------
-       Antes había tres mensajes simultáneos y un aviso amarillo al entrar.
-       Ahora hay UNA sola guía bajo «Tipo de ubicación» y el aviso solo
-       aparece ante inconsistencias o acciones que requieren atención. */
-    function guia(texto) {
-        var el = $("#rm-guia");
-        if (!el) return;
-        el.textContent = texto || "";
-        el.hidden = !texto;
-    }
-
-    function categoriaActual() {
-        return (U.CATEGORIAS || []).filter(function (c) { return c.id === ui.categoria; })[0] || null;
-    }
-
-    /* ---------- Catálogos por categoría ---------- */
     function opcionesSelect(sel, lista, vacio) {
         if (!sel) return;
         var html = "<option value=''>" + esc(vacio || "Selecciona…") + "</option>";
@@ -335,9 +458,80 @@
         sel.innerHTML = html;
     }
 
-    function catalogoDe(catId) {
-        var cat = (ui.catalogos && ui.catalogos.catalogos) || {};
-        return cat[catId] || [];
+    function categoriaActual() { return MC.categoriaPorId(ui.accion ? ui.destinoCategoria : ""); }
+
+    /* La operación elegida determina qué campos se piden.
+       Fitment y Traslado entre estaciones eligen POSICIÓN vacante (el motor de
+       montaje la valida y la ocupa). Las demás eligen DESTINO físico con las
+       seis categorías. */
+    function necesitaCategoria() {
+        return ui.accion && !esOperacionEstacion();
+    }
+    function esOperacionEstacion() {
+        return ui.accion === "fitment" || ui.accion === "traslado_estaciones";
+    }
+
+    /* Rellena los campos dependientes del destino elegido. */
+    function pintarCamposOperacion() {
+        var bloque = $("#rm-bloque-operacion");
+        if (!bloque) return;
+        if (!ui.accion || !ui.equipo || !ui.equipo.maestro) {
+            bloque.hidden = true;
+            return;
+        }
+        bloque.hidden = false;
+        $$("#rm-fields .rm-field").forEach(function (l) {
+            var c = l.getAttribute("data-cat");
+            l.hidden = !c || c !== ui.destinoCategoria;
+        });
+        pintarCamposMotivo();
+
+        var esDeEstacion = esOperacionEstacion();
+        var vacante = $("#rm-fields-vacante");
+        var slotTipos = $("#rm-tipos-slot");
+        if (vacante) vacante.hidden = !esDeEstacion;
+        if (slotTipos) slotTipos.hidden = !necesitaCategoria();
+        if (esDeEstacion) {
+            $$("#rm-fields .rm-field").forEach(function (l) { l.hidden = true; });
+            var rows = catalogoDe("estacion");
+            if (!rows.length) {
+                mostrarSinCatalogo("estacion", "Sin ubicaciones configuradas para Estación de bombeo.");
+                return;
+            }
+            mostrarSinCatalogo("", "");
+            llenarPosicionesVacantes(rows);
+        } else if (ui.destinoCategoria) {
+            if (ui.destinoCategoria === "estacion") {
+                var filas = catalogoDe("estacion");
+                if (!filas.length) {
+                    mostrarSinCatalogo("estacion", "Sin ubicaciones configuradas para Estación de bombeo.");
+                    return;
+                }
+                mostrarSinCatalogo("", "");
+                llenarCatalogoEstacion(filas);
+            } else if (ui.destinoCategoria === "mina") {
+                var tajos = catalogoDe("mina");
+                var refs = catalogoDe("minaRef");
+                opcionesSelect($("#rm-mina-zona"), tajos, "Selecciona zona o tajo…");
+                opcionesSelect($("#rm-mina-ref"), refs, "Selecciona punto de referencia…");
+                if (!tajos.length || !refs.length) {
+                    mostrarSinCatalogo("mina", "Sin ubicaciones configuradas para Mina.");
+                } else { mostrarSinCatalogo("", ""); }
+            } else {
+                var sel = $("#rm-inst-" + ui.destinoCategoria);
+                var lista = catalogoDe(ui.destinoCategoria);
+                if (!lista.length) {
+                    mostrarSinCatalogo(ui.destinoCategoria,
+                        "Sin ubicaciones configuradas para esta categoría.");
+                    opcionesSelect(sel, [], "Sin ubicaciones configuradas");
+                    if (sel) sel.disabled = true;
+                } else {
+                    mostrarSinCatalogo("", "");
+                    if (sel) sel.disabled = false;
+                    opcionesSelect(sel, lista);
+                }
+            }
+        }
     }
 
     function mostrarSinCatalogo(catId, msg) {
@@ -346,167 +540,75 @@
         if (!msg) { cont.hidden = true; cont.textContent = ""; return; }
         cont.hidden = false;
         cont.textContent = msg;
-        if (catId) {
-            var sm = $("#rm-sin-" + catId);
-            if (sm) sm.hidden = true;
+    }
+
+    /* Campos propios de cada operación (condición, motivo, bomba entrante). */
+    function pintarCamposMotivo() {
+        var cond = $("#rm-bloque-condicion");
+        if (cond) cond.hidden = !(ui.accion === "defitment" || ui.accion === "reemplazo");
+        var ent = $("#rm-bloque-entrante");
+        if (ent) ent.hidden = ui.accion !== "reemplazo";
+        if (ui.accion === "reemplazo" && ui.equipo) {
+            /* Candidatas: bombas libres del inventario. */
+            var maestros = (ui.catalogos && ui.catalogos.maestros) || [];
+            var sel = $("#rm-entrante");
+            if (sel) {
+                var libres = maestros.filter(function (m) {
+                    return m.codigo && m.codigo.toUpperCase() !== (ui.equipo.maestro.codigo || "").toUpperCase();
+                }).map(function (m) { return m.codigo; });
+                opcionesSelect(sel, unicos(libres).slice(0, 400), "Selecciona la bomba entrante…");
+            }
+        }
+        var condSel = $("#rm-condicion");
+        if (condSel && condSel.options.length <= 1) {
+            opcionesSelect(condSel, ["Operativa", "Con falla", "Pendiente de diagnostico"],
+                "Selecciona la condición…");
         }
     }
 
-    /* Muestra sólo los campos de la categoría elegida y los rellena. */
-    function pintarCampos() {
-        var catId = ui.categoria;
-        $$("#rm-fields .rm-field").forEach(function (lbl) {
-            var c = lbl.getAttribute("data-cat");
-            lbl.hidden = !c || c !== catId;
-        });
-        if (!catId) { mostrarSinCatalogo("", ""); return; }
-
-        if (catId === "estacion") {
-            var rows = catalogoDe("estacion");
-            if (!rows.length) {
-                mostrarSinCatalogo("estacion", "Sin ubicaciones configuradas para Estación de bombeo.");
-                return;
-            }
-            mostrarSinCatalogo("", "");
-            llenarEstacion(rows, true);
-            return;
-        }
-
-        var lista = catalogoDe(catId);
-        if (catId === "mina") {
-            var tajos = (ui.catalogos && ui.catalogos.catalogos && ui.catalogos.catalogos.mina) || [];
-            var refs = (ui.catalogos && ui.catalogos.catalogos && ui.catalogos.catalogos.minaRef) || [];
-            opcionesSelect($("#rm-mina-zona"), tajos, "Selecciona zona o tajo…");
-            opcionesSelect($("#rm-mina-ref"), refs, "Selecciona punto de referencia…");
-            if (!tajos.length) {
-                mostrarSinCatalogo("mina", "Sin ubicaciones configuradas para Mina.");
-                return;
-            }
-            if (!refs.length) {
-                mostrarSinCatalogo("mina", "Sin ubicaciones configuradas para Mina: "
-                    + "faltan puntos de referencia en el inventario maestro.");
-                return;
-            }
-            mostrarSinCatalogo("", "");
-            return;
-        }
-
-        var sel = $("#rm-inst-" + catId);
-        if (!lista.length) {
-            mostrarSinCatalogo(catId, "Sin ubicaciones configuradas para esta categoría.");
-            opcionesSelect(sel, [], "Sin ubicaciones configuradas");
-            if (sel) sel.disabled = true;
-            return;
-        }
-        mostrarSinCatalogo("", "");
-        if (sel) sel.disabled = false;
-        opcionesSelect(sel, lista, "Selecciona…");
-    }
-
-    /* Cascada Tajo → Línea → Nivel → Posición/Estación sobre BomEstaciones. */
-    function llenarEstacion(rows, reiniciar) {
+    /* Campos del destino cuando es una estación (Fitment no: ahí se elige
+       posición vacante). */
+    function llenarCatalogoEstacion(rows) {
         var sTajo = $("#rm-tajo"), sLinea = $("#rm-linea"),
             sNivel = $("#rm-nivel"), sPos = $("#rm-posicion");
-        if (!sTajo || !sLinea || !sNivel || !sPos) return;
-
-        if (reiniciar) {
-            opcionesSelect(sTajo, unicos(rows.map(function (p) { return p.tajo; })), "Selecciona tajo…");
-            sLinea.innerHTML = "<option value=''>Selecciona tajo primero</option>";
-            sNivel.innerHTML = "<option value=''>Selecciona línea primero</option>";
-            sPos.innerHTML = "<option value=''>Selecciona nivel primero</option>";
-            return;
-        }
-
-        var tajo = txt(sTajo.value);
-        if (!tajo) {
-            sLinea.innerHTML = "<option value=''>Selecciona tajo primero</option>";
-            sNivel.innerHTML = "<option value=''>Selecciona línea primero</option>";
-            sPos.innerHTML = "<option value=''>Selecciona nivel primero</option>";
-            return;
-        }
-        var porTajo = rows.filter(function (p) { return txt(p.tajo) === tajo; });
-        opcionesSelect(sLinea, unicos(porTajo.map(function (p) { return p.lineaId; })),
-            "Selecciona línea…");
+        if (!sTajo) return;
+        opcionesSelect(sTajo, unicos(rows.map(function (p) { return p.tajo; })), "Selecciona tajo…");
+        sLinea.innerHTML = "<option value=''>Selecciona tajo primero</option>";
         sNivel.innerHTML = "<option value=''>Selecciona línea primero</option>";
         sPos.innerHTML = "<option value=''>Selecciona nivel primero</option>";
     }
 
-    function llenarNiveles(rows, reiniciar) {
-        var sTajo = $("#rm-tajo"), sLinea = $("#rm-linea"),
-            sNivel = $("#rm-nivel"), sPos = $("#rm-posicion");
-        if (!sTajo || !sLinea || !sNivel || !sPos) return;
-        if (reiniciar) { sNivel.innerHTML = "<option value=''>Selecciona línea primero</option>"; return; }
-        var tajo = txt(sTajo.value), linea = txt(sLinea.value);
-        if (!tajo || !linea) {
-            sNivel.innerHTML = "<option value=''>Selecciona línea primero</option>";
-            sPos.innerHTML = "<option value=''>Selecciona nivel primero</option>";
+    function llenarPosicionesVacantes(rows) {
+        var sel = $("#rm-posicion-destino");
+        if (!sel) return;
+        var vacantes = rows.filter(function (p) {
+            return txt(p.clavePosicion) && !txt(p.bombaInstalada);
+        });
+        if (!vacantes.length) {
+            mostrarSinCatalogo("estacion",
+                "Sin posiciones vacantes configuradas. Todas las posiciones con clave están ocupadas.");
+            sel.innerHTML = "<option value=''>Sin posiciones vacantes</option>";
             return;
         }
-        var porLinea = rows.filter(function (p) {
-            return txt(p.tajo) === tajo && txt(p.lineaId) === linea;
+        var html = "<option value=''>Selecciona posición vacante…</option>";
+        vacantes.forEach(function (p) {
+            html += "<option value='" + esc(p.clavePosicion) + "'>"
+                + esc(p.clavePosicion + " · " + [p.tajo, p.lineaId, p.nivel].filter(Boolean).join(" · "))
+                + "</option>";
         });
-        var nivs = unicos(porLinea.map(function (p) { return p.nivel; }));
-        var haySinNivel = porLinea.some(function (p) { return !txt(p.nivel); });
-        var html = "<option value=''>Selecciona nivel…</option>";
-        nivs.forEach(function (n) { html += "<option value='" + esc(n) + "'>" + esc(n) + "</option>"; });
-        if (haySinNivel) html += "<option value='__SN__'>(sin nivel registrado)</option>";
-        sNivel.innerHTML = html;
-        sPos.innerHTML = "<option value=''>Selecciona nivel primero</option>";
+        sel.innerHTML = html;
     }
 
-    function llenarPosicionesDeCascada(rows) {
-        var sTajo = $("#rm-tajo"), sLinea = $("#rm-linea"), sNivel = $("#rm-nivel"),
-            sPos = $("#rm-posicion"), sm = $("#rm-pos-sin");
-        if (!sTajo || !sLinea || !sNivel || !sPos) return;
-        var niv = txt(sNivel.value);
-        if (!niv) {
-            sPos.innerHTML = "<option value=''>Selecciona nivel primero</option>";
-            if (sm) sm.hidden = true;
-            return;
-        }
-        var tajo = txt(sTajo.value), linea = txt(sLinea.value);
-        var filtradas = rows.filter(function (p) {
-            if (txt(p.tajo) !== tajo || txt(p.lineaId) !== linea) return false;
-            return niv === "__SN__" ? !txt(p.nivel) : txt(p.nivel) === niv;
-        });
-        if (!filtradas.length) {
-            sPos.innerHTML = "<option value=''>Sin posiciones para este nivel</option>";
-            if (sm) {
-                sm.hidden = false;
-                sm.textContent = "Sin ubicaciones configuradas para esta línea y nivel.";
-            }
-            return;
-        }
-        if (sm) sm.hidden = true;
-        var html = "<option value=''>Selecciona posición o estación…</option>";
-        filtradas.forEach(function (p, i) {
-            var etiqueta = p.clavePosicion
-                ? p.clavePosicion + (p.estacionBombeo ? " · " + p.estacionBombeo : "")
-                    + (p.nombre ? " · " + p.nombre : "")
-                : (p.nombre || p.clavePosicion || "Posición " + (i + 1));
-            html += "<option value='" + esc(p.clavePosicion || ("N-" + i)) + "'"
-                + " data-clave='" + esc(p.clavePosicion) + "'"
-                + " data-eb='" + esc(p.estacionBombeo) + "'"
-                + " data-nombre='" + esc(p.nombre) + "'"
-                + " data-tajo='" + esc(p.tajo) + "'"
-                + " data-linea='" + esc(p.lineaId) + "'"
-                + " data-nivel='" + esc(p.nivel) + "'"
-                + ">" + esc(etiqueta) + "</option>";
-        });
-        sPos.innerHTML = html;
-        if (filtradas.length === 1) sPos.selectedIndex = 1;
-    }
-
-    /* ---------- Lectura del destino y validación ---------- */
+    /* ---------- Lectura del destino / comando -------------------------- */
     function leerDestino() {
-        var cat = ui.categoria;
-        if (!cat) return { ok: false, error: "Selecciona el tipo de ubicación.", campo: "categoria" };
+        var cat = ui.destinoCategoria;
+        if (!cat) return { ok: false, error: "Selecciona el tipo de ubicación." };
         var d = {};
         if (cat === "estacion") {
             var sPos = $("#rm-posicion");
             var opt = sPos && sPos.selectedOptions && sPos.selectedOptions[0];
             if (!opt || !txt(opt.value)) {
-                return { ok: false, error: "Falta la posición o estación.", campo: "clavePosicion" };
+                return { ok: false, error: "Falta la posición o estación." };
             }
             d.tajo = txt(opt.getAttribute("data-tajo"));
             d.linea = txt(opt.getAttribute("data-linea"));
@@ -516,320 +618,255 @@
             d.estacionNombre = txt(opt.getAttribute("data-nombre"));
             d.permitirSinNivel = !d.nivel;
         } else if (cat === "mina") {
-            d.tajo = txt($("#rm-mina-zona").value);
-            d.detalle = txt($("#rm-mina-ref").value);
+            d.tajo = txt(($("#rm-mina-zona") || {}).value || "");
+            d.referencia = txt(($("#rm-mina-ref") || {}).value || "");
         } else if (cat === "bodega") {
-            var bod = txt($("#rm-inst-bodega").value);
-            var inte = txt($("#rm-bodega-int").value);
+            var bod = txt(($("#rm-inst-bodega") || {}).value || "");
+            var inte = txt(($("#rm-bodega-int") || {}).value || "");
             d.detalle = bod && inte ? (bod + " · " + inte) : (bod || inte);
         } else {
-            var sel = $("#rm-inst-" + cat);
-            d.detalle = sel ? txt(sel.value) : "";
+            d.detalle = txt(($("#rm-inst-" + cat) || {}).value || "");
         }
-        return U.construirDestino(cat, d);
+        return MC.validarDestino(cat, d);
     }
 
-    function isoFecha() { return valorInputAISO($("#rm-fecha") ? $("#rm-fecha").value : ""); }
+    /* Arma el comando que se manda a MovimientoComandos. */
+    function armarComando() {
+        var e = ui.equipo;
+        if (!e || !ui.accion) return null;
+        var iso = valorInputAISO(($("#rm-fecha") || {}).value || "");
+        var c = {
+            operacion: ui.accion,
+            bomba: e.maestro.codigo,
+            fechaEfectiva: iso,
+            usuario: ui.usuario,
+            usuarioId: ui.usuarioId,
+            observaciones: txt(($("#rm-obs") || {}).value || ""),
+            condicionRetiro: txt(($("#rm-condicion") || {}).value || ""),
+            motivoDescripcion: txt(($("#rm-motivo") || {}).value || ""),
+            claveIdempotencia: ui.claveIdempotencia
+        };
+        if (ui.accion === "reemplazo") c.bombaEntrante = txt(($("#rm-entrante") || {}).value || "");
+        if (ui.accion === "fitment" || ui.accion === "traslado_estaciones") {
+            c.posicionDestinoClave = txt(($("#rm-posicion-destino") || {}).value || "");
+        } else if (esOperacionDestino()) {
+            var v = leerDestino();
+            if (v.ok) {
+                c.destinoCategoria = ui.destinoCategoria;
+                c.destinoDatos = leerDatosDestino();
+                c.destinoTipo = MC.destinoTipoAsig(v.ubicacion);
+                c.destinoDetalle = MC.detalleConCategoria(v.ubicacion);
+                c.ubicacion = v.ubicacion;
+            }
+            if (ui.accion === "repuesto") {
+                c.posicionReferencia = txt(($("#rm-posicion-rep") || {}).value || "");
+            }
+        }
+        return c;
+    }
 
-    /* ---------- Resumen en vivo ---------- */
+    function esOperacionDestino() {
+        return ui.accion && ui.accion !== "fitment" && ui.accion !== "traslado_estaciones"
+            && ui.accion !== "reemplazo";
+    }
+
+    function leerDatosDestino() {
+        var cat = ui.destinoCategoria, d = {};
+        if (cat === "estacion") {
+            var sPos = $("#rm-posicion");
+            var opt = sPos && sPos.selectedOptions && sPos.selectedOptions[0];
+            if (opt) {
+                d.tajo = txt(opt.getAttribute("data-tajo"));
+                d.linea = txt(opt.getAttribute("data-linea"));
+                d.nivel = txt(opt.getAttribute("data-nivel"));
+                d.clavePosicion = txt(opt.getAttribute("data-clave"));
+                d.estacionBombeo = txt(opt.getAttribute("data-eb"));
+                d.estacionNombre = txt(opt.getAttribute("data-nombre"));
+                d.permitirSinNivel = !d.nivel;
+            }
+        } else if (cat === "mina") {
+            d.tajo = txt(($("#rm-mina-zona") || {}).value || "");
+            d.referencia = txt(($("#rm-mina-ref") || {}).value || "");
+        } else if (cat === "bodega") {
+            var bod = txt(($("#rm-inst-bodega") || {}).value || "");
+            var inte = txt(($("#rm-bodega-int") || {}).value || "");
+            d.detalle = bod && inte ? (bod + " · " + inte) : (bod || inte);
+        } else {
+            d.detalle = txt(($("#rm-inst-" + cat) || {}).value || "");
+        }
+        return d;
+    }
+
+    /* ---------- Refresco del resumen ---------- */
     function textoOrigen() {
-        if (!ui.equipo) return "Por consultar";
-        if (!ui.equipo.tieneUbicacion) return "Sin ubicación registrada";
-        var o = ui.origen;
-        return (o && (o.texto || o.detalle)) || "Sin ubicación registrada";
+        var e = ui.equipo;
+        if (!e) return "Por consultar";
+        if (e.situacion === "montada" && e.posicion) {
+            return [e.posicion.tajo, e.posicion.lineaId, e.posicion.nivel]
+                .filter(Boolean).join(" · ") || e.posicion.clavePosicion;
+        }
+        if (e.situacion === "libre_sin_ubicacion") return "Sin ubicación registrada";
+        return e.ubicacionTexto || "Sin ubicación registrada";
     }
 
-    function pintarResumen(v, iso) {
-        var eq = ui.equipo;
+    function textoDestino() {
+        var e = ui.equipo;
+        if (!e) return "Por seleccionar";
+        if (ui.accion === "fitment" || ui.accion === "traslado_estaciones") {
+            var pd = txt(($("#rm-posicion-destino") || {}).value || "");
+            if (!pd) return "Por seleccionar";
+            var fila = (ui.equipo.datos.estaciones || []).filter(function (p) {
+                return p.clavePosicion === pd;
+            })[0];
+            return pd + (fila ? " · " + [fila.tajo, fila.lineaId, fila.nivel].filter(Boolean).join(" · ") : "");
+        }
+        if (ui.accion === "reemplazo") {
+            var ent = txt(($("#rm-entrante") || {}).value || "");
+            return ent ? (ent + " · se instala en la posición") : "Por seleccionar";
+        }
+        var v = leerDestino();
+        return v.ok ? v.ubicacion.texto : "Por seleccionar";
+    }
+
+    function pintarResumen() {
+        var e = ui.equipo;
         var cod = $("#rm-res-cod"), tip = $("#rm-res-tipo"), des = $("#rm-res-desc");
-        if (cod) cod.textContent = eq ? eq.maestro.bomba : "Sin equipo";
-        if (tip) tip.textContent = eq ? tipoActivo(eq.maestro) : "Busca un código o nombre";
+        if (cod) cod.textContent = e ? e.maestro.codigo : "Sin equipo";
+        if (tip) tip.textContent = e ? tipoActivo(e.maestro)
+            : "Busca un código o nombre";
         if (des) {
-            var d = eq ? descripcionEquipo(eq.maestro) : "";
+            var d = e ? [txt(e.maestro.modelo), txt(e.maestro.descripcion),
+                txt(e.maestro.motor) ? ("Motor " + txt(e.maestro.motor)) : "",
+                txt(e.maestro.flota)].filter(Boolean).join(" · ") : "";
             des.hidden = !d;
             des.textContent = d;
         }
-
         var chip = $("#rm-res-op"), chipTxt = $("#rm-res-op-txt");
         if (chip) {
-            if (!eq) { chip.hidden = true; }
+            if (!e) { chip.hidden = true; }
             else {
                 chip.hidden = false;
-                var inicial = !eq.tieneUbicacion;
-                chip.className = "rm-chip " + (inicial ? "is-inicial" : "is-traslado");
-                if (chipTxt) chipTxt.textContent = inicial ? "Asignación inicial" : "Traslado";
-                var svg = chip.querySelector("svg");
-                if (svg) svg.innerHTML = inicial
-                    ? '<path d="M12 5v14M5 12h14"/>'
-                    : '<path d="M4 12h14m-5-6 6 6-6 6"/>';
+                var acc = accionActual();
+                chip.className = "rm-chip " + (acc ? "is-traslado" : "is-inicial");
+                if (chipTxt) chipTxt.textContent = acc ? acc.texto : (SIT[e.situacion] || SIT.fallo).txt;
             }
         }
 
         var or = $("#rm-res-origen"), orSub = $("#rm-res-origen-sub");
         if (or) or.textContent = textoOrigen();
-        if (orSub) {
-            orSub.textContent = !eq ? "" : (eq.tieneUbicacion
-                ? "Ubicación vigente en SharePoint"
-                : "Sin ubicación registrada");
-        }
+        if (orSub) orSub.textContent = e ? (e.hayMontaje
+            ? "Montada en " + (e.posicion.clavePosicion || "una posición")
+            : "Sin montaje vigente") : "";
 
         var de = $("#rm-res-destino"), deSub = $("#rm-res-destino-sub");
-        var cat = categoriaActual();
-        if (v && v.ok) {
-            if (de) de.textContent = v.ubicacion.texto;
-            if (deSub) deSub.textContent = cat ? cat.etiqueta : "";
-        } else {
-            if (de) de.textContent = "Por seleccionar";
-            if (deSub) deSub.textContent = cat ? cat.etiqueta : "";
-        }
+        var destino = textoDestino();
+        if (de) de.textContent = destino;
+        if (deSub) deSub.textContent = accionActual() ? accionActual().sub : "";
 
         var fe = $("#rm-res-fecha");
-        if (fe) {
-            var tc = iso ? textoColombia(iso) : "";
-            fe.textContent = tc || "Sin fecha";
-        }
+        if (fe) fe.textContent = textoColombia(valorInputAISO(($("#rm-fecha") || {}).value || "")) || "Sin fecha";
         var re = $("#rm-res-responsable");
         if (re) re.textContent = ui.usuario || "Usuario de la sesión";
-
         var ft = $("#rm-fecha-txt");
-        if (ft) {
-            var tlocal = textoColombiaDeInputLocal(($("#rm-fecha") || {}).value || "");
-            ft.value = tlocal || "";
-            ft.placeholder = "DD/MM/AAAA · hh:mm a. m.";
-        }
+        if (ft) ft.value = textoColombiaDeInputLocal(($("#rm-fecha") || {}).value || "");
     }
 
-    /* Descripción legible del equipo: modelo, tipo de motor y referencia
-       que ya existen en el inventario maestro (no se inventa nada). */
-    function descripcionEquipo(m) {
-        if (!m) return "";
-        var partes = [];
-        if (txt(m.modelo) && txt(m.modelo) !== "-") partes.push("Modelo " + txt(m.modelo));
-        if (txt(m.descripcion)) partes.push(txt(m.descripcion));
-        if (txt(m.motor)) partes.push("Motor " + txt(m.motor));
-        if (txt(m.flota)) partes.push(txt(m.flota));
-        return partes.join(" · ");
+    function accionActual() {
+        if (!ui.equipo || !ui.accion) return null;
+        return (ui.equipo.acciones || []).filter(function (a) { return a.id === ui.accion; })[0] || null;
     }
 
-    /* No permitir una ASIGNACIÓN INICIAL cuando:
-       · ya existe una asignación vigente (el equipo tiene ubicación), o
-       · hay una inconsistencia pendiente (la estación lo reporta instalado
-         pero el inventario maestro dice otra cosa) que debe resolverse antes.
-       Devuelve el texto del bloqueo o "" si no aplica. */
-    function bloqueoAsignacionInicial() {
-        var eq = ui.equipo;
-        if (!eq) return "";
-        if (eq.inconsistencia) {
-            return "Este equipo tiene datos en conflicto (estación instalada vs. "
-                + "inventario maestro). Corrige la inconsistencia antes de registrar "
-                + "el movimiento.";
-        }
-        if (eq.estacionVigente) {
-            return "Este equipo figura instalado en la estación "
-                + (eq.estacionVigente.nombre || eq.estacionVigente.tajo || "")
-                + ". No corresponde una asignación inicial; usa el flujo de "
-                + "montaje/desmontaje o traslada a un destino distinto.";
-        }
-        return "";
-    }
-
-    /* Recalcula el resumen, el aviso y el estado del botón Revisar.
-       El aviso amarillo SOLO aparece ante una inconsistencia real o una
-       acción que requiera atención; la orientación es la guía contextual. */
+    /* ---------- Validación y estado del botón ---------- */
     function refrescar() {
-        var v = leerDestino();
-        var iso = isoFecha();
-        pintarResumen(v, iso);
-
-        /* Guía contextual única */
-        if (!ui.equipo) guia("Busca un equipo por código o nombre.");
-        else if (!ui.categoria) guia("Elige dónde queda el equipo.");
-        else if (!v.ok && ui.categoria) guia("Completa el destino del equipo.");
-        else guia("");
-
+        pintarResumen();
         var motivo = "";
-        var tipo = "error";
-        if (!ui.equipo || !ui.categoria) { motivo = ""; }
-        else if (!v.ok) { motivo = v.error; }
-        else if (!iso) { motivo = "La fecha u hora del movimiento no es válida."; }
-        else if (ui.equipo.tieneUbicacion && U.ubicacionIgual(ui.origen, v.ubicacion)) {
-            motivo = "El equipo ya está en esa ubicación. Elige un destino distinto.";
-        } else if (bloqueoAsignacionInicial()) {
-            motivo = bloqueoAsignacionInicial();
-        } else if (!guardadoHabilitado()) {
-            motivo = (!ui.permiso || !ui.permiso.puede)
-                ? "Tu rol no permite registrar movimientos."
-                : "El esquema de SharePoint todavía no permite registrar movimientos.";
+        var e = ui.equipo;
+
+        if (!e) { guia("Busca un equipo por código o nombre."); }
+        else if (!ui.accion) { guia("Elige la operación según la situación del equipo."); }
+        else { guia(""); }
+
+        if (!e || !ui.accion) { motivo = ""; }
+        else if (!e.lecturaCompleta) {
+            motivo = "No se pudo verificar la situación del equipo. No se permite escribir.";
+        } else if (e.conflicto) {
+            motivo = e.conflicto.titulo + ": " + e.conflicto.detalle
+                + " Concordar los registros antes de mover este equipo.";
+        } else if (e.pendiente) {
+            motivo = "Existe la operación " + txt(e.pendiente.Title)
+                + " sin verificar. Consulta su resultado antes de reintentar.";
+        } else if (esOperacionDestino()) {
+            var v = leerDestino();
+            if (!v.ok) motivo = v.error;
+        } else if (ui.accion === "fitment" || ui.accion === "traslado_estaciones") {
+            if (!txt(($("#rm-posicion-destino") || {}).value || "")) {
+                motivo = "Falta la posición de destino.";
+            }
+        }
+        if (!motivo && e && ui.accion) {
+            if (!valorInputAISO(($("#rm-fecha") || {}).value || "")) {
+                motivo = "La fecha u hora del movimiento no es válida.";
+            } else if ((ui.accion === "defitment" || ui.accion === "reemplazo")
+                && !txt(($("#rm-condicion") || {}).value || "")) {
+                motivo = "Falta la condición de retiro.";
+            } else if (ui.accion === "reemplazo" && !txt(($("#rm-entrante") || {}).value || "")) {
+                motivo = "Falta la bomba entrante.";
+            } else if (!guardadoHabilitado()) {
+                motivo = (!ui.permiso || !ui.permiso.puede)
+                    ? "Tu rol no permite registrar movimientos."
+                    : "El esquema de SharePoint todavía no permite registrar movimientos.";
+            }
         }
 
         var av = $("#rm-aviso");
         if (av) {
-            if (motivo) { av.hidden = false; av.className = "rm-aviso is-" + tipo; av.textContent = motivo; }
+            if (motivo) { av.hidden = false; av.className = "rm-aviso is-error"; av.textContent = motivo; }
             else { av.hidden = true; av.textContent = ""; }
         }
         var btn = $("#rm-revisar");
-        if (btn) btn.disabled = !(ui.equipo && ui.categoria && v.ok && iso && !motivo);
-        marcarPaso(!ui.equipo ? 0 : (!ui.categoria || !v.ok ? 1 : 2));
+        var ok = !!(e && ui.accion && !motivo && guardadoHabilitado());
+        if (btn) btn.disabled = !ok;
+        marcarPaso(!e ? 0 : (!ui.accion ? 1 : 2));
     }
 
-    /* ---------- Búsqueda ---------- */
-    var buscando = false;
-    function buscar() {
-        var q = txt(($("#rm-buscar-txt") || {}).value || "");
-        if (buscando) return;
-        var res = $("#rm-resultados");
-        if (!q) {
-            msgBuscar("info", "Escribe un código o nombre para buscar.");
-            if (res) { res.hidden = true; res.innerHTML = ""; }
-            return;
-        }
-        buscando = true;
-        msgBuscar("info", "Buscando en el inventario maestro…");
-        if (res) { res.hidden = true; res.innerHTML = ""; }
-        U.buscarEquipos(q, 20).then(function (lista) {
-            buscando = false;
-            if (!lista.length) {
-                msgBuscar("error", "Sin coincidencias para «" + q + "». Verifica el código o el nombre.");
-                return;
-            }
-            msgBuscar("", "");
-            if (!res) return;
-            res.hidden = false;
-            res.innerHTML = "<p class='rm-resultados-tit'>" + lista.length + " resultado(s)</p>"
-                + lista.map(function (e) {
-                    return "<button type='button' class='rm-hit' data-bomba='" + esc(e.bomba) + "'>"
-                        + "<span class='rm-hit-cod'>" + esc(e.bomba) + "</span>"
-                        + "<span class='rm-hit-tipo'>" + esc(tipoActivo(e)) + "</span>"
-                        + "<span class='rm-hit-ubic'>"
-                        + (e.tieneUbicacion ? esc(e.ubicacionResumen) : "Sin ubicación registrada")
-                        + "</span></button>";
-                }).join("");
-        }).catch(function (err) {
-            buscando = false;
-            msgBuscar("error", "No se pudo consultar el inventario: "
-                + ((err && err.message) || err) + ". Reintenta.");
-        });
-    }
-
-    /* ---------- Selección de equipo ---------- */
-    function limpiarSeleccion() {
-        ui.equipo = null; ui.origen = null; ui.categoria = "";
-        ui.resumen = null; ui.claveIdempotencia = "";
-    }
-
-    function pintarFicha() {
-        var box = $("#rm-eq-ficha");
-        if (!box) return;
-        if (!ui.equipo) { box.hidden = true; return; }
-        var m = ui.equipo.maestro || {};
-        box.hidden = false;
-        var c = $("[data-rm-eq-cod]", box), t = $("[data-rm-eq-tipo]", box), u = $("[data-rm-eq-ubic]", box);
-        if (c) c.textContent = m.bomba || "—";
-        if (t) t.textContent = " · " + tipoActivo(m);
-        if (u) {
-            u.textContent = ui.equipo.tieneUbicacion
-                ? "Ubicación actual: " + textoOrigen()
-                    + (ui.equipo.origenUbicacion
-                        ? " (" + ui.equipo.origenUbicacion + ")" : "")
-                : "Sin ubicación registrada · asignación inicial";
-        }
-    }
-
-    function seleccionarEquipo(codigo) {
-        return U.resolverEquipo(codigo).then(function (eq) {
-            if (!eq) {
-                msgBuscar("error", "No se encontró el equipo " + codigo + " en el inventario maestro.");
-                return;
-            }
-            ui.equipo = eq;
-            ui.origen = eq.ubicacionActual || null;
-            ui.categoria = "";
-            ui.resumen = null;
-            ui.claveIdempotencia = "";
-
-            var caja = $("#rm-buscar-caja"), res = $("#rm-resultados"), cam = $("#rm-cambiar");
-            if (caja) caja.hidden = true;
-            if (res) { res.hidden = true; res.innerHTML = ""; }
-            if (cam) cam.hidden = false;
-            msgBuscar("", "");
-
-            $$("#rm-tipos .rm-tipo").forEach(function (b) { b.setAttribute("aria-pressed", "false"); });
-            pintarFicha();
-            /* Los tipos son seleccionables siempre; la validación de
-               asignación inicial se hace en refrescar()/abrirRevision(). */
-            habilitarTipos(true);
-            pintarCampos();
-            pintarHistorial(eq.maestro.bomba);
-            pintarUltimo(eq);
-            refrescar();
-        }).catch(function (err) {
-            msgBuscar("error", "No se pudo consultar la ubicación del equipo: "
-                + ((err && err.message) || err) + ". Reintenta.");
-        });
-    }
-
-    function cambiarEquipo() {
-        limpiarSeleccion();
-        var caja = $("#rm-buscar-caja"), cam = $("#rm-cambiar"), inp = $("#rm-buscar-txt");
-        if (caja) caja.hidden = false;
-        if (cam) cam.hidden = true;
-        $$("#rm-tipos .rm-tipo").forEach(function (b) { b.setAttribute("aria-pressed", "false"); });
-        habilitarTipos(false);
-        pintarFicha();
-        pintarCampos();
-        pintarUltimo(null);
-        var hist = $("#rm-historial"); if (hist) hist.hidden = true;
-        refrescar();
-        if (inp) { inp.value = ""; try { inp.focus(); } catch (e) { /* noop */ } }
-    }
-
-    /* Reabre la vista tras confirmar: se limpia el destino y se refresca el
-       equipo con su nueva ubicación leída de SharePoint. */
-    function reiniciarTras() {
-        ui.categoria = "";
-        ui.resumen = null;
+    /* ---------- Selección de operación ---------- */
+    function seleccionarAccion(id) {
+        if (!ui.equipo || !ui.equipo.maestro) return;
+        var acc = (ui.equipo.acciones || []).filter(function (a) { return a.id === id; })[0];
+        if (!acc) return;
+        ui.accion = id;
+        ui.destinoCategoria = "";
         ui.claveIdempotencia = "";
+        ui.resumen = null;
+        $$("#rm-acciones .rm-accion").forEach(function (b) {
+            b.setAttribute("aria-pressed", b.getAttribute("data-accion") === id ? "true" : "false");
+        });
         $$("#rm-tipos .rm-tipo").forEach(function (b) { b.setAttribute("aria-pressed", "false"); });
-        pintarCampos();
-        var obs = $("#rm-obs"); if (obs) obs.value = "";
+        pintarCamposOperacion();
         refrescar();
     }
 
     function seleccionarCategoria(catId) {
-        if (!ui.equipo) return;
-        ui.categoria = catId;
+        if (!ui.equipo || !ui.accion) return;
+        ui.destinoCategoria = catId;
         ui.claveIdempotencia = "";
         ui.resumen = null;
         $$("#rm-tipos .rm-tipo").forEach(function (b) {
             b.setAttribute("aria-pressed", b.getAttribute("data-cat-id") === catId ? "true" : "false");
         });
-        /* Al cambiar de categoría se limpian las selecciones dependientes. */
         $$("#rm-fields select").forEach(function (s) { if (s.options.length) s.value = ""; });
         var bi = $("#rm-bodega-int"); if (bi) bi.value = "";
-        pintarCampos();
+        pintarCamposOperacion();
         refrescar();
     }
 
     /* ---------- Último movimiento e historial ---------- */
-    function pintarUltimo(eq) {
-        var box = $("#rm-ultimo"), txtEl = $("#rm-ultimo-txt"), btn = $("#rm-ver-hist");
+    function pintarUltimo(m) {
+        var box = $("#rm-ultimo"), t = $("#rm-ultimo-txt");
         if (!box) return;
-        var m = eq && eq.maestro;
-        var fecha = m && m.fechaMovimiento;
-        var accion = m && m.ultimaAccion;
-        if (!fecha) { box.hidden = true; return; }
+        if (!m || !txt(m.fechaMovimiento)) { box.hidden = true; return; }
         box.hidden = false;
-        var nominal = "";
-        if (accion === "C") nominal = "Instalación";
-        else if (accion === "D") nominal = "Retiro";
-        if (txtEl) {
-            txtEl.textContent = "Último movimiento" + (nominal ? " (" + nominal + ")" : "")
-                + ": " + textoColombia(fecha);
-        }
-        if (btn) {
-            var hay = !!(eq && eq.maestro && eq.maestro.bomba);
-            btn.hidden = !hay;
-        }
+        if (t) t.textContent = "Último movimiento: " + textoColombia(m.fechaMovimiento);
     }
 
     function pintarHistorial(bomba) {
@@ -851,45 +888,71 @@
                     + (f.Resultado ? " · Estado: " + esc(f.Resultado) : "")
                     + "</div></div>";
             }).join("");
-        }).catch(function () { sec.hidden = true; /* el historial queda oculto */ });
+        }).catch(function () { sec.hidden = true; });
     }
 
-    /* ---------- Revisión (paso 3) ---------- */
+    /* ---------- Revisión ---------- */
     function abrirRevision() {
-        var v = leerDestino();
-        var iso = isoFecha();
-        if (!ui.equipo || !v.ok || !iso) { refrescar(); return false; }
-        if (ui.equipo.tieneUbicacion && U.ubicacionIgual(ui.origen, v.ubicacion)) { refrescar(); return false; }
-        if (bloqueoAsignacionInicial()) { refrescar(); return false; }
-        if (!guardadoHabilitado()) { refrescar(); return false; }
+        if (!ui.equipo || !ui.accion) { refrescar(); return; }
+        var cmd = armarComando();
+        if (!cmd) { refrescar(); return; }
+        MC.previsualizar(cmd).then(function (pv) {
+            if (!pv.ok) {
+                refrescar();
+                var av = $("#rm-aviso");
+                if (av) {
+                    av.hidden = false;
+                    av.className = "rm-aviso is-error";
+                    av.textContent = pv.errores[0] || "El comando no es válido.";
+                }
+                return;
+            }
+            ui.claveIdempotencia = cmd.claveIdempotencia = pv.claveIdempotencia;
+            ui.resumen = { comando: cmd, previsualizacion: pv };
+            pintarDialogo(cmd, pv);
+            var dlg = $("#rm-dlg");
+            if (dlg && dlg.showModal) {
+                try { dlg.showModal(); } catch (e) { dlg.setAttribute("open", ""); }
+            }
+            marcarPaso(2);
+        }).catch(function (err) {
+            var av = $("#rm-aviso");
+            if (av) {
+                av.hidden = false;
+                av.className = "rm-aviso is-error";
+                av.textContent = "No se pudo validar la operación: " + ((err && err.message) || err);
+            }
+        });
+    }
 
-        ui.resumen = { ubicacion: v.ubicacion, iso: iso };
-        if (!ui.claveIdempotencia) {
-            ui.claveIdempotencia = U.claveIdempotencia(ui.equipo.maestro.bomba, v.ubicacion, iso);
-        }
-        var esInicial = !ui.equipo.tieneUbicacion;
-        var dlg = $("#rm-dlg");
+    function pintarDialogo(cmd, pv) {
+        var acc = accionActual();
         var tit = $("#rm-dlg-tit"), sub = $("#rm-dlg-sub"), ruta = $("#rm-dlg-route"),
-            obs = $("#rm-dlg-obs"), msg = $("#rm-dlg-msg"), btn = $("#rm-dlg-confirmar");
-        if (tit) tit.textContent = esInicial ? "Registrar asignación inicial" : "Registrar traslado";
-        if (sub) sub.textContent = ui.equipo.maestro.bomba + " · " + tipoActivo(ui.equipo.maestro)
-            + " · " + textoColombia(iso);
+            obs = $("#rm-dlg-obs"), efectos = $("#rm-dlg-efectos"), msg = $("#rm-dlg-msg"),
+            btn = $("#rm-dlg-confirmar");
+        if (tit) tit.textContent = acc ? acc.texto : "Confirmar movimiento";
+        if (sub) sub.textContent = ui.equipo.maestro.codigo + " · "
+            + tipoActivo(ui.equipo.maestro) + " · "
+            + textoColombia(cmd.fechaEfectiva);
         if (ruta) {
+            var destino = textoDestino();
             ruta.innerHTML = "<div style='font-size:13px;color:#52697e'>Origen</div>"
                 + "<div style='font-weight:650;margin-bottom:10px'>" + esc(textoOrigen()) + "</div>"
                 + "<div style='font-size:13px;color:#52697e'>Destino</div>"
-                + "<div style='font-weight:650;color:#007970'>" + esc(v.ubicacion.texto) + "</div>";
+                + "<div style='font-weight:650;color:#007970'>" + esc(destino) + "</div>";
         }
-        var o = txt(($("#rm-obs") || {}).value || "");
+        var o = txt(cmd.observaciones);
         if (obs) {
             if (o) { obs.hidden = false; obs.textContent = "Observaciones: " + o; }
             else { obs.hidden = true; obs.textContent = ""; }
         }
+        if (efectos) {
+            efectos.innerHTML = (pv.efectos || []).map(function (t) {
+                return "<div class='rm-efecto'>· " + esc(t) + "</div>";
+            }).join("");
+        }
         if (msg) { msg.hidden = true; msg.textContent = ""; }
         if (btn) { btn.disabled = false; btn.removeAttribute("aria-busy"); }
-        marcarPaso(2);
-        if (dlg && dlg.showModal) { try { dlg.showModal(); } catch (e) { dlg.setAttribute("open", ""); } }
-        return true;
     }
 
     function cerrarRevision() {
@@ -908,47 +971,35 @@
         el.textContent = texto;
     }
 
+    /* ---------- Confirmación ------------------------------------------- */
     function confirmar() {
         if (ui.guardando) return;
-        if (!guardadoHabilitado()) return;
-        if (!ui.resumen) return;
+        if (!ui.resumen || !guardadoHabilitado()) return;
         ui.guardando = true;
         var btn = $("#rm-dlg-confirmar");
         if (btn) { btn.disabled = true; btn.setAttribute("aria-busy", "true"); }
         msgDialogo("");
 
-        var b = ui.resumen.ubicacion;
-        var entrada = {
-            bomba: ui.equipo.maestro.bomba,
-            ubicacion: b,
-            fechaHora: ui.resumen.iso,
-            usuario: ui.usuario || "Usuario de la sesión",
-            observaciones: txt(($("#rm-obs") || {}).value || ""),
-            claveIdempotencia: ui.claveIdempotencia,
-            antes: ui.equipo.asignacion || null,
-            origenPosicionClave: (ui.equipo.asignacion && ui.equipo.asignacion.posicionClave) || ""
-        };
-
-        U.guardarMovimiento(entrada).then(function (r) {
+        var cmd = ui.resumen.comando;
+        MC.confirmar(cmd, ui.permiso).then(function (r) {
             ui.guardando = false;
             if (btn) { btn.disabled = false; btn.removeAttribute("aria-busy"); }
             if (!r || !r.ok) {
-                msgDialogo((r && r.error) || "No se pudo guardar el movimiento. No se registró nada.");
-                return;
-            }
-            if (r.repetido) {
-                msgDialogo("");
-                cerrarRevision();
-                msgBuscar("ok", "Este movimiento ya estaba registrado; no se duplicó.");
+                msgDialogo((r && r.error) || "No se pudo guardar el movimiento.");
                 return;
             }
             msgDialogo("");
             cerrarRevision();
-            U.invalidar();
-            var codigo = ui.equipo.maestro.bomba;
+            var codigo = ui.equipo.maestro.codigo;
+            ui.accion = "";
+            ui.destinoCategoria = "";
+            ui.resumen = null;
+            ui.claveIdempotencia = "";
+            var obs = $("#rm-obs"); if (obs) obs.value = "";
             return seleccionarEquipo(codigo).then(function () {
-                reiniciarTras();
-                msgBuscar("ok", "Movimiento confirmado y verificado por relectura.");
+                msgBuscar("ok", r.repetido
+                    ? "Este movimiento ya estaba registrado; no se duplicó."
+                    : "Movimiento confirmado y verificado por relectura.");
             });
         }).catch(function (err) {
             ui.guardando = false;
@@ -961,7 +1012,9 @@
     function init() {
         U = root.UbicacionFisica;
         api = root.SPApi;
-        if (!U || !api) {
+        MC = root.MovimientoComandos;
+        SE = root.SituacionEquipo;
+        if (!U || !api || !MC || !SE) {
             msgBuscar("error", "No se cargó la capa de datos. Recarga la página.");
             return;
         }
@@ -970,10 +1023,8 @@
         if (fecha) fecha.value = ahoraBogotaLocalInput();
 
         renderTipos();
-        habilitarTipos(false);
         marcarPaso(0);
 
-        /* Permisos + esquema + catálogos reales */
         Promise.resolve()
             .then(function () { return resolverPermiso(); })
             .then(function () { return comprobarEsquema(); })
@@ -984,12 +1035,11 @@
                 refrescar();
             })
             .catch(function (err) {
-                msgBuscar("error", "No se pudieron leer los catálogos de SharePoint: "
+                msgBuscar("error", "No se pudieron leer los catálogos: "
                     + ((err && err.message) || err) + ". Reintenta.");
                 refrescar();
             });
 
-        /* Buscador */
         var btnBuscar = $("#rm-buscar-btn");
         if (btnBuscar) btnBuscar.addEventListener("click", buscar);
         var inp = $("#rm-buscar-txt");
@@ -1009,65 +1059,90 @@
         var cam = $("#rm-cambiar");
         if (cam) cam.addEventListener("click", cambiarEquipo);
 
-        /* Tarjetas de categoría */
+        var acciones = $("#rm-acciones");
+        if (acciones) {
+            acciones.addEventListener("click", function (ev) {
+                var b = ev.target.closest("[data-accion]");
+                if (!b) return;
+                seleccionarAccion(b.getAttribute("data-accion"));
+            });
+        }
         var tipos = $("#rm-tipos");
         if (tipos) {
             tipos.addEventListener("click", function (ev) {
                 var b = ev.target.closest(".rm-tipo");
                 if (!b) return;
-                if (b.getAttribute("aria-disabled") === "true") return;
                 seleccionarCategoria(b.getAttribute("data-cat-id"));
             });
         }
 
-        /* Cascada de estación */
+        /* Cascada de estación para destinos de seis categorías */
         var sTajo = $("#rm-tajo");
         if (sTajo) sTajo.addEventListener("change", function () {
-            llenarEstacion(catalogoDe("estacion"), false); refrescar();
+            var rows = catalogoDe("estacion").filter(function (p) {
+                return txt(p.tajo) === txt(sTajo.value);
+            });
+            opcionesSelect($("#rm-linea"), unicos(rows.map(function (p) { return p.lineaId; })),
+                "Selecciona línea…");
+            $("#rm-nivel").innerHTML = "<option value=''>Selecciona línea primero</option>";
+            $("#rm-posicion").innerHTML = "<option value=''>Selecciona nivel primero</option>";
+            refrescar();
         });
         var sLinea = $("#rm-linea");
         if (sLinea) sLinea.addEventListener("change", function () {
-            llenarNiveles(catalogoDe("estacion"), false);
+            var rows = catalogoDe("estacion").filter(function (p) {
+                return txt(p.tajo) === txt(sTajo.value) && txt(p.lineaId) === txt(sLinea.value);
+            });
+            opcionesSelect($("#rm-nivel"), unicos(rows.map(function (p) { return p.nivel; })),
+                "Selecciona nivel…");
+            $("#rm-posicion").innerHTML = "<option value=''>Selecciona nivel primero</option>";
             refrescar();
         });
         var sNivel = $("#rm-nivel");
         if (sNivel) sNivel.addEventListener("change", function () {
-            llenarPosicionesDeCascada(catalogoDe("estacion"));
+            var rows = catalogoDe("estacion").filter(function (p) {
+                return txt(p.tajo) === txt(sTajo.value)
+                    && txt(p.lineaId) === txt(sLinea.value)
+                    && txt(p.nivel) === txt(sNivel.value);
+            });
+            var html = "<option value=''>Selecciona posición o estación…</option>";
+            rows.forEach(function (p, i) {
+                var et = p.clavePosicion
+                    ? p.clavePosicion + (p.estacionBombeo ? " · " + p.estacionBombeo : "")
+                        + (p.nombre ? " · " + p.nombre : "")
+                    : (p.nombre || ("Posición " + (i + 1)));
+                html += "<option value='" + esc(p.clavePosicion || ("N-" + i)) + "'"
+                    + " data-clave='" + esc(p.clavePosicion) + "'"
+                    + " data-eb='" + esc(p.estacionBombeo) + "'"
+                    + " data-nombre='" + esc(p.nombre) + "'"
+                    + " data-tajo='" + esc(p.tajo) + "'"
+                    + " data-linea='" + esc(p.lineaId) + "'"
+                    + " data-nivel='" + esc(p.nivel) + "'"
+                    + ">" + esc(et) + "</option>";
+            });
+            $("#rm-posicion").innerHTML = html;
             refrescar();
         });
-        var sPos = $("#rm-posicion");
-        if (sPos) sPos.addEventListener("change", refrescar);
 
-        /* Resto de campos */
-        $$("#rm-fields select, #rm-fields input, #rm-memo").forEach(function (el) {
-            if (el.id === "rm-tajo" || el.id === "rm-linea" || el.id === "rm-nivel" ||
-                el.id === "rm-posicion" || el.id === "rm-responsable") return;
-            el.addEventListener("change", refrescar);
-        });
+        $$("#rm-fields select, #rm-fields input, #rm-memo, #rm-acciones")
+            .forEach(function (el) {
+                if (el.id === "rm-tajo" || el.id === "rm-linea" || el.id === "rm-nivel") return;
+                el.addEventListener("change", refrescar);
+            });
         var obs = $("#rm-obs");
         if (obs) obs.addEventListener("input", refrescar);
-        if (fecha) { fecha.addEventListener("change", refrescar); fecha.addEventListener("input", refrescar); }
+        if (fecha) {
+            fecha.addEventListener("change", refrescar);
+            fecha.addEventListener("input", refrescar);
+        }
 
-        var verHist = $("#rm-ver-hist");
-        if (verHist) verHist.addEventListener("click", function () {
-            var sec = $("#rm-historial");
-            if (!sec) return;
-            sec.hidden = !sec.hidden;
-            if (!sec.hidden && sec.scrollIntoView) {
-                try { sec.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
-                catch (e) { sec.scrollIntoView(); }
-            }
-        });
-
-        /* Diálogo */
         var rev = $("#rm-revisar");
-        if (rev) rev.addEventListener("click", function () { abrirRevision(); });
+        if (rev) rev.addEventListener("click", abrirRevision);
         var dEdit = $("#rm-dlg-editar");
         if (dEdit) dEdit.addEventListener("click", cerrarRevision);
         var dCanc = $("#rm-dlg-cancelar");
         if (dCanc) dCanc.addEventListener("click", function () {
             ui.resumen = null;
-            ui.claveIdempotencia = "";
             cerrarRevision();
             marcarPaso(1);
         });
@@ -1077,6 +1152,61 @@
         if (dConf) dConf.addEventListener("click", confirmar);
         var dlg = $("#rm-dlg");
         if (dlg) dlg.addEventListener("cancel", function () { marcarPaso(1); });
+
+        var verHist = $("#rm-ver-hist");
+        if (verHist) verHist.addEventListener("click", function () {
+            var sec = $("#rm-historial");
+            if (!sec) return;
+            sec.hidden = !sec.hidden;
+        });
+
+        /* Enlace profundo desde «Reportar cambio de estado»:
+           ?bomba=<código>&tajo=…&retorno=…
+           La vista revalida el equipo y los permisos; nunca ejecuta una acción
+           por abrir la URL. El retorno se conserva en «Volver al selector». */
+        var q = paramsUrl();
+        var retorno = txt(q.retorno);
+        if (retorno) {
+            var volver = $("#rm-volver");
+            if (volver) {
+                volver.setAttribute("href", retorno);
+                volver.setAttribute("data-rm-retorno", retorno);
+            }
+        }
+        var bombaUrl = txt(q.bomba);
+        if (bombaUrl) {
+            Promise.resolve()
+                .then(function () { return new Promise(function (res) { setTimeout(res, 0); }); })
+                .then(function () { return seleccionarEquipo(bombaUrl); })
+                .then(function () {
+                    if (txt(q.tajo)) {
+                        var av = $("#rm-aviso");
+                        if (av && !ui.equipo) {
+                            av.hidden = false;
+                            av.className = "rm-aviso is-error";
+                            av.textContent = "La bomba " + bombaUrl + " no está en el inventario maestro.";
+                        }
+                    }
+                });
+        }
+    }
+
+    /* Lee los parámetros de la URL sin depender de la ruta ni del hash. */
+    function paramsUrl() {
+        var out = {};
+        try {
+            var s = String((root.location && root.location.search) || "");
+            if (s.charAt(0) === "?") s = s.slice(1);
+            s.split("&").forEach(function (par) {
+                if (!par) return;
+                var i = par.indexOf("=");
+                var k = i === -1 ? par : par.slice(0, i);
+                var v = i === -1 ? "" : par.slice(i + 1);
+                try { out[decodeURIComponent(k).toLowerCase()] = decodeURIComponent(v.replace(/\+/g, " ")); }
+                catch (e) { out[k.toLowerCase()] = v; }
+            });
+        } catch (e) { /* noop */ }
+        return out;
     }
 
     if (document.readyState === "loading") {
@@ -1085,13 +1215,14 @@
         init();
     }
 
-    /* API mínima para pruebas locales. */
     root.ReportarMovimiento = {
         seleccionarEquipo: seleccionarEquipo,
+        seleccionarAccion: seleccionarAccion,
         seleccionarCategoria: seleccionarCategoria,
         abrirRevision: abrirRevision,
         confirmar: confirmar,
         leerDestino: leerDestino,
+        armarComando: armarComando,
         refrescar: refrescar,
         _ui: function () { return ui; }
     };

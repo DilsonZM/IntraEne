@@ -10018,6 +10018,10 @@
             + '  </div>'
             + '  <div class="rd-modal-pie">'
             + '    <button type="button" class="rd-btn rd-btn-secundario" data-rd-cerrar>Cancelar</button>'
+            + (puedeGestionarMontajeAhora()
+                ? '<button type="button" class="rd-btn rd-btn-secundario" data-rd-gestionar-movimiento>'
+                    + '<i class="fas fa-exchange-alt" aria-hidden="true"></i> Gestionar movimiento</button>'
+                : "")
             + (puedeReportar
                 ? '<button type="button" class="rd-btn rd-btn-primario" data-rd-enviar-estado>'
                     + '<i class="fas fa-paper-plane" aria-hidden="true"></i> Enviar estado</button>'
@@ -10076,6 +10080,12 @@
                 return;
             }
             if (ev.target.closest("[data-rd-cerrar]")) { cerrarModalEstado(); return; }
+            /* v17.57 · Enlace secundario a «Reportar movimiento» con el equipo
+               preseleccionado. NO ejecuta nada: sólo navega. */
+            if (ev.target.closest("[data-rd-gestionar-movimiento]")) {
+                irAGestionarMovimiento(b);
+                return;
+            }
             if (ev.target.closest("[data-rd-enviar-estado]")) {
                 /* BLOQUEO POR COMISIONAMIENTO (v15.98). Se revalida AQUÍ, en
                    el único camino al POST, y no solo al pintar el aviso: si
@@ -10130,6 +10140,25 @@
         return permisos.cargado === true && !permisos.soloVista
             && permisos.puedeGestionarMontajeYDesmontaje === true
             && permisos.escrituraGlobal !== false && tajoPermitido(estado.tajo);
+    }
+
+    /* v17.57 · Enlace secundario «Gestionar movimiento».
+       Abre Reportar-Movimiento.aspx con la bomba preseleccionada y conserva
+       el retorno al tajo/vista. No ejecuta NINGUNA acción: la vista revalida
+       equipo y permisos y pide confirmación explícita. */
+    function irAGestionarMovimiento(b) {
+        if (!b || !b.codigo) return;
+        if (!puedeGestionarMontajeAhora()) {
+            mostrarToast("Tu rol no tiene permiso para gestionar movimientos.", "error");
+            return;
+        }
+        var tajo = String(estado.tajo || "").trim();
+        var url = "Reportar-Movimiento.aspx?bomba=" + encodeURIComponent(b.codigo)
+            + (tajo ? "&tajo=" + encodeURIComponent(tajo) : "")
+            + "&retorno=" + encodeURIComponent("Registro-Diario.aspx?modo=estado"
+                + (tajo ? "&tajo=" + encodeURIComponent(tajo) : ""));
+        cerrarModalEstado();
+        window.location.href = url;
     }
 
     function abrirAccionesMontaje(b) {
@@ -11261,9 +11290,11 @@
         /* En modo «estado» el modal es otro: compacto, sin horas, sin turno
            y sin panel 3D. Se delega antes de construir el formulario largo. */
         if (estado.modo === "estado") {
-            /* Con permiso de montaje/desmontaje se ofrece el selector de
-               acciones; SIN permiso se conserva exactamente el flujo actual. */
-            if (puedeGestionarMontajeAhora()) { abrirAccionesMontaje(b); return; }
+            /* v17.57: al tocar la bomba se abre DIRECTO el formulario de
+               estado. Las operaciones de montaje/desmontaje/reemplazo se
+               gestionan en «Reportar movimiento», que se ofrece como enlace
+               secundario («Gestionar movimiento») sólo a quien tiene permiso.
+               Se elimina el selector intermedio de acciones. */
             abrirModalEstado(b); return;
         }
 

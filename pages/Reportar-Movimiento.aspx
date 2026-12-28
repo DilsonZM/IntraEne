@@ -9,17 +9,25 @@
 
     <link rel="stylesheet" href="../lib/fontawesome/all.css">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=17.56" rel="stylesheet">
-    <link href="../css/reportar-movimiento.css?v=17.56" rel="stylesheet">
+    <link href="../css/energia.css?v=17.57" rel="stylesheet">
+    <link href="../css/reportar-movimiento.css?v=17.57" rel="stylesheet">
 
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
     <link rel="alternate icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.56">
+    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.57">
 
-    <script src="../js/config.js?v=17.56"></script>
-    <script src="../js/env.js?v=17.56"></script>
-    <script src="../js/sharepoint-api.js?v=17.56"></script>
-    <script src="../js/ubicacion-fisica.js?v=17.56"></script>
+    <script src="../js/config.js?v=17.57"></script>
+    <script src="../js/env.js?v=17.57"></script>
+    <!-- ORDEN IMPORTANTE: montaje-core y montaje-repo se declaran ANTES de
+         sharepoint-api; éste construye `SPApi.montajeRepo` en su carga
+         (`MontajeRepo.crear(...)`). Al revés quedaría null y el motor de
+         montaje no podría reservar ni escribir. -->
+    <script src="../js/montaje-core.js?v=17.57"></script>
+    <script src="../js/montaje-repo.js?v=17.57"></script>
+    <script src="../js/sharepoint-api.js?v=17.57"></script>
+    <script src="../js/situacion-equipo.js?v=17.57"></script>
+    <script src="../js/movimiento-comandos.js?v=17.57"></script>
+    <script src="../js/ubicacion-fisica.js?v=17.57"></script>
 </head>
 <body class="rm-body">
 
@@ -53,12 +61,12 @@
         <div class="rm-heading">
             <div>
                 <h1 class="rm-titulo">Reportar movimiento</h1>
-                <p class="rm-sub">Registra la ubicación inicial de un equipo o su traslado.</p>
+                <p class="rm-sub">Verifica el equipo, la ubicación y la operación antes de confirmar.</p>
             </div>
             <ol class="rm-pasos" id="rm-pasos" aria-label="Pasos del registro">
                 <li class="rm-paso is-now" data-paso="0"><i>1</i>Equipo</li>
                 <b aria-hidden="true"></b>
-                <li class="rm-paso" data-paso="1"><i>2</i>Destino</li>
+                <li class="rm-paso" data-paso="1"><i>2</i>Operación</li>
                 <b aria-hidden="true"></b>
                 <li class="rm-paso" data-paso="2"><i>3</i>Revisión</li>
             </ol>
@@ -90,7 +98,7 @@
                             <path d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM15 15l6 6"/>
                         </svg>
                         <input class="rm-buscar-input" type="search" id="rm-buscar-txt"
-                               placeholder="Código o nombre" autocomplete="off"
+                               placeholder="Código o nombre de la bomba" autocomplete="off"
                                autocapitalize="off" spellcheck="false"
                                aria-describedby="rm-buscar-msg">
                     </label>
@@ -100,83 +108,115 @@
                 <p class="rm-msg is-info" id="rm-buscar-msg" role="status" aria-live="polite" hidden></p>
                 <div class="rm-resultados" id="rm-resultados" hidden></div>
 
-                <!-- Ficha del equipo seleccionado -->
+                <!-- FICHA DE SITUACIÓN DEL EQUIPO -->
                 <div class="rm-aviso is-info" id="rm-eq-ficha" hidden>
-                    <div>
+                    <div class="rm-ficha-linea">
                         <strong data-rm-eq-cod></strong>
                         <span data-rm-eq-tipo></span>
-                        <div><small data-rm-eq-ubic></small></div>
+                        <span class="rm-chip" data-rm-eq-chip></span>
                     </div>
+                    <div><small data-rm-eq-ubic></small></div>
                 </div>
+                <p class="rm-aviso" id="rm-eq-det" hidden role="alert"></p>
 
                 <hr class="rm-rule">
 
-                <!-- PASO 2 · DESTINO -->
-                <h2 class="rm-h2">Tipo de ubicación</h2>
+                <!-- PASO 2 · OPERACIÓN -->
+                <h2 class="rm-h2">¿Qué operación vas a realizar?</h2>
                 <p class="rm-hint" id="rm-guia">Busca un equipo para comenzar.</p>
 
-                <div class="rm-tipos" id="rm-tipos" role="group" aria-label="Tipo de ubicación"></div>
-                <p class="rm-sinCat" id="rm-sinCat" hidden></p>
+                <div class="rm-acciones" id="rm-acciones" role="group" aria-label="Operaciones disponibles"
+                     hidden></div>
 
-                <!-- Campos del destino (se muestran según la categoría) -->
-                <div class="rm-fields" id="rm-fields">
-                    <!-- Estación de bombeo: cascada tajo/linea/nivel/posición -->
-                    <label class="rm-field" data-cat="estacion" hidden>
-                        <span>Tajo <span class="rm-req">*</span></span>
-                        <select id="rm-tajo" aria-required="true"></select>
-                    </label>
-                    <label class="rm-field" data-cat="estacion" hidden>
-                        <span>Línea <span class="rm-req">*</span></span>
-                        <select id="rm-linea" aria-required="true"></select>
-                    </label>
-                    <label class="rm-field" data-cat="estacion" hidden>
-                        <span>Nivel <span class="rm-req">*</span></span>
-                        <select id="rm-nivel" aria-required="true"></select>
-                    </label>
-                    <label class="rm-field" data-cat="estacion" hidden>
-                        <span>Posición o estación <span class="rm-req">*</span></span>
-                        <select id="rm-posicion" aria-required="true"></select>
-                        <small class="rm-sin" id="rm-pos-sin" hidden></small>
-                    </label>
+                <!-- Bloque de la operación (se muestra según la acción elegida) -->
+                <div id="rm-bloque-operacion" hidden>
 
-                    <!-- Talleres, patio y bodega: catálogo del maestro -->
-                    <label class="rm-field" data-cat="taller-bombas" hidden>
-                        <span data-rm-label-inst>Taller o sede de bombas <span class="rm-req">*</span></span>
-                        <select id="rm-inst-taller-bombas" aria-required="true"></select>
-                        <small class="rm-sin" id="rm-sin-taller-bombas" hidden>Sin ubicaciones configuradas</small>
-                    </label>
-                    <label class="rm-field" data-cat="taller-recon" hidden>
-                        <span>Taller de reconstrucción <span class="rm-req">*</span></span>
-                        <select id="rm-inst-taller-recon" aria-required="true"></select>
-                        <small class="rm-sin" id="rm-sin-taller-recon" hidden>Sin ubicaciones configuradas</small>
-                    </label>
-                    <label class="rm-field" data-cat="patio" hidden>
-                        <span>Patio y sector aplicable <span class="rm-req">*</span></span>
-                        <select id="rm-inst-patio" aria-required="true"></select>
-                        <small class="rm-sin" id="rm-sin-patio" hidden>Sin ubicaciones configuradas</small>
-                    </label>
-                    <label class="rm-field" data-cat="bodega" hidden>
-                        <span>Bodega <span class="rm-req">*</span></span>
-                        <select id="rm-inst-bodega" aria-required="true"></select>
-                        <small class="rm-sin" id="rm-sin-bodega" hidden>Sin ubicaciones configuradas</small>
-                    </label>
-                    <label class="rm-field" data-cat="bodega" hidden>
-                        <span>Ubicación interna <em class="rm-opc">(opcional)</em></span>
-                        <input type="text" id="rm-bodega-int" maxlength="60"
-                               placeholder="Estante, zona o pasillo" autocomplete="off">
-                    </label>
+                    <!-- Campos de estación: Fitment y Traslado entre estaciones -->
+                    <div class="rm-fields" id="rm-fields-vacante" hidden style="margin-top:16px;">
+                        <label class="rm-field">
+                            <span>Posición de destino <span class="rm-req">*</span></span>
+                            <select id="rm-posicion-destino" aria-required="true"></select>
+                        </label>
+                    </div>
 
-                    <!-- Mina: zona/tajo + referencia física (catálogos reales) -->
-                    <label class="rm-field" data-cat="mina" hidden>
-                        <span>Zona o tajo <span class="rm-req">*</span></span>
-                        <select id="rm-mina-zona" aria-required="true"></select>
-                        <small class="rm-sin" id="rm-sin-mina-zona" hidden>Sin ubicaciones configuradas</small>
-                    </label>
-                    <label class="rm-field" data-cat="mina" hidden>
-                        <span>Punto de referencia <span class="rm-req">*</span></span>
-                        <select id="rm-mina-ref" aria-required="true"></select>
-                        <small class="rm-sin" id="rm-sin-mina-ref" hidden>Sin ubicaciones configuradas</small>
-                    </label>
+                    <!-- Destino físico: seis categorías -->
+                    <div class="rm-tipos-slot" id="rm-tipos-slot" hidden>
+                        <h3 class="rm-h3">Tipo de ubicación</h3>
+                        <div class="rm-tipos" id="rm-tipos" role="group"
+                             aria-label="Tipo de ubicación"></div>
+                    </div>
+                    <p class="rm-sinCat" id="rm-sinCat" hidden></p>
+
+                    <!-- Campos del destino (se muestran según la categoría) -->
+                    <div class="rm-fields" id="rm-fields">
+                        <label class="rm-field" data-cat="estacion" hidden>
+                            <span>Tajo <span class="rm-req">*</span></span>
+                            <select id="rm-tajo" aria-required="true"></select>
+                        </label>
+                        <label class="rm-field" data-cat="estacion" hidden>
+                            <span>Línea <span class="rm-req">*</span></span>
+                            <select id="rm-linea" aria-required="true"></select>
+                        </label>
+                        <label class="rm-field" data-cat="estacion" hidden>
+                            <span>Nivel <span class="rm-req">*</span></span>
+                            <select id="rm-nivel" aria-required="true"></select>
+                        </label>
+                        <label class="rm-field" data-cat="estacion" hidden>
+                            <span>Posición o estación <span class="rm-req">*</span></span>
+                            <select id="rm-posicion" aria-required="true"></select>
+                        </label>
+
+                        <label class="rm-field" data-cat="taller-bombas" hidden>
+                            <span>Taller o sede de bombas <span class="rm-req">*</span></span>
+                            <select id="rm-inst-taller-bombas" aria-required="true"></select>
+                        </label>
+                        <label class="rm-field" data-cat="taller-recon" hidden>
+                            <span>Taller de reconstrucción <span class="rm-req">*</span></span>
+                            <select id="rm-inst-taller-recon" aria-required="true"></select>
+                        </label>
+                        <label class="rm-field" data-cat="patio" hidden>
+                            <span>Patio y sector aplicable <span class="rm-req">*</span></span>
+                            <select id="rm-inst-patio" aria-required="true"></select>
+                        </label>
+                        <label class="rm-field" data-cat="bodega" hidden>
+                            <span>Bodega <span class="rm-req">*</span></span>
+                            <select id="rm-inst-bodega" aria-required="true"></select>
+                        </label>
+                        <label class="rm-field" data-cat="bodega" hidden>
+                            <span>Ubicación interna <em class="rm-opc">(opcional)</em></span>
+                            <input type="text" id="rm-bodega-int" maxlength="60"
+                                   placeholder="Estante, zona o pasillo" autocomplete="off">
+                        </label>
+                        <label class="rm-field" data-cat="mina" hidden>
+                            <span>Zona o tajo <span class="rm-req">*</span></span>
+                            <select id="rm-mina-zona" aria-required="true"></select>
+                        </label>
+                        <label class="rm-field" data-cat="mina" hidden>
+                            <span>Punto de referencia <span class="rm-req">*</span></span>
+                            <select id="rm-mina-ref" aria-required="true"></select>
+                        </label>
+                    </div>
+
+                    <!-- Bomba entrante (sólo Reemplazo) -->
+                    <div id="rm-bloque-entrante" hidden style="margin-top:16px;">
+                        <label class="rm-field">
+                            <span>Bomba entrante <span class="rm-req">*</span></span>
+                            <select id="rm-entrante" aria-required="true"></select>
+                        </label>
+                    </div>
+
+                    <!-- Condición de retiro (Defitment / Reemplazo) -->
+                    <div class="rm-fields" id="rm-bloque-condicion" hidden style="margin-top:16px;">
+                        <label class="rm-field">
+                            <span>Condición de retiro <span class="rm-req">*</span></span>
+                            <select id="rm-condicion" aria-required="true"></select>
+                        </label>
+                        <label class="rm-field">
+                            <span>Motivo <em class="rm-opc">(opcional)</em></span>
+                            <input type="text" id="rm-motivo" maxlength="120"
+                                   placeholder="Motivo del retiro" autocomplete="off">
+                        </label>
+                    </div>
                 </div>
 
                 <!-- Fecha y hora del movimiento (hora de Colombia) -->
@@ -206,8 +246,7 @@
             </div>
 
             <!-- ====================================================
-                 RESUMEN (derecha en PC/tablet horizontal; debajo en
-                 tablet vertical y móvil)
+                 RESUMEN
                  ==================================================== -->
             <aside class="rm-card is-resumen" aria-label="Resumen del movimiento">
                 <h2 class="rm-resumen-tit">Resumen del movimiento</h2>
@@ -236,11 +275,7 @@
 
                 <div style="margin-top:12px;">
                     <span class="rm-chip is-inicial" id="rm-res-op" hidden>
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-                             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M12 5v14M5 12h14"/>
-                        </svg>
-                        <span id="rm-res-op-txt">Asignación inicial</span>
+                        <span id="rm-res-op-txt">Selecciona una operación</span>
                     </span>
                 </div>
 
@@ -264,7 +299,7 @@
                                 <circle cx="12" cy="9.5" r="3"/>
                             </svg>
                         </span>
-                        <span class="rm-parada-lbl">Nueva ubicación</span>
+                        <span class="rm-parada-lbl">Destino</span>
                         <b class="rm-parada-val" id="rm-res-destino">Por seleccionar</b>
                         <p class="rm-parada-sub" id="rm-res-destino-sub"></p>
                     </div>
@@ -315,7 +350,7 @@
             </aside>
         </div>
 
-        <!-- Historial de movimientos del equipo (se muestra a discreción) -->
+        <!-- Historial de movimientos del equipo -->
         <section class="rm-card" id="rm-historial" hidden style="margin-top:21px;padding:18px 22px;"
                  aria-labelledby="rm-hist-tit">
             <h2 class="rm-h2" id="rm-hist-tit">Historial de movimientos</h2>
@@ -329,18 +364,19 @@
                      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.6"/>
                 </svg>
-                <span data-rm-pie-nota>Uso interno · las ubicaciones provienen de SharePoint</span>
+                <span>Uso interno · las ubicaciones provienen de SharePoint</span>
             </div>
             <span>Gerencia de Activos Eléctricos</span>
         </footer>
     </main>
 
-    <!-- DIÁLOGO DE REVISIÓN (paso 3) -->
+    <!-- DIÁLOGO DE REVISIÓN -->
     <dialog class="rm-dlg" id="rm-dlg" aria-labelledby="rm-dlg-tit">
         <button type="button" class="rm-dlg-close" id="rm-dlg-cerrar" aria-label="Cerrar">×</button>
         <h2 id="rm-dlg-tit">Revisar movimiento</h2>
         <p class="rm-dlg-sub" id="rm-dlg-sub"></p>
         <div class="rm-dlg-route" id="rm-dlg-route"></div>
+        <div class="rm-dlg-efectos" id="rm-dlg-efectos"></div>
         <p class="rm-dlg-obs" id="rm-dlg-obs" hidden></p>
         <p class="rm-dlg-msg" id="rm-dlg-msg" hidden role="alert"></p>
         <div class="rm-dlg-acc">
@@ -350,6 +386,6 @@
         </div>
     </dialog>
 
-<script src="../js/reportar-movimiento.js?v=17.56"></script>
+<script src="../js/reportar-movimiento.js?v=17.57"></script>
 </body>
 </html>

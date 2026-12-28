@@ -9,11 +9,11 @@
 
     <link rel="stylesheet" href="../lib/fontawesome/all.css">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=17.56" rel="stylesheet">
+    <link href="../css/energia.css?v=17.57" rel="stylesheet">
 
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
     <link rel="alternate icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.56">
+    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.57">
 
     <meta name="application-name" content="Sistema de Bombeo">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -530,7 +530,7 @@
                     <!-- 6 · REPORTAR MOVIMIENTO: vista nueva de ubicación
                          física. Se oculta si el rol no gestiona movimientos. -->
                     <li data-ac-toggle="movimiento">
-                        <a class="ac-card" href="Reportar-Movimiento.aspx">
+                        <a class="ac-card" href="Reportar-Movimiento.v1756.aspx">
                             <span class="ac-card-sym" aria-hidden="true">
                                 <svg viewBox="0 0 24 24" width="26" height="26" fill="none"
                                      stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
@@ -561,9 +561,9 @@
         </footer>
     </div>
 
-    <script src="../js/config.js?v=17.56"></script>
-    <script src="../js/env.js?v=17.56"></script>
-    <script src="../js/sharepoint-api.js?v=17.56"></script>
-    <script src="../js/acceso-bombeo.js?v=17.56"></script>
+    <script src="../js/config.js?v=17.57"></script>
+    <script src="../js/env.js?v=17.57"></script>
+    <script src="../js/sharepoint-api.js?v=17.57"></script>
+    <script src="../js/acceso-bombeo.js?v=17.57"></script>
 </body>
 </html>
