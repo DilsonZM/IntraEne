@@ -213,7 +213,11 @@ const CONFIG = {
                se refleja aqui como control de despliegue, no de seguridad. */
             asignacionesBombas: "BomAsignacionesBombas",
             movimientosBombas: "BomMovimientosBombas",
-            movimientosIntentos: "BomMovimientosIntentos"
+            movimientosIntentos: "BomMovimientosIntentos",
+            /* Condición técnica del componente (v17.61). Lista creada el
+               2026-12-29. Append-only; ClaveIdempotencia es única en
+               SharePoint. NO es ubicación ni montaje ni estado operativo. */
+            eventosCondicion: "BomEventosCondicion"
         },
         /* ---------- MONTAJE / DESMONTAJE ----------
            Control de despliegue (no seguridad). `activo` se activa cuando

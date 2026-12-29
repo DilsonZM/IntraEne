@@ -9,178 +9,13 @@
 
     <link rel="stylesheet" href="../lib/fontawesome/all.css">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=17.60" rel="stylesheet">
+    <link href="../css/energia.css?v=17.61" rel="stylesheet">
+    <link href="../css/estado-activos.css?v=17.61" rel="stylesheet">
 
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
     <link rel="alternate icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.60">
     <meta name="apple-mobile-web-app-title" content="Estado de Activos">
     <meta name="apple-mobile-web-app-capable" content="yes">
-
-    <style>
-        .ea-body {
-            margin: 0;
-            min-height: 100dvh;
-            min-height: 100vh;
-            background: #F3F7F9;
-            font-family: "Segoe UI", Arial, sans-serif;
-            color: #132D43;
-            -webkit-font-smoothing: antialiased;
-        }
-        .ea-wrap {
-            width: 100%;
-            max-width: 1010px;
-            margin: 0 auto;
-            padding: 26px 16px 40px;
-        }
-        .ea-head {
-            display: flex;
-            align-items: flex-start;
-            justify-content: space-between;
-            gap: 14px;
-            flex-wrap: wrap;
-            margin-bottom: 20px;
-        }
-        .ea-marca {
-            margin: 0 0 4px;
-            font-size: 10.5px;
-            font-weight: 700;
-            letter-spacing: .08em;
-            text-transform: uppercase;
-            color: #00649e;
-        }
-        .ea-titulo {
-            margin: 0 0 6px;
-            font-size: 26px;
-            font-weight: 800;
-            line-height: 1.15;
-            letter-spacing: -.02em;
-        }
-        .ea-sub {
-            margin: 0;
-            font-size: 14px;
-            line-height: 1.45;
-            color: #4E677D;
-            max-width: 720px;
-        }
-        .ea-volver {
-            flex: 0 0 auto;
-            display: inline-flex;
-            align-items: center;
-            gap: 7px;
-            height: 34px;
-            padding: 0 12px;
-            border: 1px solid #D8E3EA;
-            border-radius: 10px;
-            background: #ffffff;
-            color: #132D43;
-            font-size: .76rem;
-            font-weight: 700;
-            text-decoration: none;
-            cursor: pointer;
-        }
-        .ea-volver:hover { background: #F3F7F9; }
-        .ea-volver:focus-visible { outline: 2px solid #00649E; outline-offset: 2px; }
-        .ea-volver i { color: #007C78; font-size: .72rem; }
-
-        .ea-badge {
-            display: inline-flex;
-            align-items: center;
-            gap: 7px;
-            padding: 6px 11px;
-            border-radius: 999px;
-            background: #FFF1CD;
-            color: #7A5B00;
-            font-size: 11.5px;
-            font-weight: 700;
-        }
-
-        .ea-card {
-            border: 1px solid #D8E3EA;
-            border-radius: 14px;
-            background: #ffffff;
-            box-shadow: 0 1px 3px rgba(15, 23, 42, .05);
-            padding: 18px;
-            margin-bottom: 16px;
-        }
-        .ea-card h2 {
-            margin: 0 0 4px;
-            font-size: 16px;
-            font-weight: 700;
-        }
-        .ea-card p {
-            margin: 0 0 4px;
-            font-size: 13px;
-            line-height: 1.5;
-            color: #4E677D;
-        }
-        .ea-sec {
-            list-style: none;
-            margin: 14px 0 0;
-            padding: 0;
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-            gap: 12px;
-        }
-        .ea-sec li {
-            display: flex;
-            gap: 12px;
-            padding: 14px;
-            border: 1px solid #EEF3F7;
-            border-radius: 12px;
-            background: #FBFDFE;
-            min-width: 0;
-        }
-        .ea-sec-ico {
-            flex: 0 0 auto;
-            display: grid;
-            place-items: center;
-            width: 40px;
-            height: 40px;
-            border-radius: 11px;
-            background: #E9F3FC;
-            color: #00649e;
-            font-size: 1rem;
-        }
-        .ea-sec h3 {
-            margin: 0 0 4px;
-            font-size: 14px;
-            font-weight: 700;
-        }
-        .ea-sec p {
-            margin: 0;
-            font-size: 12.5px;
-            line-height: 1.45;
-            color: #4E677D;
-        }
-        .ea-sec strong { color: #132D43; }
-
-        .ea-nota {
-            display: flex;
-            gap: 11px;
-            padding: 13px 14px;
-            border: 1px solid #BBD3F0;
-            border-radius: 12px;
-            background: #EFF6FF;
-            color: #1E4E8C;
-            font-size: 12.5px;
-            line-height: 1.5;
-        }
-        .ea-nota i { margin-top: 2px; }
-        .ea-pie {
-            margin: 22px 0 0;
-            text-align: center;
-            font-size: 11.5px;
-            color: #64748b;
-        }
-        .ea-pie strong { color: #475569; }
-        @media (max-width: 560px) {
-            .ea-wrap { padding: 18px 12px 30px; }
-            .ea-titulo { font-size: 22px; }
-            .ea-card { padding: 14px; }
-            .ea-sec { grid-template-columns: 1fr; }
-        }
-    </style>
 </head>
 <body class="ea-body">
 <div class="ea-wrap">
@@ -190,8 +25,9 @@
             <p class="ea-marca">Mina Cerrejón · Superintendencia de Energía</p>
             <h1 class="ea-titulo">Estado de Activos</h1>
             <p class="ea-sub">
-                Consulta integral del inventario, la ubicación, la condición y la
-                composición de los activos del Sistema de Bombeo.
+                Recorrido de cada componente: ubicación física, condición técnica,
+                montaje y estado operativo. Cada eje se lee de su fuente y no se
+                infiere uno a partir del otro.
             </p>
         </div>
         <a class="ea-volver" href="Acceso-Bombeo.aspx">
@@ -200,84 +36,181 @@
         </a>
     </header>
 
-    <section class="ea-card">
-        <span class="ea-badge">
-            <i class="fas fa-hard-hat" aria-hidden="true"></i>
-            En construcción
-        </span>
-        <h2 style="margin-top:12px;">Alcance previsto</h2>
-        <p>
-            Esta vista todavía no está construida. Aquí se reunirá el estado
-            del parque de bombas del Sistema de Bombeo. El contenido que sigue
-            describe lo que ofrecerá la vista, sin datos simulados.
-        </p>
+    <!-- ============================ VISTA GENERAL ============================ -->
+    <div id="ea-vista">
 
-        <ul class="ea-sec">
-            <li>
-                <span class="ea-sec-ico" aria-hidden="true"><i class="fas fa-sitemap"></i></span>
-                <div>
-                    <h3>Inventario de estaciones y asignaciones</h3>
-                    <p>Estaciones de bombeo, bombas instaladas y líneas
-                        asignadas. Una frontera entre el maestro técnico y el
-                        estado operativo vigente.</p>
-                </div>
-            </li>
-            <li>
-                <span class="ea-sec-ico" aria-hidden="true"><i class="fas fa-map-marked-alt"></i></span>
-                <div>
-                    <h3>Ubicación</h3>
-                    <p>Tajos, niveles, líneas, talleres y bodegas. La ubicación
-                        física de cada equipo, coherente con el registro de
-                        movimientos.</p>
-                </div>
-            </li>
-            <li>
-                <span class="ea-sec-ico" aria-hidden="true"><i class="fas fa-clipboard-check"></i></span>
-                <div>
-                    <h3>Estado y condición</h3>
-                    <p>Operación, mantenimiento, reconstrucción y proyectos.
-                        La condición técnica declarada y su disponibilidad.</p>
-                </div>
-            </li>
-            <li>
-                <span class="ea-sec-ico" aria-hidden="true"><i class="fas fa-cogs"></i></span>
-                <div>
-                    <h3>Composición técnica</h3>
-                    <p>Bombas, motores, skid, boosters, barcazas y válvulas.
-                        Los componentes que forman cada conjunto.</p>
-                </div>
-            </li>
-            <li>
-                <span class="ea-sec-ico" aria-hidden="true"><i class="fas fa-clipboard-list"></i></span>
-                <div>
-                    <h3>Gestión y trazabilidad</h3>
-                    <p>Movimientos, componentes faltantes y observaciones. El
-                        historial de lo que cambió y quién lo registró.</p>
-                </div>
-            </li>
-            <li>
-                <span class="ea-sec-ico" aria-hidden="true"><i class="fas fa-file-export"></i></span>
-                <div>
-                    <h3>Consulta con filtros y exportación a Excel</h3>
-                    <p>Búsqueda por código, tipo, ubicación y condición.
-                        Exportación del resultado filtrado.</p>
-                </div>
-            </li>
-        </ul>
-    </section>
+        <section class="ea-card">
+            <div class="ea-ind" id="ea-ind" role="group" aria-label="Indicadores de la flota"></div>
+            <div class="ea-filtros">
+                <label>Buscar
+                    <input type="search" id="ea-q" placeholder="Código, modelo o estación"
+                           autocomplete="off" aria-label="Buscar por código, modelo o estación">
+                </label>
+                <label>Tajo
+                    <select id="ea-f-tajo" aria-label="Filtrar por tajo"></select>
+                </label>
+                <label>Ubicación
+                    <select id="ea-f-ubic" aria-label="Filtrar por ubicación"></select>
+                </label>
+                <label>Condición técnica
+                    <select id="ea-f-cond" aria-label="Filtrar por condición técnica"></select>
+                </label>
+                <label>Situación de montaje
+                    <select id="ea-f-mont" aria-label="Filtrar por situación de montaje"></select>
+                </label>
+            </div>
+            <div class="ea-acciones">
+                <button type="button" class="ea-btn is-primary" id="ea-refrescar">
+                    <i class="fas fa-sync-alt" aria-hidden="true"></i> Refrescar
+                </button>
+                <button type="button" class="ea-btn" id="ea-exportar">
+                    <i class="fas fa-file-export" aria-hidden="true"></i> Exportar a Excel
+                </button>
+                <span class="ea-msg is-info" id="ea-msg" role="status" aria-live="polite"></span>
+            </div>
+        </section>
 
-    <div class="ea-nota">
-        <i class="fas fa-database" aria-hidden="true"></i>
-        <span>
-            <strong>Fuentes previstas:</strong> el inventario maestro de activos
-            (<code>BomActivos</code>) y los datos operativos de SharePoint
-            (asignaciones, movimientos y estaciones). No se muestran datos de
-            ejemplo ni exportaciones simuladas: cuando la vista esté construida
-            leerá directamente esas fuentes.
-        </span>
+        <section class="ea-card">
+            <div id="ea-resumen-tot" class="ea-msg is-info"></div>
+            <div class="ea-tabla-wrap">
+                <table class="ea-tabla" id="ea-tabla">
+                    <thead>
+                        <tr>
+                            <th>Código</th>
+                            <th>Modelo</th>
+                            <th>Tipo</th>
+                            <th>Ubicación actual</th>
+                            <th>Condición técnica</th>
+                            <th>Montaje</th>
+                            <th>Estación</th>
+                            <th>Estado operativo</th>
+                            <th>Días en ubicación</th>
+                            <th>Última actualización</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody id="ea-tbody"></tbody>
+                </table>
+            </div>
+            <p class="ea-vacio" id="ea-vacio" hidden></p>
+        </section>
     </div>
 
-    <p class="ea-pie"><strong>Uso interno</strong> · Gerencia de Activos Eléctricos</p>
+    <!-- ============================ FICHA INDIVIDUAL ============================ -->
+    <div id="ea-ficha" hidden>
+
+        <p style="margin:0 0 10px;">
+            <button type="button" class="ea-btn" id="ea-volver-lista">
+                <i class="fas fa-arrow-left" aria-hidden="true"></i> Volver a la vista general
+            </button>
+        </p>
+
+        <section class="ea-card">
+            <div class="ea-ficha-head">
+                <div>
+                    <h2 class="ea-ficha-cod" id="ea-f-cod">—</h2>
+                    <p class="ea-ficha-tipo" id="ea-f-tipo"></p>
+                </div>
+                <div>
+                    <button type="button" class="ea-btn" id="ea-f-cond-btn" hidden>
+                        <i class="fas fa-clipboard-check" aria-hidden="true"></i>
+                        Registrar condición técnica
+                    </button>
+                </div>
+            </div>
+            <p class="ea-msg is-info" id="ea-f-actualizado"></p>
+
+            <div class="ea-ficha-4">
+                <div class="ea-f4">
+                    <div class="ea-f4-k">Ubicación física</div>
+                    <div class="ea-f4-v" id="ea-f4-ubic">—</div>
+                    <div class="ea-f4-s" id="ea-f4-ubic-s"></div>
+                </div>
+                <div class="ea-f4">
+                    <div class="ea-f4-k">Condición técnica</div>
+                    <div class="ea-f4-v" id="ea-f4-cond">—</div>
+                    <div class="ea-f4-s" id="ea-f4-cond-s"></div>
+                </div>
+                <div class="ea-f4">
+                    <div class="ea-f4-k">Situación de montaje</div>
+                    <div class="ea-f4-v" id="ea-f4-mont">—</div>
+                    <div class="ea-f4-s" id="ea-f4-mont-s"></div>
+                </div>
+                <div class="ea-f4">
+                    <div class="ea-f4-k">Estado operativo</div>
+                    <div class="ea-f4-v" id="ea-f4-op">—</div>
+                    <div class="ea-f4-s" id="ea-f4-op-s"></div>
+                </div>
+            </div>
+        </section>
+
+        <section class="ea-card">
+            <h2>Recorrido del componente</h2>
+            <p class="ea-msg is-info">Los hitos son eventos reales. Una bomba puede omitir etapas o repetir ciclos de reparación.</p>
+            <div id="ea-rec"></div>
+            <div class="ea-foco" id="ea-foco"></div>
+        </section>
+
+        <section class="ea-card">
+            <h2>Indicadores de tiempo</h2>
+            <div class="ea-ind" id="ea-ind-tiempos"></div>
+        </section>
+
+        <section class="ea-card">
+            <h2>Historial consolidado</h2>
+            <div class="ea-hist-filtros" id="ea-hist-filtros" role="group" aria-label="Filtros del historial"></div>
+            <div class="ea-hist" id="ea-hist"></div>
+            <p class="ea-vacio" id="ea-hist-vacio" hidden>Sin eventos registrados para este filtro.</p>
+        </section>
+    </div>
+
+    <p class="ea-pie" style="margin:20px 0 0;text-align:center;font-size:11.5px;color:#64748b;">
+        <strong>Uso interno</strong> · Gerencia de Activos Eléctricos
+    </p>
 </div>
+
+<!-- ============================ DIÁLOGO CONDICIÓN ============================ -->
+<dialog class="ea-dlg" id="ea-dlg" aria-labelledby="ea-dlg-tit">
+    <h2 id="ea-dlg-tit">Registrar condición técnica</h2>
+    <p class="sub" id="ea-dlg-sub"></p>
+    <p class="ea-msg is-info" id="ea-dlg-ubic"></p>
+
+    <label class="ea-campo">Equipo
+        <input type="text" id="ea-d-equipo" readonly>
+    </label>
+    <label class="ea-campo">Condición anterior
+        <input type="text" id="ea-d-ant" readonly>
+    </label>
+    <label class="ea-campo">Tipo de evento
+        <select id="ea-d-evento"></select>
+    </label>
+    <label class="ea-campo">Condición nueva
+        <select id="ea-d-cond"></select>
+    </label>
+    <label class="ea-campo">Fecha y hora efectiva
+        <input type="datetime-local" id="ea-d-fecha">
+    </label>
+    <label class="ea-campo">Orden de trabajo <em style="font-weight:400;color:#6a8296;">(opcional)</em>
+        <input type="text" id="ea-d-ot" maxlength="60" autocomplete="off">
+    </label>
+    <label class="ea-campo">Observaciones <em style="font-weight:400;color:#6a8296;">(opcional)</em>
+        <textarea id="ea-d-obs" maxlength="400"></textarea>
+    </label>
+
+    <p class="ea-dlg-msg is-info" id="ea-dlg-msg" role="alert" hidden></p>
+
+    <div class="ea-dlg-acc">
+        <button type="button" class="ea-btn" id="ea-d-cancelar">Cancelar</button>
+        <button type="button" class="ea-btn is-primary" id="ea-d-guardar">Registrar</button>
+    </div>
+</dialog>
+
+<script src="../js/config.js?v=17.61"></script>
+<script src="../js/env.js?v=17.61"></script>
+<script src="../js/sharepoint-api.js?v=17.61"></script>
+<script src="../js/situacion-equipo.js?v=17.61"></script>
+<script src="../js/eventos-condicion.js?v=17.61"></script>
+<script src="../js/trazabilidad.js?v=17.61"></script>
+<script src="../js/estado-activos.js?v=17.61"></script>
 </body>
 </html>

@@ -311,6 +311,17 @@
         });
     }
 
+    /* Enlace contextual a la trazabilidad del equipo seleccionado. */
+    function pintarTrazabilidad() {
+        var a = $("#rm-trazabilidad");
+        if (!a) return;
+        var e = ui.equipo;
+        if (!e || !e.maestro) { a.hidden = true; return; }
+        a.hidden = false;
+        a.setAttribute("href", "Estado-Activos.aspx?equipo="
+            + encodeURIComponent(e.maestro.codigo));
+    }
+
     /* ---------- Selección de equipo ---------- */
     function pintarFicha() {
         var box = $("#rm-eq-ficha");
@@ -370,7 +381,32 @@
                 + "<span class='rm-accion-txt'><b>" + esc(a.texto) + "</b>"
                 + "<i>" + esc(a.sub) + "</i></span>"
                 + "</button>";
-        }).join("");
+        }).join("")
+            /* Acción adicional (v17.61): registra CONDICIÓN TÉCNICA sin
+               trasladar ni desmontar. Disponible aunque haya un pendiente de
+               ubicación: no toca montaje ni asignación. */
+            + (puedeCondicion(e)
+                ? "<button type='button' class='rm-accion' data-accion='condicion_tecnica'"
+                    + " aria-pressed='false'>"
+                    + "<span class='rm-accion-marca' aria-hidden='true'>"
+                    + "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='3'"
+                    + " stroke-linecap='round' stroke-linejoin='round'><path d='M5 12.5 10 17.5 19 7'/></svg>"
+                    + "</span>"
+                    + "<span class='rm-accion-txt'><b>Actualizar condición técnica</b>"
+                    + "<i>Sin trasladar ni desmontar</i></span>"
+                    + "</button>"
+                : "");
+    }
+
+    /* ¿Se puede registrar condición técnica? Requiere permiso de gestor con
+       escritura y no estar en fallo de lectura. No exige que la situación
+       permita movimientos: una bomba con pendiente de UBICACIÓN también puede
+       recibir un hito de reparación. */
+    function puedeCondicion(e) {
+        if (!e || !e.maestro) return false;
+        if (!e.lecturaCompleta) return false;
+        if (!ui.permiso || !ui.permiso.puede) return false;
+        return !!(root.EventosCondicion && root.EventosCondicion.permisoValido);
     }
 
     function seleccionarEquipo(codigo) {
@@ -397,6 +433,7 @@
             refrescar();
             pintarHistorial(sit.maestro.codigo);
             pintarUltimo(sit.maestro);
+            pintarTrazabilidad();
         }).catch(function (err) {
             msgBuscar("error", "No se pudo consultar el equipo: "
                 + ((err && err.message) || err) + ". Reintenta.");
@@ -512,6 +549,7 @@
         pintarAcciones();
         pintarCamposOperacion();
         pintarUltimo(null);
+        pintarTrazabilidad();
         var hist = $("#rm-historial"); if (hist) hist.hidden = true;
         refrescar();
         if (inp) { inp.value = ""; try { inp.focus(); } catch (e) { /* noop */ } }
@@ -965,6 +1003,7 @@
     /* ---------- Selección de operación ---------- */
     function seleccionarAccion(id) {
         if (!ui.equipo || !ui.equipo.maestro) return;
+        if (id === "condicion_tecnica") { abrirCondicionTecnica(); return; }
         var acc = (ui.equipo.acciones || []).filter(function (a) { return a.id === id; })[0];
         if (!acc) return;
         ui.accion = id;
@@ -981,6 +1020,111 @@
         });
         pintarCamposOperacion();
         refrescar();
+    }
+
+    /* ---------- Registrar condición técnica (v17.61) ----------------------
+       Reutiliza el diálogo existente con los campos de condición. NO toca
+       BomEstaciones, ubicación, ocupación, horas ni estado operativo. */
+    function abrirCondicionTecnica() {
+        var e = ui.equipo;
+        var EC = root.EventosCondicion;
+        if (!e || !e.maestro || !EC) return;
+        if (!puedeCondicion(e)) {
+            msgBuscar("error", "Tu rol no permite registrar condición técnica.");
+            return;
+        }
+        var dlg = $("#rm-dlg");
+        if (!dlg) return;
+        var tit = $("#rm-dlg-tit"), sub = $("#rm-dlg-sub"), ruta = $("#rm-dlg-route"),
+            efectos = $("#rm-dlg-efectos"), obs = $("#rm-dlg-obs"), msg = $("#rm-dlg-msg");
+        if (tit) tit.textContent = "Actualizar condición técnica";
+        if (sub) sub.textContent = e.maestro.codigo + " · " + tipoActivo(e.maestro)
+            + " · " + (textoColombia(new Date().toISOString()) || "");
+        if (obs) { obs.hidden = true; obs.textContent = ""; }
+
+        var ubic = textoOrigen();
+        if (ruta) {
+            ruta.innerHTML = "<div style='font-size:13px;color:#52697e'>Ubicación actual (solo lectura)</div>"
+                + "<div style='font-weight:650;margin-bottom:10px'>" + esc(ubic) + "</div>"
+                + "<label class='rm-field' style='margin-bottom:10px'><span>Tipo de evento</span>"
+                + "<select id='rm-cond-evento'><option value=''>Selecciona el evento…</option>"
+                + EC.EVENTOS.map(function (x) {
+                    return "<option value='" + esc(x) + "'>" + esc(x) + "</option>";
+                }).join("") + "</select></label>"
+                + "<label class='rm-field' style='margin-bottom:10px'><span>Condición nueva</span>"
+                + "<select id='rm-cond-nueva'><option value=''>Selecciona la condición…</option>"
+                + EC.CONDICIONES.map(function (x) {
+                    return "<option value='" + esc(x) + "'>" + esc(x) + "</option>";
+                }).join("") + "</select></label>"
+                + "<label class='rm-field' style='margin-bottom:10px'><span>Orden de trabajo (opcional)</span>"
+                + "<input type='text' id='rm-cond-ot' maxlength='60' autocomplete='off'></label>"
+                + "<label class='rm-field' style='margin-bottom:10px'><span>Observaciones (opcional)</span>"
+                + "<textarea id='rm-cond-obs' rows='2' maxlength='400'></textarea></label>";
+        }
+        if (efectos) {
+            efectos.innerHTML = "";
+        }
+        if (msg) { msg.hidden = true; msg.textContent = ""; }
+        var btn = $("#rm-dlg-confirmar");
+        if (btn) { btn.textContent = "Registrar condición"; btn.disabled = false; }
+
+        /* El select del evento sugiere la condición. */
+        var selEv = $("#rm-cond-evento");
+        if (selEv) selEv.addEventListener("change", function () {
+            var sug = EC.SUGIERE[selEv.value];
+            var selC = $("#rm-cond-nueva");
+            if (sug && selC) selC.value = sug;
+        });
+
+        /* Guardado específico: desactiva temporalmente el confirmar de movimiento. */
+        ui._condicion = true;
+        if (dlg.showModal) { try { dlg.showModal(); } catch (err) { dlg.setAttribute("open", ""); } }
+    }
+
+    function confirmarCondicionTecnica() {
+        var EC = root.EventosCondicion;
+        var e = ui.equipo;
+        if (!EC || !e || !e.maestro) return;
+        var tipoEvento = txt(($("#rm-cond-evento") || {}).value || "");
+        var condicionNueva = txt(($("#rm-cond-nueva") || {}).value || "");
+        var ot = txt(($("#rm-cond-ot") || {}).value || "");
+        var obs = txt(($("#rm-cond-obs") || {}).value || "");
+        var msg = $("#rm-dlg-msg");
+        if (!tipoEvento) { if (msg) { msg.hidden = false; msg.className = "rm-dlg-msg is-error"; msg.textContent = "Selecciona el tipo de evento."; } return; }
+        if (!condicionNueva) { if (msg) { msg.hidden = false; msg.className = "rm-dlg-msg is-error"; msg.textContent = "Selecciona la condición resultante."; } return; }
+
+        var btn = $("#rm-dlg-confirmar");
+        if (btn) { btn.disabled = true; btn.setAttribute("aria-busy", "true"); }
+        if (msg) { msg.hidden = false; msg.textContent = "Verificando con SharePoint…"; }
+
+        EC.registrar({
+            equipo: e.maestro.codigo,
+            tipoEvento: tipoEvento,
+            condicionNueva: condicionNueva,
+            fechaEfectiva: new Date().toISOString(),
+            referenciaOt: ot,
+            observaciones: obs,
+            usuario: ui.usuario,
+            usuarioId: ui.usuarioId,
+            fuente: "Reportar-Movimiento"
+        }, ui.permiso).then(function (r) {
+            if (btn) { btn.disabled = false; btn.removeAttribute("aria-busy"); }
+            if (!r || !r.ok) {
+                if (msg) { msg.hidden = false; msg.className = "rm-dlg-msg is-error";
+                    msg.textContent = (r && r.error) || "No se pudo registrar el evento."; }
+                return;
+            }
+            ui._condicion = false;
+            cerrarRevision();
+            msgBuscar("ok", r.repetido
+                ? "Ese evento de condición ya estaba registrado; no se duplicó."
+                : "Condición técnica registrada y verificada por relectura.");
+            return seleccionarEquipo(e.maestro.codigo);
+        }).catch(function (err) {
+            if (btn) { btn.disabled = false; btn.removeAttribute("aria-busy"); }
+            if (msg) { msg.hidden = false; msg.className = "rm-dlg-msg is-error";
+                msg.textContent = "Error al registrar: " + ((err && err.message) || err); }
+        });
     }
 
     function seleccionarCategoria(catId) {
@@ -1168,6 +1312,10 @@
         var editar = $("#rm-dlg-editar"), cancelar = $("#rm-dlg-cancelar");
         if (editar) editar.hidden = false;
         if (cancelar) cancelar.textContent = "Cancelar";
+        /* Si venimos de «condición técnica» u otra vista, se restaura el
+           contenido propio del movimiento. */
+        if (btn) btn.textContent = "Confirmar movimiento";
+        ui._condicion = false;
     }
 
     function cerrarRevision() {
@@ -1175,6 +1323,9 @@
         if (!dlg) return;
         if (dlg.close) { try { dlg.close(); } catch (e) { dlg.removeAttribute("open"); } }
         else dlg.removeAttribute("open");
+        ui._condicion = false;
+        var btn = $("#rm-dlg-confirmar");
+        if (btn) btn.textContent = "Confirmar movimiento";
         marcarPaso(2);
     }
 
@@ -1188,6 +1339,7 @@
 
     /* ---------- Confirmación ------------------------------------------- */
     function confirmar() {
+        if (ui._condicion) { confirmarCondicionTecnica(); return; }
         if (ui.guardando) return;
         if (!ui.resumen || !guardadoHabilitado()) {
             msgDialogo("No se puede confirmar. Cierra y revisa el equipo y los permisos.");
