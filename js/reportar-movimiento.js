@@ -1420,7 +1420,11 @@
         renderTipos();
         marcarPaso(0);
 
-        Promise.resolve()
+        /* Secuencia de arranque: permisos → esquema → catálogos. El enlace
+           profundo (?bomba=) espera a esta promesa: si selecciona el equipo
+           antes de que el permiso esté resuelto, `puedeCondicion()` devuelve
+           false y la acción «Actualizar condición técnica» no se dibuja. */
+        ui._listo = Promise.resolve()
             .then(function () { return resolverPermiso(); })
             .then(function () { return comprobarEsquema(); })
             .then(function () { pintarBloqueo(); })
@@ -1599,7 +1603,7 @@
         var bombaUrl = txt(q.bomba);
         if (bombaUrl) {
             Promise.resolve()
-                .then(function () { return new Promise(function (res) { setTimeout(res, 0); }); })
+                .then(function () { return ui._listo || Promise.resolve(); })
                 .then(function () { return seleccionarEquipo(bombaUrl); })
                 .then(function () {
                     if (txt(q.tajo)) {
