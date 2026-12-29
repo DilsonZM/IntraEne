@@ -1500,11 +1500,17 @@
    sin coincidencias se atenúa entero. */
 .rd-matriz-tajo.is-sin-coincidencias { opacity: .38; }
 
+/* v17.62: el nombre del tajo se centra GEOMÉTRICAMENTE en el ancho completo
+   de la tarjeta. Los contadores quedan en el extremo superior derecho sin
+   empujar el título (posición absoluta). Para evitar que el título se meta
+   debajo de los contadores se reservan padrones simétricos: `--rd-head-pad`
+   vale lo que ocupan los contadores, de modo que el centro del texto sigue
+   siendo el centro real de la tarjeta. */
 .rd-matriz-tajo-head {
-    display: flex;
+    display: grid;
+    grid-template-columns: 1fr;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
+    gap: 0;
     flex: 0 0 auto;
     padding-bottom: 7px;
     margin-bottom: 2px;
@@ -1520,22 +1526,31 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    /* v17.53: el nombre del tajo va a la IZQUIERDA del encabezado (antes se
-       centraba de forma absoluta y algunos quedaban truncados). */
+    /* v17.62: centrado geométrico respecto a la tarjeta. Se reserva el mismo
+       espacio a izquierda y derecha (padrón simétrico) para que los contadores
+       —en absoluto, arriba a la derecha— no desplacen el centro. */
     min-width: 0;
+    text-align: center;
+    padding-left: var(--rd-head-pad, 0px);
+    padding-right: var(--rd-head-pad, 0px);
 }
 .rd-matriz-mini {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     flex: 0 0 auto;
-    margin-left: auto;
     font-size: clamp(.62rem, var(--rd-etq-tam, .62rem) - 1px, .82rem);
     font-weight: 700;
     color: #4E677D;
     font-variant-numeric: tabular-nums;
-    position: relative;
+    /* v17.62: contadores anclados al extremo superior derecho, fuera del flujo
+       del título para que éste quede centrado de forma geométrica. */
+    position: absolute;
+    top: 50%;
+    right: 0;
+    transform: translateY(-50%);
     z-index: 1;
+    pointer-events: none;
 }
 .rd-matriz-mini-it {
     display: inline-flex;
@@ -1631,19 +1646,36 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 5px;
+    gap: 6px;
     min-width: 0;
     min-height: var(--rd-head-alto, 22px);
     padding: 0 3px;
     border-radius: 5px 5px 0 0;
     background: #f1f5f9;
     border-bottom: 3px solid #94a3b8;
+    /* v17.62: el conjunto (círculo + identificador) va centrado horizontal y
+       verticalmente; el fondo es neutro claro. */
+    text-align: center;
+    cursor: help;
 }
+/* v17.62: círculo de estado de la línea (8–10 px). Recupera el indicador que
+   se perdió en el rediseño v17.53. Se dimensiona en `em` para no romper en
+   pantallas bajas. */
 .rd-matriz-ldot {
-    width: 7px;
-    height: 7px;
+    width: 9px;
+    height: 9px;
     flex: 0 0 auto;
     border-radius: 50%;
+    display: inline-block;
+    box-shadow: 0 0 0 1px rgba(15, 23, 42, .08) inset;
+    vertical-align: middle;
+}
+.rd-matriz-grupo-meta .rd-matriz-ldot,
+.rd-matriz-tajo-simple .rd-matriz-grupo-meta .rd-matriz-ldot {
+    width: 8px;
+    height: 8px;
+    margin-right: 4px;
+    vertical-align: -1px;
 }
 .rd-matriz-lnom {
     /* Etiquetas L1/L2/L3 (v16.16): 12–13 px y peso 600, más livianas; el

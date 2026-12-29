@@ -5066,7 +5066,23 @@
                     destino: l.destino || "",
                     clave: derivado.clave,
                     etiqueta: derivado.label || derivado.clave,
-                    color: MATRIZ_COLOR_LINEA[derivado.clave] || MATRIZ_COLOR_LINEA.sin,
+                    /* v17.62: el color sale de la MISMA autoridad que usa el
+                       mapa (`estadoLineaDesdeBombas`), para que mapa y matriz
+                       no puedan divergir. */
+                    color: derivado.color
+                        || MATRIZ_COLOR_LINEA[derivado.clave] || MATRIZ_COLOR_LINEA.sin,
+                    /* Conteo real de la línea para el tooltip accesible.
+                       Se cuentan sus bombas propias (incluidas las
+                       compartidas, que participan en ambas líneas). */
+                    conteo: equipos.reduce(function (acc, y) {
+                        if (y.vacante) return acc;
+                        if (y.noReportado || y.clase === "noreportado") acc.noreportado++;
+                        else if (y.clase === "down") acc.down++;
+                        else if (y.clase === "standby") acc.standby++;
+                        else if (y.clase === "operativo") acc.operativo++;
+                        else acc.otro++;
+                        return acc;
+                    }, { operativo: 0, standby: 0, down: 0, otro: 0, noreportado: 0 }),
                     equipos: equipos
                 };
             });
@@ -5104,6 +5120,14 @@
                         linea: lineas[0].esquema || "",
                         nivel: f0.nivel || nivelTexto(c0.equipo.nivel, ""),
                         destino: lineas[0].destino || "",
+                        /* v17.62: el estado de la línea también viaja a la fila
+                           descriptiva (Patilla Norte/Sur) para pintar el
+                           indicador junto al identificador. */
+                        clave: lineas[0].clave,
+                        etiqueta: lineas[0].etiqueta,
+                        color: lineas[0].color,
+                        id: lineas[0].id,
+                        conteo: lineas[0].conteo,
                         c: c0
                     };
                 } else {
@@ -6058,6 +6082,42 @@
             + "configuradas.</p>";
 
         aplicarFiltroMatriz();
+        ajustarPadronEncabezados(cont);
+    }
+
+    /* v17.62: el título del tajo debe quedar CENTRADO geométricamente en la
+       tarjeta. Los contadores están en absoluto a la derecha; para que el
+       texto no se les meta debajo se reserva a ambos lados el ancho del bloque
+       de contadores (`--rd-head-pad`). Se mide tras pintar y se repite al
+       cambiar el tamaño: el valor es el MAYOR de la tarjeta, así todas las
+       tarjetas de una fila comparten centrado. */
+    var __rdPadRO = null;
+    function ajustarPadronEncabezados(cont) {
+        var raiz = cont || document;
+        var cabeceras = raiz.querySelectorAll
+            ? raiz.querySelectorAll(".rd-matriz-tajo-head")
+            : [];
+        if (!cabeceras.length) return;
+        var mayor = 0;
+        Array.prototype.forEach.call(cabeceras, function (h) {
+            var mini = h.querySelector(".rd-matriz-mini");
+            if (!mini) return;
+            var w = Math.ceil(mini.getBoundingClientRect().width) || 0;
+            if (w > mayor) mayor = w;
+        });
+        if (!mayor) return;
+        var valor = mayor + 6; /* 6 px de aire */
+        Array.prototype.forEach.call(cabeceras, function (h) {
+            h.style.setProperty("--rd-head-pad", valor + "px");
+        });
+        /* Recalcular al redimensionar (una sola vez, sin acumular listeners). */
+        if (!__rdPadRO && typeof ResizeObserver === "function") {
+            var objetivo = cont && cont.nodeType === 1 ? cont : document.body;
+            __rdPadRO = new ResizeObserver(function () {
+                ajustarPadronEncabezados(cont);
+            });
+            __rdPadRO.observe(objetivo);
+        }
     }
 
     /* Leyenda y totales del pie de la matriz (solo con datos reales). */
@@ -6197,6 +6257,11 @@
                     + '<div class="rd-matriz-grupo-txt">'
                     + '  <p class="rd-matriz-grupo-nom">' + escapar(sf.nombre) + "</p>"
                     + '  <p class="rd-matriz-grupo-meta">'
+                    + '<i class="rd-matriz-ldot" style="background:' + escapar(sf.color || MATRIZ_COLOR_LINEA.sin) + '"'
+                    + ' data-linea-clave="' + escapar(sf.clave || "sin") + '"'
+                    + ' role="img" aria-label="' + escapar("Estado de " + (sf.linea || "la línea") + ": "
+                        + (sf.etiqueta || "Sin estado")) + '"'
+                    + ' title="' + escapar(tooltipLinea(sf)) + '"></i>'
                     + escapar(sf.linea) + " · " + escapar(sf.nivel) + "</p>"
                     + (sf.destino
                         ? '  <p class="rd-matriz-grupo-dest">'
@@ -6235,7 +6300,13 @@
                 + '<div class="rd-matriz-simple-fila">'
                 + '  <div class="rd-matriz-grupo-txt">'
                 + '    <p class="rd-matriz-grupo-nom">' + escapar(sf2.nombre) + "</p>"
-                + '    <p class="rd-matriz-grupo-meta">' + escapar(sf2.linea) + " · "
+                + '    <p class="rd-matriz-grupo-meta">'
+                + '<i class="rd-matriz-ldot" style="background:' + escapar(sf2.color || MATRIZ_COLOR_LINEA.sin) + '"'
+                + ' data-linea-clave="' + escapar(sf2.clave || "sin") + '"'
+                + ' role="img" aria-label="' + escapar("Estado de " + (sf2.linea || "la línea") + ": "
+                    + (sf2.etiqueta || "Sin estado")) + '"'
+                + ' title="' + escapar(tooltipLinea(sf2)) + '"></i>'
+                + escapar(sf2.linea) + " · "
                 + escapar(sf2.nivel) + "</p>"
                 + (sf2.destino
                     ? '    <p class="rd-matriz-grupo-dest"><span aria-hidden="true">&rarr;</span> '
@@ -6261,13 +6332,40 @@
             + "</article>";
     }
 
+    /* Tooltip + etiqueta accesible del encabezado de una línea (v17.62).
+       Los conteos salen del estado REAL de las bombas de esa línea en el corte
+       consultado; participan las compartidas (185, 231, 294) en ambas líneas. */
+    function tooltipLinea(l) {
+        var c = l.conteo || { operativo: 0, standby: 0, down: 0, otro: 0, noreportado: 0 };
+        var partes = [
+            l.esquema + " · Línea " + (String(l.id || "").replace(/^L/i, "") || "—"),
+            "Estado: " + (l.etiqueta || l.clave || "Sin estado"),
+            "Bombas operativas: " + (c.operativo || 0),
+            "Bombas Standby: " + (c.standby || 0),
+            "Bombas Down: " + (c.down || 0)
+        ];
+        if (c.otro) partes.push("Bombas sin clasificar: " + c.otro);
+        if (c.noreportado) partes.push("Bombas sin reporte en el corte: " + c.noreportado);
+        if (l.destino) partes.push("Destino: " + l.destino);
+        return partes.join(" · ");
+    }
+
     /* Rejilla Nivel × líneas de un tajo. */
     function rejillaTajoHtml(t) {
         var heads = '<div class="rd-matriz-lhead rd-matriz-lhead-nivel">'
             + '<span class="rd-matriz-lnom">Nivel</span></div>'
             + t.lineas.map(function (l) {
                 var sinDatoLinea = l.clave === "sin" ? ' data-sin-dato="1"' : "";
-                return '<div class="rd-matriz-lhead"' + sinDatoLinea + ">"
+                /* v17.62: círculo de estado antes del identificador (recupera
+                   el `.rd-matriz-ldot` que se perdió en el rediseño v17.53).
+                   El color lo manda la MISMA autoridad que el mapa. */
+                return '<div class="rd-matriz-lhead"' + sinDatoLinea
+                    + ' data-linea-clave="' + escapar(l.clave) + '"'
+                    + ' title="' + escapar(tooltipLinea(l)) + '"'
+                    + ' aria-label="' + escapar(tooltipLinea(l)) + '"'
+                    + ' tabindex="0" role="group">'
+                    + '<i class="rd-matriz-ldot" style="background:' + escapar(l.color) + '"'
+                    + ' aria-hidden="true"></i>'
                     + '<span class="rd-matriz-lnom">' + escapar(l.esquema) + "</span>"
                     + "</div>";
             }).join("");

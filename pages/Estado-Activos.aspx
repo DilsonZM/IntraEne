@@ -9,8 +9,8 @@
 
     <link rel="stylesheet" href="../lib/fontawesome/all.css">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=17.61" rel="stylesheet">
-    <link href="../css/estado-activos.css?v=17.61" rel="stylesheet">
+    <link href="../css/energia.css?v=17.62" rel="stylesheet">
+    <link href="../css/estado-activos.css?v=17.62" rel="stylesheet">
 
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
     <link rel="alternate icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
@@ -205,12 +205,12 @@
     </div>
 </dialog>
 
-<script src="../js/config.js?v=17.61"></script>
-<script src="../js/env.js?v=17.61"></script>
-<script src="../js/sharepoint-api.js?v=17.61"></script>
-<script src="../js/situacion-equipo.js?v=17.61"></script>
-<script src="../js/eventos-condicion.js?v=17.61"></script>
-<script src="../js/trazabilidad.js?v=17.61"></script>
-<script src="../js/estado-activos.js?v=17.61"></script>
+<script src="../js/config.js?v=17.62"></script>
+<script src="../js/env.js?v=17.62"></script>
+<script src="../js/sharepoint-api.js?v=17.62"></script>
+<script src="../js/situacion-equipo.js?v=17.62"></script>
+<script src="../js/eventos-condicion.js?v=17.62"></script>
+<script src="../js/trazabilidad.js?v=17.62"></script>
+<script src="../js/estado-activos.js?v=17.62"></script>
 </body>
 </html>
