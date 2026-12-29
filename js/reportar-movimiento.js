@@ -736,6 +736,11 @@
             motivoDescripcion: txt(($("#rm-motivo") || {}).value || ""),
             claveIdempotencia: ui.claveIdempotencia
         };
+        if (["movimiento_fisico", "asignacion_inicial", "repuesto"].indexOf(ui.accion) >= 0) {
+            c.origenRevisado = e.asignacion ? e.asignacion.movimientoVigente : "";
+            c.etagRevisado = e.asignacion ? e.asignacion.etag : "";
+            c.claveIdempotencia = "";
+        }
         if (ui.accion === "reemplazo") c.bombaEntrante = txt(($("#rm-entrante") || {}).value || "");
         if (ui.accion === "fitment" || ui.accion === "traslado_estaciones") {
             c.posicionDestinoClave = txt(($("#rm-posicion-destino") || {}).value || "");
@@ -749,7 +754,7 @@
                 c.ubicacion = v.ubicacion;
             }
             if (ui.accion === "repuesto") {
-                c.posicionReferencia = txt(($("#rm-posicion-rep") || {}).value || "");
+                c.posicionReferencia = txt(c.destinoDatos && c.destinoDatos.clavePosicion);
             }
         }
         return c;
@@ -963,13 +968,17 @@
         var acc = (ui.equipo.acciones || []).filter(function (a) { return a.id === id; })[0];
         if (!acc) return;
         ui.accion = id;
-        ui.destinoCategoria = "";
+        ui.destinoCategoria = id === "repuesto" ? "estacion" : "";
         ui.claveIdempotencia = "";
         ui.resumen = null;
         $$("#rm-acciones .rm-accion").forEach(function (b) {
             b.setAttribute("aria-pressed", b.getAttribute("data-accion") === id ? "true" : "false");
         });
-        $$("#rm-tipos .rm-tipo").forEach(function (b) { b.setAttribute("aria-pressed", "false"); });
+        $$("#rm-tipos .rm-tipo").forEach(function (b) {
+            var estacion = b.getAttribute("data-cat-id") === "estacion";
+            b.disabled = id === "repuesto" && !estacion;
+            b.setAttribute("aria-pressed", id === "repuesto" && estacion ? "true" : "false");
+        });
         pintarCamposOperacion();
         refrescar();
     }
@@ -1155,7 +1164,10 @@
             }).join("");
         }
         if (msg) { msg.hidden = true; msg.textContent = ""; }
-        if (btn) { btn.disabled = false; btn.removeAttribute("aria-busy"); }
+        if (btn) { btn.hidden = false; btn.disabled = false; btn.removeAttribute("aria-busy"); }
+        var editar = $("#rm-dlg-editar"), cancelar = $("#rm-dlg-cancelar");
+        if (editar) editar.hidden = false;
+        if (cancelar) cancelar.textContent = "Cancelar";
     }
 
     function cerrarRevision() {
@@ -1177,18 +1189,47 @@
     /* ---------- Confirmación ------------------------------------------- */
     function confirmar() {
         if (ui.guardando) return;
-        if (!ui.resumen || !guardadoHabilitado()) return;
+        if (!ui.resumen || !guardadoHabilitado()) {
+            msgDialogo("No se puede confirmar. Cierra y revisa el equipo y los permisos.");
+            return;
+        }
         ui.guardando = true;
         var btn = $("#rm-dlg-confirmar");
-        if (btn) { btn.disabled = true; btn.setAttribute("aria-busy", "true"); }
-        msgDialogo("");
-
         var cmd = ui.resumen.comando;
-        MC.confirmar(cmd, ui.permiso).then(function (r) {
+        var controles = ["#rm-dlg-editar", "#rm-dlg-cancelar", "#rm-dlg-cerrar"];
+        controles.forEach(function (s) { var el = $(s); if (el) el.disabled = true; });
+        if (btn) { btn.disabled = true; btn.setAttribute("aria-busy", "true"); btn.textContent = "Guardando…"; }
+        msgDialogo("Verificando el movimiento con SharePoint…");
+        var avisoLento = setTimeout(function () {
+            msgDialogo("La respuesta está tardando. No reenvíes el movimiento. ");
+            var zona = $("#rm-dlg-msg");
+            if (zona) {
+                var enlace = document.createElement("a");
+                enlace.href = "Reportar-Movimiento.aspx?bomba=" + encodeURIComponent(cmd.bomba);
+                enlace.target = "_blank";
+                enlace.rel = "noopener";
+                enlace.textContent = "Consultar el equipo en otra pestaña";
+                zona.appendChild(enlace);
+            }
+        }, 15000);
+        function liberar() {
+            clearTimeout(avisoLento);
             ui.guardando = false;
-            if (btn) { btn.disabled = false; btn.removeAttribute("aria-busy"); }
+            controles.forEach(function (s) { var el = $(s); if (el) el.disabled = false; });
+            if (btn) {
+                btn.disabled = false;
+                btn.removeAttribute("aria-busy");
+                btn.textContent = "Confirmar movimiento";
+            }
+        }
+        return Promise.resolve().then(function () {
+            return MC.confirmar(cmd, ui.permiso);
+        }).then(function (r) {
+            liberar();
             if (!r || !r.ok) {
-                msgDialogo((r && r.error) || "No se pudo guardar el movimiento.");
+                if (r && r.pendienteVerificacion && btn) btn.disabled = true;
+                msgDialogo(((r && r.error) || "No se pudo guardar el movimiento.")
+                    + (r && r.pendienteVerificacion ? " Cierra y consulta el historial antes de reintentar." : ""));
                 return;
             }
             msgDialogo("");
@@ -1205,8 +1246,7 @@
                     : "Movimiento confirmado y verificado por relectura.");
             });
         }).catch(function (err) {
-            ui.guardando = false;
-            if (btn) { btn.disabled = false; btn.removeAttribute("aria-busy"); }
+            liberar();
             msgDialogo("Error al guardar: " + ((err && err.message) || err));
         });
     }
@@ -1379,7 +1419,10 @@
         var dConf = $("#rm-dlg-confirmar");
         if (dConf) dConf.addEventListener("click", confirmar);
         var dlg = $("#rm-dlg");
-        if (dlg) dlg.addEventListener("cancel", function () { marcarPaso(1); });
+        if (dlg) dlg.addEventListener("cancel", function (ev) {
+            if (ui.guardando) { ev.preventDefault(); return; }
+            marcarPaso(1);
+        });
 
         var verHist = $("#rm-ver-hist");
         if (verHist) verHist.addEventListener("click", function () {

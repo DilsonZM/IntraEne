@@ -118,7 +118,10 @@
     }
     function destinoDetalleAsig(ub) {
         if (!ub) return "";
-        if (ub.categoriaId === "estacion") return ub.clavePosicion ? "" : (ub.detalle || ub.texto || "");
+        if (ub.categoriaId === "estacion") {
+            return [ub.detalle || ub.texto, ub.estacionBombeo, ub.clavePosicion].filter(Boolean).join(" · ");
+        }
+        if (ub.categoriaId === "mina") return ub.texto || ub.detalle || "";
         return ub.detalle || ub.texto || "";
     }
     /* Envuelve la categoría en el detalle para que patio/taller/repuesto no
@@ -157,10 +160,11 @@
             cmp(c.condicionRetiro || ""),
             cmp(c.usuario || "")
         ].join("|");
-        /* Sólo la FECHA (no el minuto): un reintento a los 5 minutos o tras
-           recargar debe conservar la misma clave. Dos operaciones
-           independientes del mismo minuto se distinguen por su contenido
-           (bomba, destino, condición). */
+        /* En ubicación física se conserva la fecha efectiva elegida en la revisión.
+           Un reintento de la misma intención reutiliza el comando original. */
+        if (["movimiento_fisico", "asignacion_inicial", "repuesto"].indexOf(c.operacion) >= 0) {
+            partes += "|" + txt(c.origenRevisado) + "|" + txt(c.fechaEfectiva);
+        }
         var fecha = fechaBogotaDia(c.fechaEfectiva);
         return "MOV-" + txt(c.operacion || "op").toUpperCase().slice(0, 6)
             + "-" + huella(partes + "|" + fecha);
@@ -474,9 +478,11 @@
                 "BombaInstalada", "BombaRetirada", "PosicionClave", "DestinoTipo",
                 "DestinoDetalle", "FechaEfectiva", "FechaRegistro", "UsuarioResponsable"])
             .then(function (filas) {
-                return (filas || []).filter(function (x) {
+                var matches = (filas || []).filter(function (x) {
                     return txt(x.ClaveIdempotencia) === txt(clave);
-                })[0] || null;
+                });
+                if (matches.length > 1) throw new Error("Clave duplicada. Revisa el historial.");
+                return matches[0] || null;
             });
     }
 
@@ -490,34 +496,67 @@
         var bomba = plan.bomba;
         var ub = plan.ubicacion;
 
-        if (enVuelo[clave]) return enVuelo[clave];
-        var ejec = interno();
-        enVuelo[clave] = ejec;
-        ejec.then(function () { delete enVuelo[clave]; },
-            function () { delete enVuelo[clave]; });
-        return ejec;
+        /* confirmar() es el único dueño de la promesa en curso. */
+        return interno();
 
         function interno() {
             return getMovPorClave(clave).then(function (prev) {
                 if (prev) {
-                    return { ok: prev.Resultado === "Completado", repetido: true,
-                        movimiento: prev, pendienteVerificacion: prev.Resultado !== "Completado" };
+                    var mismo = cmp(prev.BombaRetirada || prev.BombaInstalada) === cmp(bomba)
+                        && cmp(prev.DestinoTipo) === cmp(destinoTipoAsig(ub))
+                        && cmp(prev.DestinoDetalle) === cmp(detalleConCategoria(ub))
+                        && Date.parse(prev.FechaEfectiva) === Date.parse(iso)
+                        && sit.asignacion && sit.asignacion.movimientoVigente === txt(prev.Title)
+                        && cmp(sit.asignacion.destinoDetalle) === cmp(prev.DestinoDetalle)
+                        && cmp(sit.asignacion.destinoTipo) === cmp(prev.DestinoTipo);
+                    if (mismo && cmp(prev.Resultado) === "COMPLETADO") {
+                        return { ok: true, repetido: true, movimiento: prev };
+                    }
+                    return { ok: false, pendienteVerificacion: true,
+                        error: "Ya existe una operación con esa clave. Consulta el historial antes de continuar." };
+                }
+                if (!sit.maestro) throw new Error("No se encontró la bomba.");
+                if (cmd.origenRevisado !== undefined
+                    && (txt(cmd.origenRevisado) !== txt(sit.asignacion && sit.asignacion.movimientoVigente)
+                    || txt(cmd.etagRevisado) !== txt(sit.asignacion && sit.asignacion.etag))) {
+                    throw new Error("La asignación cambió tras seleccionar la bomba. Vuelve a consultar.");
+                }
+                var filasBomba = sit.datos.asignaciones.filter(function (a) {
+                    return cmp(a.bomba) === cmp(bomba);
+                });
+                if (filasBomba.length > 1 || filasBomba.some(function (a) { return /^RESERVA[|]/i.test(a.version); })) {
+                    throw new Error("La bomba tiene una reserva o asignaciones duplicadas.");
+                }
+                if (plan.antes && (!plan.antes.id || !sit.asignacion.etag || sit.asignacion.etag === "*")) {
+                    throw new Error("No se obtuvo la versión de la asignación. Vuelve a consultar.");
+                }
+                if (plan.esRepuesto && (ub.categoriaId !== "estacion" || !ub.clavePosicion)) {
+                    throw new Error("Selecciona una estación y posición para el repuesto.");
+                }
+                if (ub.categoriaId === "estacion" && !sit.datos.estaciones.some(function (p) {
+                    return ub.clavePosicion && cmp(p.clavePosicion) === cmp(ub.clavePosicion)
+                        && cmp(p.estacionBombeo) === cmp(ub.estacionBombeo) && !p.reservaOperacion;
+                })) throw new Error("Estación no verificada o reservada.");
+                if (plan.antes && cmp(plan.antes.destinoTipo) === cmp(destinoTipoAsig(ub))
+                    && [cmp(detalleConCategoria(ub)), cmp(destinoDetalleAsig(ub))].indexOf(cmp(plan.antes.destinoDetalle)) >= 0) {
+                    throw new Error("La bomba ya se encuentra en ese destino.");
+                }
+                if (plan.antes && sit.asignacion.fechaEfectiva
+                    && Date.parse(sit.asignacion.fechaEfectiva) > Date.parse(iso)) {
+                    throw new Error("Hay una ubicación vigente posterior a la fecha indicada.");
                 }
                 var tipoOperacion = plan.esAsignacionInicial ? "Incorporacion"
                     : (plan.esRepuesto ? "Repuesto" : "MovimientoFisico");
-                /* «Incorporacion» sólo se usa si ya existe en el Choice. El
-                   repositorio lo admite en TIPOS, así que se conserva el
-                   vocabulario real. La asignación inicial se distingue por
-                   no tener origen. */
+                /* Validar el catálogo de TipoOperacion antes del despliegue. */
                 var titulo = "MOVF-" + iso.replace(/[-:T.Z]/g, "").slice(0, 14)
-                    + "-" + bomba.replace(/[^A-Z0-9]/gi, "");
+                    + "-" + bomba.replace(/[^A-Z0-9]/gi, "") + "-" + huella(clave);
                 var cabecera = {
                     Title: titulo,
                     ClaveIdempotencia: clave,
                     TipoOperacion: tipoOperacion,
-                    PosicionClave: plan.posicionReferencia || "",
+                    PosicionClave: "",
                     PosicionOrigenClave: plan.origenClave || "",
-                    PosicionDestinoClave: plan.posicionReferencia || "",
+                    PosicionDestinoClave: "",
                     BombaInstalada: "",
                     BombaRetirada: bomba,
                     CondicionRetiro: "",
@@ -534,33 +573,37 @@
                     Nivel: ub.nivel || "",
                     EstacionBombeo: ub.estacionBombeo || ""
                 };
-                return api().crearItemBombeo(listaMov, cabecera).then(function () {
+                return api().crearItemBombeo(listaMov, cabecera).then(function (creada) {
+                    if (!creada || !creada.Id) throw new Error("Sin Id de movimiento. Verifica el historial.");
                     var datosAsig = {
                         Bomba: bomba,
-                        PosicionClave: plan.posicionReferencia || "",
+                        PosicionClave: "",
                         EstacionBombeo: ub.estacionBombeo || "",
                         DestinoTipo: destinoTipoAsig(ub),
                         DestinoDetalle: detalleConCategoria(ub),
                         MovimientoVigenteId: titulo,
                         FechaEfectiva: iso
                     };
-                    /* La condición del equipo no se inventa: si había, se
-                       conserva. En repuesto se deja vacía. */
-                    if (plan.antes) datosAsig.CondicionActual = "";
+                    /* MERGE parcial. La condición existente no se modifica. */
                     var act = plan.antes && plan.antes.id
-                        ? api().actualizarItemBombeo(listaAsig, plan.antes.id, datosAsig)
+                        ? api().actualizarItemBombeo(listaAsig, plan.antes.id, datosAsig, sit.asignacion.etag)
                         : api().crearItemBombeo(listaAsig, Object.assign({ Title: bomba }, datosAsig));
-                    return act.then(function () {
+                    return act.then(function (actualizada) {
                         /* Relectura: se confirma contra SharePoint. */
                         return api().getListItemsResiliente(listaAsig,
                             ["Id", "Bomba", "PosicionClave", "EstacionBombeo",
-                                "DestinoTipo", "DestinoDetalle"])
+                                "DestinoTipo", "DestinoDetalle", "MovimientoVigenteId", "FechaEfectiva", "Version"])
                             .then(function (filas) {
-                                var leida = (filas || []).filter(function (x) {
-                                    return cmp(x.Bomba || x.Title) === cmp(bomba);
-                                })[0] || null;
-                                var coincide = !!leida
-                                    && cmp(leida.PosicionClave) === cmp(plan.posicionReferencia || "")
+                                var candidatas = (filas || []).filter(function (x) {
+                                    return cmp(x.Bomba) === cmp(bomba);
+                                });
+                                var leida = candidatas.length === 1 && candidatas[0];
+                                var coincide = !!leida && actualizada && leida.Id === actualizada.Id
+                                    && !/^RESERVA[|]/i.test(txt(leida.Version))
+                                    && txt(leida.MovimientoVigenteId) === titulo
+                                    && Date.parse(leida.FechaEfectiva) === Date.parse(iso)
+                                    && !txt(leida.PosicionClave)
+                                    && cmp(leida.EstacionBombeo) === cmp(ub.estacionBombeo)
                                     && cmp(leida.DestinoTipo) === cmp(destinoTipoAsig(ub))
                                     && cmp(leida.DestinoDetalle) === cmp(detalleConCategoria(ub));
                                 if (!coincide) {
@@ -570,7 +613,7 @@
                                     throw e2;
                                 }
                                 /* Sólo tras verificar se marca Completado. */
-                                return completarMovimiento(titulo, "Verificado por relectura")
+                                return completarMovimiento(creada.Id, cabecera)
                                     .then(function () {
                                         return { ok: true, movimientoId: titulo, confirmado: true,
                                             asignacionId: leida.Id || 0 };
@@ -581,31 +624,49 @@
             }).catch(function (error) {
                 return { ok: false, pendienteVerificacion: true,
                     error: String((error && error.message) || error),
-                    operacionId: (error && error.operacionId) || "" };
+                    codigo: (error && error.codigo) || "VERIFICAR", operacionId: (error && error.operacionId) || "" };
             });
         }
     }
 
     /* Cierra el movimiento marcándolo Completado DESPUÉS de verificar. */
-    function completarMovimiento(titulo, detalle) {
-        var L = listas();
-        var lista = L.movimientosBombas || "BomMovimientosBombas";
-        return api().getListItemsResiliente(lista, ["Id", "Title", "ClaveIdempotencia"])
-            .then(function (filas) {
-                var f = (filas || []).filter(function (x) { return txt(x.Title) === txt(titulo); })[0];
-                if (!f) return null;
-                return api().actualizarItemBombeo(lista, f.Id, {
-                    Resultado: "Completado",
-                    DetalleResultado: detalle || "Verificado por relectura"
-                }, f.__etag || "*");
-            }).catch(function () { return null; });
+    function completarMovimiento(id, cabecera) {
+        var lista = listas().movimientosBombas || "BomMovimientosBombas";
+        function leer(estado) {
+            return api().getListItemsResiliente(lista, ["Id", "Title", "ClaveIdempotencia", "Resultado",
+                "BombaRetirada", "DestinoTipo", "DestinoDetalle", "FechaEfectiva", "TipoOperacion"])
+                .then(function (filas) {
+                    var candidatas = filas.filter(function (x) {
+                        return x.Id === id || x.Title === cabecera.Title || x.ClaveIdempotencia === cabecera.ClaveIdempotencia;
+                    });
+                    var f = candidatas.length === 1 && candidatas[0];
+                    if (!f || f.Id !== id || f.Resultado !== estado
+                        || f.Title !== cabecera.Title || f.ClaveIdempotencia !== cabecera.ClaveIdempotencia
+                        || cmp(f.BombaRetirada) !== cmp(cabecera.BombaRetirada)
+                        || cmp(f.TipoOperacion) !== cmp(cabecera.TipoOperacion)
+                        || cmp(f.DestinoTipo) !== cmp(cabecera.DestinoTipo)
+                        || cmp(f.DestinoDetalle) !== cmp(cabecera.DestinoDetalle)
+                        || Date.parse(f.FechaEfectiva) !== Date.parse(cabecera.FechaEfectiva)) {
+                        throw new Error("El histórico no coincide con el movimiento esperado.");
+                    }
+                    return f;
+                });
+        }
+        return leer("Pendiente").then(function (f) {
+            var etag = txt(f.__etag || (f.__metadata && f.__metadata.etag));
+            if (!etag || etag === "*") throw new Error("No se pudo verificar la versión del histórico.");
+            return api().actualizarItemBombeo(lista, id, {
+                Resultado: "Completado", DetalleResultado: "Asignación verificada por relectura"
+            }, etag);
+        }).then(function () { return leer("Completado"); }).catch(function (err) {
+            var e = new Error("Asignación aplicada. Cierre del histórico sin verificar. "
+                + cabecera.Title + ". " + err.message);
+            e.codigo = "HISTORICO_SIN_CERRAR";
+            e.operacionId = cabecera.Title;
+            throw e;
+        });
     }
 
-    /* ---------- Repo para el motor de montaje ---------------------------
-       El motor de montaje pide un `repo` con la interfaz de montaje-repo.
-       Se usa el repo real (SPApi.montajeRepo) para las cuatro operaciones
-       que tocan BomEstaciones: así se reutilizan reservas, ETags, intentos
-       y verificación sin duplicar lógica.                                   */
     function repoMontaje() {
         var r = api().montajeRepo;
         if (!r) throw new Error("El repositorio de montaje no está disponible.");
@@ -641,12 +702,10 @@
 
         var ejec;
         if (["movimiento_fisico", "asignacion_inicial", "repuesto"].indexOf(c.operacion) !== -1) {
-            ejec = situacion().resolver(c.bomba).then(function (sit) {
-                return previsualizar(c).then(function (pv) {
-                    if (!pv.ok) return { ok: false, errores: pv.errores,
-                        error: pv.errores[0] || "El comando no es válido." };
-                    return guardarUbicacion(c, sit);
-                });
+            ejec = previsualizar(c).then(function (pv) {
+                if (!pv.ok) return { ok: false, errores: pv.errores,
+                    error: pv.errores[0] || "El comando no es válido." };
+                return guardarUbicacion(c, pv.situacion);
             });
         } else {
             ejec = Promise.resolve(situacion().resolver(c.bomba)).then(function (sit) {
@@ -676,9 +735,10 @@
             });
         }
 
-        enVuelo[c.claveIdempotencia] = ejec;
-        ejec.then(function () { delete enVuelo[c.claveIdempotencia]; },
-            function () { delete enVuelo[c.claveIdempotencia]; });
+        var claveEnCurso = c.claveIdempotencia;
+        enVuelo[claveEnCurso] = ejec;
+        ejec.then(function () { delete enVuelo[claveEnCurso]; },
+            function () { delete enVuelo[claveEnCurso]; });
         return ejec;
     }
 

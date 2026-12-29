@@ -9,11 +9,11 @@
 
     <link rel="stylesheet" href="../lib/fontawesome/all.css">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=17.59" rel="stylesheet">
+    <link href="../css/energia.css?v=17.60" rel="stylesheet">
 
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
     <link rel="alternate icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.59">
+    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.60">
     <meta name="apple-mobile-web-app-title" content="Estado de Activos">
     <meta name="apple-mobile-web-app-capable" content="yes">
 

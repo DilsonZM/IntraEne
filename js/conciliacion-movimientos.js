@@ -111,13 +111,16 @@
     }
 
     /* ---------- Clasificación del tipo de operación ----------------------- */
-    /* Sólo el traslado físico (ubicación / asignación inicial) puede cerrarse
-       con las reglas simplificadas de este módulo. Montaje, Desmontaje y
-       Reemplazo los gobierna el motor de montaje (posiciones, reservas,
-       condiciones y estados de estación). */
+    /* Operaciones de UBICACIÓN FÍSICA (las que genera MovimientoComandos sin
+       pasar por el motor de montaje). Se reconocen tanto el vocabulario nuevo
+       (MOVF-…: MovimientoFisico / Incorporacion / Repuesto) como el histórico
+       «Traslado» / vacío de la v17.55, que nunca tocó posiciones.
+       Montaje, Desmontaje y Reemplazo los gobierna el motor de montaje
+       (posiciones, reservas, condiciones y estados de estación). */
+    var TIPOS_FISICOS = ["", "TRASLADO", "MOVIMIENTOFISICO", "INCORPORACION", "REPUESTO"];
     function esTrasladoFisico(m) {
         var t = cmp(m && m.TipoOperacion);
-        return t === "" || t === "TRASLADO";
+        return TIPOS_FISICOS.indexOf(t) >= 0;
     }
 
     /* ---------- Normalización de las dos formas de datos ------------------ */
@@ -242,6 +245,20 @@
         return { coincide: coincide, checks: checks };
     }
 
+    /* ---------- Origen real del movimiento de ubicación física ------------
+       MovimientoComandos crea la cabecera con BombaRetirada = bomba y
+       BombaInstalada vacío (una ubicación física no desmonta: la bomba viaja
+       con el equipo). El histórico antiguo («Traslado», v17.55) usaba el
+       campo opuesto. Este módulo no conoce el tipo de operación: deduce el
+       origen por el campo que trae la bomba. */
+    function bombaDeMovFisico(m) {
+        if (!m) return "";
+        var inst = txt(m.BombaInstalada), ret = txt(m.BombaRetirada);
+        if (inst && !ret) return inst;
+        if (ret && !inst) return ret;
+        return inst || ret;
+    }
+
     /* Diagnostica UN movimiento pendiente. No escribe. */
     function diagnosticar(mov, datos) {
         if (!mov) return null;
@@ -258,7 +275,8 @@
             estaciones: ((datos || {}).estaciones || []).map(canonEst),
             activos: (datos || {}).activos || []
         };
-        var b = txt(m.BombaInstalada) || txt(m.BombaRetirada);
+        var b = esTrasladoFisico(m) ? bombaDeMovFisico(m)
+            : (txt(m.BombaInstalada) || txt(m.BombaRetirada));
         var checks = [];
 
         /* --- Asignaciones relacionadas con la bomba ---------------------- */

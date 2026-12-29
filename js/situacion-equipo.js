@@ -133,6 +133,7 @@
             destinoDetalle: txt(f.DestinoDetalle),
             movimientoVigente: txt(f.MovimientoVigenteId),
             fechaEfectiva: txt(f.FechaEfectiva),
+            etag: txt(f.__etag || (f.__metadata && f.__metadata.etag)),
             version: txt(f.Version)
         };
     }
