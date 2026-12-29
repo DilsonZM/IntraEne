@@ -1974,6 +1974,9 @@
        activo solo se cierra el drawer; al tocar el otro se cambia en caliente
        (sin recargar) a través de `cambiarModo()`, que ya conserva el tajo. */
     function pintarNavModo() {
+        if (window.MenuGlobal && typeof window.MenuGlobal.marcarActivo === "function") {
+            window.MenuGlobal.marcarActivo(document.getElementById("rd-drawer"), estado.modo);
+        }
         var items = document.querySelectorAll("[data-rd-nav-modo]");
         for (var i = 0; i < items.length; i++) {
             var it = items[i];
@@ -4194,8 +4197,19 @@
     }
 
     function enlazarModo() {
+        /* v17.77 — el cajón usa la navegación agrupada del componente único
+           (MenuGlobal). Si el componente está cargado, se sustituye la lista
+           plana por los grupos; los modos en caliente siguen siendo los mismos
+           botones con `data-rd-nav-modo`. */
+        var drawer = document.getElementById("rd-drawer");
+        if (drawer && window.MenuGlobal && typeof window.MenuGlobal.prepararDrawer === "function") {
+            window.MenuGlobal.prepararDrawer(drawer, estado.modo || "horas");
+        }
         /* Los ítems de NAVEGACIÓN manejan el cambio en caliente. */
         enlazarNavModo();
+        if (window.MenuGlobal && typeof window.MenuGlobal.marcarActivo === "function") {
+            window.MenuGlobal.marcarActivo(document.getElementById("rd-drawer"), estado.modo || "horas");
+        }
 
         /* Atrás/Adelante del navegador también cambia de modo sin recargar. */
         if (!window.__rdModoPop) {
@@ -16535,6 +16549,9 @@
             var s = document.querySelector('script[src*="registro-diario.js"]');
             var m = s && /[?&]v=([0-9][0-9.]*)/.exec(s.getAttribute("src") || "");
             if (m) return "v" + m[1].replace(/\.$/, "");
+            var s2 = document.querySelector('script[src*="menu-global.js"]');
+            var m2 = s2 && /[?&]v=([0-9][0-9.]*)/.exec(s2.getAttribute("src") || "");
+            if (m2) return "v" + m2[1].replace(/\.$/, "");
         } catch (e) { /* sin pista de versión */ }
         return "v—";
     }
@@ -16549,6 +16566,13 @@
     }
 
     function pintarUltimoChequeo() {
+        /* v17.77 — la marca se comparte con el pie del menú global para las
+           vistas que no cargan este script (Estado-Activos). */
+        if (gate.ultimoChequeo) {
+            try {
+                window.localStorage.setItem("rd_ultima_verificacion_v1", String(gate.ultimoChequeo));
+            } catch (e) { /* sin almacenamiento */ }
+        }
         var el = document.querySelector("[data-rd-chequeo]");
         if (!el) return;
         el.classList.remove("is-fresco", "is-viejo", "is-detenido");

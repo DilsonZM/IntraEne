@@ -151,10 +151,11 @@
             + "<div class='rd-drawer-velo' id='cg-drawer-velo' hidden></div>"
             + "<aside class='rd-drawer' id='cg-drawer' aria-label='Menú de la app' aria-hidden='true'>"
             + tarjetaPerfil()
-            + "<nav class='rd-drawer-grupo' aria-labelledby='cg-nav-tit'>"
-            + "<h3 class='rd-drawer-etq' id='cg-nav-tit'>Navegación</h3>"
-            + navegacion()
-            + "</nav>"
+            + "<div class='rd-drawer-cuerpo' id='cg-drawer-cuerpo'>"
+            + menuNavHtml()
+            + menuSyncHtml()
+            + (root.MenuGlobal ? root.MenuGlobal.htmlAjustes() : "")
+            + "</div>"
             + "<div class='rd-drawer-pie'><span class='rd-drawer-ver' id='cg-version'>v—</span>"
             + "<span class='rd-drawer-chequeo' id='cg-chequeo'>Sin verificar</span></div>"
             + "</aside>";
@@ -188,6 +189,25 @@
         pintarConexion(navigator.onLine !== false);
         pintarVersion();
         cargarPerfil(cont);
+        /* Ajustes persistentes, sincronización real y pie del menú (v17.77). */
+        if (root.MenuGlobal) {
+            root.MenuGlobal.enlazarAjustes(cont);
+            root.MenuGlobal.pintarPie(cont);
+        }
+        /* Sincronizar ahora: si la página expone su cola (Registro Diario), la
+           sube; si no, solo refresca el estado leído. */
+        enlazar(cont, "#cg-drawer", "click", function (ev) {
+            var b = ev.target.closest("[data-menu-sincronizar]");
+            if (!b) return;
+            if (root.RegistroDiario && typeof root.RegistroDiario.sincronizar === "function") {
+                try { root.RegistroDiario.sincronizar(); } catch (e) { /* noop */ }
+            }
+            var s = root.MenuGlobal ? root.MenuGlobal.estadoSync() : { estado: "desconocido" };
+            var caja = cont.querySelector("[data-menu-grupo='sincronizacion']");
+            if (caja && root.MenuGlobal) {
+                caja.outerHTML = root.MenuGlobal.htmlSync(s.estado);
+            }
+        });
         _inst.titulo = function (t) {
             var el = document.getElementById("cg-titulo");
             if (el && t) el.textContent = t;
@@ -234,15 +254,29 @@
         Array.prototype.forEach.call(raiz.querySelectorAll("[data-cg-nav]"), function (b) {
             var es = cmp(b.getAttribute("data-cg-nav")) === cmp(activo);
             b.classList.toggle("is-activo", es);
-            if (es) b.setAttribute("aria-current", "true");
+            if (es) b.setAttribute("aria-current", "page");
             else b.removeAttribute("aria-current");
+        });
+    }
+
+    /* Oculta los grupos que quedan sin ningún acceso visible (p. ej. Gestión
+       cuando el rol no es Administrador). */
+    function reflejarGrupos(cont) {
+        var raiz = cont || (_inst && _inst.cont);
+        if (!raiz) return;
+        Array.prototype.forEach.call(raiz.querySelectorAll("[data-menu-grupo]"), function (g) {
+            var items = g.querySelectorAll(".rd-nav-item");
+            var hay = false;
+            Array.prototype.forEach.call(items, function (b) { if (!b.hidden) hay = true; });
+            g.hidden = !hay;
         });
     }
 
     function tarjetaPerfil() {
         return "<div class='rd-perfil'><span class='rd-perfil-avatar' data-rd-avatar aria-hidden='true'>"
-            + "<span class='rd-perfil-iniciales' id='cg-avatar-ini'>—</span></span>"
-            + "<div class='rd-perfil-txt'><strong class='rd-perfil-nombre' id='cg-usuario'>—</strong>"
+            + "<span class='rd-perfil-iniciales' id='cg-avatar-ini'>?</span>"
+            + "<img class='rd-perfil-foto' id='cg-avatar-foto' alt='' hidden></span>"
+            + "<div class='rd-perfil-txt'><strong class='rd-perfil-nombre' id='cg-usuario'>?</strong>"
             + "<div class='rd-perfil-chips'>"
             + "<span class='rd-chip-rol' id='cg-rol'>Verificando…</span>"
             + "<span class='rd-chip-conex is-online'><i class='rd-chip-conex-dot' aria-hidden='true'></i>"
@@ -253,25 +287,38 @@
             + "<path d='M6 6l12 12M18 6L6 18'/></svg></button></div>";
     }
 
+    /* Navegación agrupada del componente único (v17.77). Si MenuGlobal no
+       estuviera cargado, se cae al listado plano anterior para no romper. */
+    /* Respaldo plano (solo si MenuGlobal no llegó a cargar). */
     function navegacion() {
-        var activo = (root.CabeceraGlobal && root.CabeceraGlobal._activo)
-            ? root.CabeceraGlobal._activo() : "";
+        var activo = activoDeUrl();
         return ORDEN.map(function (clave) {
             var d = DESTINOS[clave];
             var esActivo = cmp(clave) === cmp(activo);
             return "<button type='button' class='rd-nav-item" + (esActivo ? " is-activo" : "")
                 + "' data-cg-nav='" + esc(clave) + "' data-href='" + esc(urlDe(clave))
-                + "'" + (esActivo ? " aria-current='true'" : "")
+                + "'" + (esActivo ? " aria-current='page'" : "")
                 + "><span class='rd-nav-ico'>" + svg(d.icono) + "</span>"
                 + "<span class='rd-nav-txt'><span class='rd-nav-tit'>" + esc(d.titulo)
                 + "</span><span class='rd-nav-sub'>" + esc(d.sub) + "</span></span></button>";
-        }).join("")
-            + "<button type='button' class='rd-nav-item' data-cg-nav='administracion'"
-            + " data-href='" + esc(urlDe("matriz")) + "'"
-            + " hidden><span class='rd-nav-ico'>" + svg("salir") + "</span>"
-            + "<span class='rd-nav-txt'><span class='rd-nav-tit'>Administración</span>"
-            + "<span class='rd-nav-sub'>Roles, usuarios y configuración</span></span></button>";
+        }).join("");
     }
+    function menuNavHtml() {
+        if (root.MenuGlobal && root.MenuGlobal.htmlNavegacion) {
+            return root.MenuGlobal.htmlNavegacion({
+                activo: activoDeUrl(),
+                atributoNav: "data-cg-nav",
+                incluirAdmin: true
+            });
+        }
+        return "<nav class='rd-drawer-grupo' aria-labelledby='cg-nav-tit'>"
+            + "<h3 class='rd-drawer-etq' id='cg-nav-tit'>Navegación</h3>" + navegacion() + "</nav>";
+    }
+    function menuSyncHtml() {
+        if (!root.MenuGlobal || !root.MenuGlobal.htmlSync) return "";
+        return root.MenuGlobal.htmlSync(root.MenuGlobal.estadoSync().estado);
+    }
+
     function cmp(s) {
         return String(s == null ? "" : s).trim().toUpperCase();
     }
@@ -322,6 +369,15 @@
         var v = document.getElementById("cg-drawer-velo");
         var b = document.getElementById("cg-btn-menu");
         if (!d) return;
+        /* Estado REAL de la cola y del pie en el momento de abrir. */
+        try {
+            var s = root.MenuGlobal ? root.MenuGlobal.estadoSync().estado : "";
+            var caja = d.querySelector("[data-menu-grupo='sincronizacion']");
+            if (s && caja && root.MenuGlobal) caja.outerHTML = root.MenuGlobal.htmlSync(s);
+            if (root.MenuGlobal) root.MenuGlobal.pintarPie(d);
+            reflejarActivo(_inst && _inst.cont);
+            reflejarGrupos(_inst && _inst.cont);
+        } catch (e) { /* la apertura nunca depende del estado */ }
         d.classList.add("is-abierto");
         d.setAttribute("aria-hidden", "false");
         document.body.classList.add("rd-drawer-abierto");
@@ -366,6 +422,30 @@
         var el = document.getElementById("cg-version");
         if (el) el.textContent = v ? (String(v).charAt(0) === "v" ? v : "v" + v) : "v—";
     }
+    /* Fotografía del usuario de Microsoft 365 (/ _layouts/15/userphoto.aspx).
+       Si no hay foto o falla la carga, se queda la inicial (nunca un icono roto). */
+    function pintarFotoAvatar(cont, p) {
+        var img = cont.querySelector("#cg-avatar-foto");
+        if (!img || img.__cgFoto) return;
+        var email = (p && (p.email || (p.usuario && p.usuario.Email || p.usuario.email))) || "";
+        if (!email) {
+            try {
+                var cache = JSON.parse(root.localStorage.getItem("rd_usuario_v1") || "null");
+                if (cache && cache.email) email = cache.email;
+            } catch (e) { /* sin caché de usuario */ }
+        }
+        if (!email) return;
+        img.__cgFoto = true;
+        img.addEventListener("error", function () {
+            img.hidden = true;
+            img.removeAttribute("src");
+        });
+        img.addEventListener("load", function () {
+            if (img.naturalWidth > 0) img.hidden = false;
+        });
+        img.src = "/_layouts/15/userphoto.aspx?size=M&username=" + encodeURIComponent(email);
+    }
+
     function cargarPerfil(cont) {
         if (!root.SPApi || !root.SPApi.getPermisosBombeo) return;
         root.SPApi.getPermisosBombeo().then(function (p) {
@@ -381,12 +461,14 @@
                 ini.textContent = ((partes[0] || "?")[0] || "?").toUpperCase()
                     + ((partes[1] || "")[0] || "").toUpperCase();
             }
+            pintarFotoAvatar(cont, p);
             /* Administración sólo para el rol autorizado (no es seguridad: es
                coherencia con el panel, que da 403 si no eres propietario). */
             var esAdmin = p && p.disponible !== false && !p.soloVista
                 && cmp(p.rol) === "ADMINISTRADOR";
             var btnAdmin = cont.querySelector("[data-cg-nav='administracion']");
             if (btnAdmin) btnAdmin.hidden = !esAdmin;
+            reflejarGrupos(cont);
         }).catch(function () { /* perfil no crítico */ });
     }
 
