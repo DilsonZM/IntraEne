@@ -666,7 +666,16 @@
             msg("No se cargó la capa de datos. Recarga la página.", "error");
             return;
         }
-        resolverPermiso().then(function () { return cargar(); });
+        resolverPermiso().then(function () { return cargar(); }).then(function () {
+            /* Enlace contextual desde la ficha de Reportar movimiento:
+               ?equipo=<código> abre directamente su trazabilidad. */
+            var m = /[?&]equipo=([^&#]+)/i.exec(String((root.location && root.location.search) || ""));
+            if (m) {
+                var cod = "";
+                try { cod = decodeURIComponent(m[1].replace(/\+/g, " ")); } catch (e) { cod = m[1]; }
+                if (cod) abrirFicha(cod);
+            }
+        });
 
         var btnRef = $("#ea-refrescar");
         if (btnRef) btnRef.addEventListener("click", function () { cargar(); });
