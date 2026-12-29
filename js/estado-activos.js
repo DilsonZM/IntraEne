@@ -149,11 +149,16 @@
 
     /* ---------- Carga de la flota ---------------------------------------- */
     function cargar() {
-        if (ui.cargando) return Promise.resolve();
+        /* La carga puede dispararse desde dos módulos (la vista de flota y el
+           enlace profundo de trazabilidad): quien llegue mientras hay una en
+           curso espera la MISMA promesa, no recibe un resolved inmediato con
+           los datos aún vacíos. */
+        if (ui.promesaCarga) return ui.promesaCarga;
         ui.cargando = true;
         msg("Leyendo el inventario y las fuentes…", "info");
-        return TZ.leerFlota().then(function (d) {
+        ui.promesaCarga = TZ.leerFlota().then(function (d) {
             ui.cargando = false;
+            ui.promesaCarga = null;
             if (!d.ok) {
                 msg("No se pudo leer la flota: " + (d.error || "error de lectura") + ". Reintenta.", "error");
                 return;
@@ -169,8 +174,10 @@
             }
         }).catch(function (err) {
             ui.cargando = false;
+            ui.promesaCarga = null;
             msg("No se pudo leer la flota: " + ((err && err.message) || err), "error");
         });
+        return ui.promesaCarga;
     }
 
     function construirFichas() {
@@ -434,7 +441,11 @@
             return false;
         });
         ui.ultimaOt = otUlt;
-        $("#ea-vista").hidden = true;
+        var vista = $("#ea-vista");
+        if (vista) vista.hidden = true;
+        var flota = $("#fleet-app-v1");
+        if (flota) flota.hidden = true;
+        if (document.body) document.body.classList.add("ea-ficha-abierta");
         $("#ea-ficha").hidden = false;
 
         var act = f.activo || {};
@@ -780,7 +791,11 @@
         var volver = $("#ea-volver-lista");
         if (volver) volver.addEventListener("click", function () {
             $("#ea-ficha").hidden = true;
-            $("#ea-vista").hidden = false;
+            if (document.body) document.body.classList.remove("ea-ficha-abierta");
+            var vista = $("#ea-vista");
+            var flota = $("#fleet-app-v1");
+            if (flota) flota.hidden = false;
+            else if (vista) vista.hidden = false;
             pintarIndicadores();
             pintarTabla();
         });
