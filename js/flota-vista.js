@@ -126,7 +126,11 @@
         downFamilia: "Bombas",
         etapa: "Todas",
         casoId: null,
-        movId: ""
+        movId: "",
+        modoCampo: false,
+        movBomba: "",
+        movOperacion: "",
+        vistaOrigen: ""
     };
 
     var F = ["Bombas", "Boosters", "Barcazas", "Torres de llenado", "Trenes de accesorios"];
@@ -393,7 +397,19 @@
             boton("Exportar a Excel", "exportar", "inventario"))
             + "<form class='filters' id='flota-inv-form'>" + selectorFamilia("invFamilia", ui.invFamilia, true)
             + selCond + selDrive
-            + "<input name='q' value='" + esc(ui.q) + "' placeholder='Buscar código, modelo o ubicación' aria-label='Buscar activo'>"
+            + "<div class='fl-buscar'>"
+            + "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.9'"
+            + " stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>"
+            + "<path d='M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM15 15l6 6'/></svg>"
+            + "<input name='q' id='flota-inv-q' type='search' value='" + esc(ui.q) + "'"
+            + " placeholder='Buscar por código, modelo o ubicación' aria-label='Buscar activo'"
+            + " autocomplete='off' autocapitalize='off' spellcheck='false'>"
+            + "<button type='button' class='fl-buscar-x' id='flota-inv-x'"
+            + " aria-label='Limpiar búsqueda'" + (ui.q ? "" : " hidden") + ">"
+            + "<svg viewBox='0 0 24 24' width='15' height='15' fill='none' stroke='currentColor'"
+            + " stroke-width='2' stroke-linecap='round' aria-hidden='true'>"
+            + "<path d='M6 6l12 12M18 6L6 18'/></svg></button>"
+            + "</div>"
             + "<button class='btn primary' type='submit'>Buscar</button></form>"
             + panel("Inventario de activos",
                 tabla(["Código", "Modelo", "Condición", "Ubicación", "Situación", ""], filas)
@@ -433,56 +449,64 @@
                 "btn smallbtn") + "</div>";
     }
 
-    /* ============================ 3. MOVIMIENTOS ========================== */
+    /* ============================ 3. MOVIMIENTOS ==========================
+       El formulario COMPLETO (buscador, situación, acciones, destino, revisión,
+       historial y condición técnica) es el componente real de
+       reportar-movimiento.js montado dentro de este panel. No se redirige a otra
+       página ni se duplica el motor: los botones de la sección lo montan y las
+       acciones de escritura siguen siendo las de MovimientoComandos. */
     function vistaMovimientos() {
-        var movs = ((ui.datos && ui.datos.movimientos) || []).slice().sort(function (a, b) {
-            var fa = txt(a.FechaEfectiva || a.FechaRegistro);
-            var fb = txt(b.FechaEfectiva || b.FechaRegistro);
-            return fb < fa ? -1 : (fb > fa ? 1 : 0);
-        });
-        var rows = movs.slice(0, 12).map(function (mv) {
-            var res = txt(mv.Resultado);
-            var cls = cmp(res) === "PENDIENTE" ? "warn" : (cmp(res) === "CANCELADO" ? "bad" : "good");
-            var bomba = txt(mv.BombaInstalada) || txt(mv.BombaRetirada) || "";
-            return "<tr>" + celda(esc(txt(mv.FechaEfectiva || mv.FechaRegistro) || "—"))
-                + celda(bomba ? boton(bomba, "detalle", bomba, "linkbtn") : "—")
-                + celda(esc(txt(mv.TipoOperacion) || "Movimiento"))
-                + celda(esc(txt(mv.PosicionOrigenClave) || "—"))
-                + celda(esc(txt(mv.DestinoDetalle) || txt(mv.DestinoTipo) || "—"))
-                + celda(badge(res || "Sin resultado", cls)) + "</tr>";
-        });
-        var eq = ui.activos.map(function (x) {
-            return "<option value='" + esc(x.codigo) + "'" + (x.codigo === ui.movId ? " selected" : "")
-                + ">" + esc(x.codigo) + (x.modelo ? " · " + esc(x.modelo) : "") + "</option>";
-        }).join("");
-        var sel = ui.activos.filter(function (x) { return x.codigo === ui.movId; })[0] || null;
-        var form = "<div class='form-grid'>"
-            + "<div class='field full'><label for='flota-mov-es'>Activo</label>"
-            + "<select id='flota-mov-es' data-fs='movId'><option value=''>Selecciona el activo…</option>"
-            + eq + "</select></div>"
-            + "<div class='field'><label>Ubicación de origen</label>"
-            + "<input readonly value='" + esc(sel ? sel.ubicacion : "Selecciona un activo") + "'></div>"
-            + "<div class='field'><label>Condición anterior</label>"
-            + "<input readonly value='" + esc(sel ? sel.condicionTexto : "—") + "'></div>"
-            + "<div class='field'><label>Responsable</label>"
-            + "<input readonly value='" + esc(usuarioActual()) + "'></div>"
-            + "<div class='full'><button type='button' class='btn primary' data-fa='irMovimiento'"
-            + (sel ? "" : " disabled") + ">Continuar en Reportar movimiento</button>"
-            + "<p class='sub' style='margin-top:8px'>Las operaciones (traslado, montaje, desmontaje, "
-            + "reemplazo, repuesto, asignación inicial y condición técnica) se ejecutan en "
-            + "Reportar movimiento con el equipo precargado. No hay un segundo sistema de guardado.</p>"
-            + "</div></div>";
         return cabecera("Registro de movimientos",
             "Captura de cambios de ubicación, instalación y condición técnica",
             boton("Exportar a Excel", "exportar", "movimientos"))
-            + panel("Nuevo movimiento", form, "<small>Usa el motor existente</small>")
-            + panel("Historial de movimientos",
-                tabla(["Fecha", "Activo", "Tipo", "Origen", "Destino", "Resultado"], rows),
-                enlaceBoton("Conciliación de movimientos", "Conciliacion-Movimientos.aspx", "btn smallbtn"));
+            + "<div id='rm-host' class='rm-host'></div>";
     }
     function usuarioActual() {
         var p = (root.EstadoActivos && root.EstadoActivos._ui().permiso) || {};
         return (p.usuario && p.usuario.Title) || "Usuario de la sesión";
+    }
+
+    /* ---------- Montaje / desmontaje del componente de movimientos -------- */
+    function montarMovimientos() {
+        if (ui.vista !== "movimientos") return;
+        var host = $("#rm-host");
+        var RM = root.ReportarMovimiento;
+        var HTML = root.MovimientoFormHTML;
+        if (!host || !RM || !HTML) return;
+        if (host.getAttribute("data-montado") === "1") return;   /* ya montado */
+        host.innerHTML = HTML.html();
+        host.setAttribute("data-montado", "1");
+        /* `ReportarMovimiento.montar` tolera contenedor; las opciones llevan
+           el código de bomba (si venía en la URL) y la operación sugerida. */
+        RM.montar(host, {
+            bomba: ui.movBomba,
+            operacion: ui.movOperacion,
+            retorno: ui.vistaOrigen === "down" ? "down" : "",
+            onConfirmado: function () {
+                /* Tras confirmar se refresca la flota; si la operación se abrió
+                   desde Recuperación DOWN, se vuelve a ella y se repinta con
+                   los datos reevaluados. */
+                cargar().then(function () {
+                    if (ui.vistaOrigen === "down") {
+                        ui.vista = "down";
+                        ui.casoId = ui.movBomba || ui.casoId;
+                        ui.vistaOrigen = "";
+                        aplicarTitulo();
+                        pintar();
+                    }
+                });
+            }
+        });
+    }
+    function desmontarMovimientos() {
+        var host = $("#rm-host");
+        if (host && host.getAttribute("data-montado") === "1") {
+            if (root.ReportarMovimiento && root.ReportarMovimiento.desmontar) {
+                root.ReportarMovimiento.desmontar();
+            }
+            host.innerHTML = "";
+            host.removeAttribute("data-montado");
+        }
     }
 
     /* ============================ 4. UBICACIÓN Y POOL ===================== */
@@ -583,7 +607,7 @@
 
         return cabecera("Recuperación de activos DOWN",
             "Seguimiento de cada equipo desde el retiro hasta su entrega en patio",
-            boton("Exportar a Excel", "exportar", "down"))
+            (ui.modoCampo ? "" : boton("Exportar a Excel", "exportar", "down")))
             + "<div class='filters'>" + selectorFamilia("downFamilia", ui.downFamilia, false) + "</div>"
             + "<div class='metric-grid'>"
             + metrica("Activos DOWN", downs.length, "Pendientes de recuperación técnica", "bad")
@@ -637,16 +661,25 @@
             : pos === 3 ? "Liberar y despachar"
                 : pos === 0 ? "Confirmar retiro a taller"
                     : "Avanzar a " + ETAPAS[pos + 1];
-        /* Cada botón abre Reportar movimiento con el equipo precargado: la
-           etapa NO se cambia aquí ni con un índice. */
-        return enlaceBoton(texto, urlMovimiento(c.id), "btn primary");
+        /* Cada botón abre el componente de movimientos DENTRO de esta misma
+           aplicación, con el equipo precargado y la operación sugerida. La
+           etapa no se cambia aquí ni con un índice: el avance depende de los
+           registros confirmados en SharePoint. */
+        var op = pos === 0 ? "defitment"
+            : (pos === 1 ? "condicion" : (pos === 3 ? "condicion" : "condicion"));
+        return botonConOperacion(texto, c.id, op);
     }
-    /* Navegación contextual: Reportar-Movimiento sólo entiende `bomba`,
-       `tajo` y `retorno`. La operación concreta la elige el usuario en su
-       formulario (validada por el motor). No se inventan parámetros. */
-    function urlMovimiento(codigo) {
-        return "Reportar-Movimiento.aspx?bomba=" + encodeURIComponent(codigo)
-            + "&retorno=" + encodeURIComponent("Estado-Activos.aspx?vista=down");
+    function botonConOperacion(texto, codigo, operacion) {
+        return "<button type='button' class='btn primary' data-fa='irMov' data-fv='"
+            + esc(codigo + "|" + (operacion || "")) + "'>" + esc(texto) + "</button>";
+    }
+    /* Ruta interna de la app: misma página, vista movimientos. Los parámetros
+       sólo precargan la intención; nunca ejecutan una operación. */
+    function urlMovimiento(codigo, operacion) {
+        var q = "Estado-Activos.aspx?vista=movimientos";
+        if (codigo) q += "&bomba=" + encodeURIComponent(codigo);
+        if (operacion) q += "&operacion=" + encodeURIComponent(operacion);
+        return q;
     }
 
     /* ============================ NAVEGACIÓN ============================== */
@@ -658,7 +691,7 @@
             ["ubicaciones", "Ubicación y pool", "map-pin"],
             ["down", "Recuperación de activos DOWN", "wrench"]
         ];
-        return "<span class='nav-label'>ESTADO DE ACTIVOS</span>"
+        return "<span class='nav-label'>NAVEGACIÓN</span>"
             + items.map(function (it) {
                 return "<button type='button' data-fa='vista' data-fv='" + it[0] + "' aria-pressed='"
                     + (ui.vista === it[0] ? "true" : "false") + "'>" + icono(it[2])
@@ -670,6 +703,10 @@
 
     /* ---------- Render --------------------------------------------------- */
     function renderContenido() {
+        /* La sección de movimientos tiene su propia carga (informe de
+           situación y catálogos): no debe quedar tapada mientras el resto de
+           la flota se está leyendo. */
+        if (ui.vista === "movimientos") return vistaMovimientos();
         if (ui.cargando && !ui.listo) {
             return "<p class='notice'>Cargando inventario, montaje, condición y estado operativo…</p>";
         }
@@ -678,7 +715,6 @@
         }
         if (ui.vista === "estado") return vistaEstado();
         if (ui.vista === "inventario") return vistaInventario();
-        if (ui.vista === "movimientos") return vistaMovimientos();
         if (ui.vista === "ubicaciones") return vistaUbicaciones();
         return vistaDown();
     }
@@ -687,7 +723,9 @@
         if (!main) return;
         var nav = $(".app-nav", $("#fleet-app-v1"));
         if (nav) nav.innerHTML = navHtml();
+        desmontarMovimientos();
         main.innerHTML = renderContenido();
+        if (ui.vista === "movimientos") montarMovimientos();
     }
 
     /* ---------- Exportación XLSX ---------------------------------------- */
@@ -802,9 +840,12 @@
             if (accion === "todasUbic") { ui.ubicacion = "Todas"; ui.soloPool = false; pintar(); return; }
             if (accion === "etapa") { ui.etapa = valor; ui.casoId = null; pintar(); return; }
             if (accion === "caso") { ui.casoId = valor; pintar(); return; }
-            if (accion === "irMovimiento") {
-                if (!ui.movId) return;
-                root.location.href = urlMovimiento(ui.movId);
+            if (accion === "irMov") {
+                var partesM = String(valor || "").split("|");
+                var codigoM = partesM[0] || "";
+                var opM = partesM[1] || "";
+                if (!codigoM) return;
+                irAMovimientos(codigoM, opM);
                 return;
             }
         });
@@ -826,6 +867,20 @@
             ui.q = String(f.get("q") || "").trim();
             ui.offset = 0; ui.ficha = null;
             pintar();
+        });
+        /* X del buscador del inventario: limpia el campo y la b\u00fasqueda. */
+        app.addEventListener("click", function (ev) {
+            if (!ev.target.closest || !ev.target.closest("#flota-inv-x")) return;
+            var inp = $("#flota-inv-q");
+            if (inp) { inp.value = ""; try { inp.focus(); } catch (e) { /* noop */ } }
+            ui.q = ""; ui.offset = 0; ui.ficha = null;
+            pintar();
+        });
+        /* La X aparece s\u00f3lo cuando hay texto escrito. */
+        app.addEventListener("input", function (ev) {
+            if (!ev.target || ev.target.id !== "flota-inv-q") return;
+            var x = $("#flota-inv-x");
+            if (x) x.hidden = !String(ev.target.value || "").trim();
         });
     }
     function busqueda(codigo) {
@@ -849,20 +904,169 @@
     }
     function setVista(v) {
         var validas = ["estado", "inventario", "movimientos", "ubicaciones", "down"];
+        var antes = ui.vista;
         ui.vista = validas.indexOf(v) >= 0 ? v : "down";
         ui.ficha = null;
+        /* Salir de «movimientos» devuelve la modalidad de gestión (el botón de
+           campo es sólo el acceso directo del operador). */
+        if (ui.vista !== "movimientos") { ui.modoCampo = false; ui.movBomba = ""; ui.movOperacion = ""; }
+        /* Si venimos de una sección sin datos cargados (movimientos puro), se
+           lee la flota al entrar a una sección que la necesita. */
+        if (ui.vista !== "movimientos" && !ui.listo && !ui.cargando) cargar();
+        sincronizarUrl();
+        aplicarTitulo();
+        if (root.CabeceraGlobal && root.CabeceraGlobal.refrescarActivo) {
+            root.CabeceraGlobal.refrescarActivo();
+        }
         pintar();
+    }
+
+    /* Atrás/Adelante del navegador: la vista se resuelve de la URL y se repinta.
+       No se vuelve a pedir a SharePoint si los datos ya están cargados. */
+    function alNavegar() {
+        var q = params();
+        var v = q.vista || "down";
+        ui.modoCampo = cmp(q.modo) === "CAMPO";
+        ui.movBomba = txt(q.bomba);
+        ui.movOperacion = txt(q.operacion);
+        setVista(v);
+    }
+    /* Va a Registro de movimientos con equipo y operación precargados sin
+       recargar la página (mismo componente y mismo motor). La operación es
+       sólo una intención: el componente revalida la situación y sólo
+       preselecciona la acción si está disponible. */
+    function irAMovimientos(codigo, operacion, campo) {
+        ui.vistaOrigen = ui.vista === "movimientos" ? ui.vistaOrigen : ui.vista;
+        ui.movBomba = codigo || "";
+        ui.movOperacion = operacion || "";
+        ui.vista = "movimientos";
+        /* `campo` es sólo presentación: el acceso directo global pide campo; las
+           acciones de Recuperación DOWN abren dentro de la gestión. */
+        ui.modoCampo = campo === true;
+        ui.ficha = null;
+        sincronizarUrl();
+        aplicarTitulo();
+        if (root.CabeceraGlobal && root.CabeceraGlobal.refrescarActivo) {
+            root.CabeceraGlobal.refrescarActivo();
+        }
+        pintar();
+    }
+
+    /* ---------- Modalidad: gestión vs campo --------------------------------
+       La modalidad SÓLO cambia la presentación: en «campo» se oculta el menú
+       interno de flota y el encabezado azul para dejar todo el ancho al
+       formulario. Nunca concede permisos: los permisos son los del rol. */
+    function aplicarModalidad() {
+        var app = $("#fleet-app-v1");
+        if (!app) return;
+        app.classList.toggle("is-campo", ui.modoCampo);
+        app.classList.toggle("is-gestion", !ui.modoCampo);
     }
 
     function init() {
         var app = $("#fleet-app-v1");
         if (!app) return;
-        if (!root.EstadoActivos || !FC().activoDe) return;
+        if (!root.EstadoActivos || !FC().activoDe) {
+            /* Error de inicialización: mensaje claro con reintentar. */
+            var sk = $("#ea-skeleton");
+            if (sk) {
+                sk.hidden = false;
+                var hint = $("#ea-skeleton-hint");
+                if (hint) hint.textContent = "No se pudo inicializar la vista. Reintenta.";
+            }
+            document.documentElement.classList.remove("arrancando");
+            return;
+        }
         var q = params();
         if (q.vista) ui.vista = q.vista;                 /* por defecto: down */
+        ui.modoCampo = cmp(q.modo) === "CAMPO";
+        ui.movBomba = txt(q.bomba);
+        ui.movOperacion = txt(q.operacion);
+        /* La URL y el título se aplican ANTES del primer pintado visible. */
+        aplicarTitulo();
+        aplicarModalidad();
+        montarCabecera();
         enlazar();
+        /* El esqueleto se retira en cuanto la estructura correcta está pintada. */
+        sincronizarUrl();
         pintar();
-        cargar();
+        document.documentElement.classList.remove("arrancando");
+        var sk2 = $("#ea-skeleton");
+        if (sk2) sk2.hidden = true;
+        app.hidden = false;
+        /* Historial del navegador: Atrás/Adelante mantiene la vista. */
+        root.addEventListener("popstate", function () {
+            var q = params();
+            ui.modoCampo = cmp(q.modo) === "CAMPO";
+            ui.movBomba = txt(q.bomba);
+            ui.movOperacion = txt(q.operacion);
+            setVista(q.vista || "down");
+        });
+        /* Carga bajo demanda: al abrir directamente Registro de movimientos
+           NO se leen las 189 fichas ni el histórico; el componente de
+           movimientos consulta lo suyo al montar. */
+        if (ui.vista !== "movimientos") cargar();
+    }
+
+    /* El título de la cabecera blanca única depende del contexto: en campo el
+       operador entra a reportar el movimiento, no a gestionar la flota. */
+    function aplicarTitulo() {
+        var app = $("#fleet-app-v1");
+        if (app) {
+            app.classList.toggle("is-campo", ui.modoCampo);
+            app.classList.toggle("is-gestion", !ui.modoCampo);
+        }
+        if (root.CabeceraGlobal && root.CabeceraGlobal._titulo) {
+            root.CabeceraGlobal._titulo(ui.modoCampo ? "Reportar movimiento" : "Gestión integral de flota");
+        }
+        try {
+            document.title = ui.modoCampo ? "Reportar movimiento" : "Gestión integral de flota";
+        } catch (e) { /* sin title no pasa nada */ }
+    }
+    function montarCabecera() {
+        if (!root.CabeceraGlobal || !root.CabeceraGlobal.montar) return;
+        root.CabeceraGlobal.montar({
+            titulo: ui.modoCampo ? "Reportar movimiento" : "Gestión integral de flota",
+            onRefrescar: function () {
+                if (ui.vista === "movimientos") {
+                    desmontarMovimientos();
+                    pintar();
+                    return;
+                }
+                cargar();
+            },
+            onCambiarVista: function (destino) {
+                /* Sólo registro de movimientos vive aqui; los demas accesos
+                   globales son otras paginas y navegan con su URL resuelta. */
+                if (destino === "movimiento" || destino === "movimientos") {
+                    irAMovimientos("", "", true);
+                    return true;
+                }
+                if (destino === "flota") { setVista("estado"); return true; }
+                return false;   /* deja navegar */
+            }
+        });
+    }
+
+    /* URL de la vista activa con historial del navegador (pushState). Se
+       conserva la ruta real del sitio; los parámetros se fijan con
+       URLSearchParams. Estado (búsqueda, filtros, offset, caso) ya vive en
+       `ui`, así que Atrás/Adelante repintan la misma sección. */
+    function sincronizarUrl() {
+        try {
+            var u = new URL(root.location.href);
+            if (ui.vista === "down" && !ui.modoCampo) u.searchParams.delete("vista");
+            else u.searchParams.set("vista", ui.vista);
+            if (ui.modoCampo) u.searchParams.set("modo", "campo");
+            else u.searchParams.delete("modo");
+            if (ui.movBomba) u.searchParams.set("bomba", ui.movBomba);
+            else u.searchParams.delete("bomba");
+            if (ui.movOperacion) u.searchParams.set("operacion", ui.movOperacion);
+            else u.searchParams.delete("operacion");
+            var ns = u.searchParams.toString();
+            root.history.replaceState({ vista: ui.vista, modo: ui.modoCampo ? "campo" : "" },
+                "", u.pathname + (ns ? "?" + ns : "") + u.hash);
+        } catch (e) { /* URL/history no disponible: la app sigue funcionando */ }
     }
 
     root.FlotaVista = {
@@ -871,6 +1075,7 @@
         pintar: pintar,
         exportar: exportar,
         setVista: setVista,
+        sincronizarUrl: sincronizarUrl,
         _ui: function () { return ui; }
     };
 
@@ -878,4 +1083,9 @@
         document.addEventListener("DOMContentLoaded", init);
     } else { init(); }
 })(typeof window !== "undefined" ? window : globalThis);
+
+
+
+
+
 

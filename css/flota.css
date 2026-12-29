@@ -8,8 +8,12 @@
 /* El prototipo del cliente trabaja sobre lienzo #eaf0f0 y ancho 1440. La
    ficha de trazabilidad conserva su ancho de lectura (1180). */
 body.ea-body { background: #eaf0f0; }
-.ea-wrap { max-width: 1440px; }
+/* v17.76 — aprovechar el ancho en monitores grandes: márgenes laterales
+   equilibrados y sin espacios vacíos. La ficha de trazabilidad conserva su
+   ancho de lectura. */
+.ea-wrap { max-width: 1680px; padding-left: 14px; padding-right: 14px; }
 body.ea-ficha-abierta .ea-wrap { max-width: 1180px; }
+@media (max-width: 1200px) { .ea-wrap { max-width: none; padding-left: 10px; padding-right: 10px; } }
 
 #fleet-app-v1 {
     color-scheme: light;
@@ -38,26 +42,49 @@ body.ea-ficha-abierta .ea-wrap { max-width: 1180px; }
     line-height: 1.46;
 }
 #fleet-app-v1 * { box-sizing: border-box; }
-#fleet-app-v1 button,
-#fleet-app-v1 input,
-#fleet-app-v1 select,
-#fleet-app-v1 textarea { font: inherit; color: inherit; }
+/* La normalización de controles usa `:where(#fleet-app-v1)` (especificidad 0)
+   para que las reglas propias de los componentes embebidos —el formulario de
+   movimientos pinta su botón Buscar con `#rm-buscar-btn`— puedan ganar. Antes
+   `#fleet-app-v1 button { color: inherit }` (0,1,1) dejaba el texto del botón
+   oscuro sobre azul. */
+:where(#fleet-app-v1) button,
+:where(#fleet-app-v1) input,
+:where(#fleet-app-v1) select,
+:where(#fleet-app-v1) textarea { font: inherit; color: inherit; }
 #fleet-app-v1 button { cursor: pointer; }
 #fleet-app-v1 button:disabled { opacity: .5; cursor: not-allowed; }
 #fleet-app-v1 h1,
 #fleet-app-v1 h2,
 #fleet-app-v1 h3,
 #fleet-app-v1 p { margin: 0; }
+/* El `h1,h2,h3{color:var(--color-text)}` de energia.css tiene la MISMA
+   especificidad que un `#fleet-app-v1 h1` y se carga antes: el título salía
+   NEGRO sobre el azul petróleo. Se sube la especificidad incluyendo el
+   contenedor `.app-header` y se fija el blanco puro del prototipo. */
+#fleet-app-v1 .app-header h1 { color: #fff; }
 #fleet-app-v1 h1 { font-size: 25px; font-weight: 700; letter-spacing: -.6px; line-height: 1.2; }
 #fleet-app-v1 h2 { font-size: 20px; font-weight: 650; letter-spacing: -.4px; line-height: 1.25; }
 #fleet-app-v1 h3 { font-size: 14px; font-weight: 650; line-height: 1.3; }
-#fleet-app-v1 .app-header { background: linear-gradient(115deg, #062b3a, #074c5b); color: #fff; padding: 22px 22px 24px; }
+/* v17.76: el encabezado azul petróleo del prototipo se RETIRÓ por decisión
+   del cliente. La vista arranca directamente con su contenido, bajo el
+   encabezado blanco estándar (CabeceraGlobal). */
+#fleet-app-v1 .app-header { display: none; }
 #fleet-app-v1 .app-header p { color: #d3e6e8; margin-top: 5px; }
 #fleet-app-v1 .eyebrow { font-size: 10px; font-weight: 650; letter-spacing: 1.6px; color: #6ad4cf; margin-bottom: 8px; }
 #fleet-app-v1 .app-shell { display: grid; grid-template-columns: 174px minmax(0, 1fr); min-height: 620px; }
-#fleet-app-v1 .app-nav { background: var(--f-surface); border-right: 1px solid var(--f-line); padding: 20px 10px 15px; display: flex; flex-direction: column; gap: 5px; }
-#fleet-app-v1 .nav-label { font-size: 10px; font-weight: 650; letter-spacing: .9px; color: var(--f-muted); padding: 0 9px 12px; }
-#fleet-app-v1 .app-nav button { display: flex; align-items: center; gap: 10px; text-align: left; border: 0; background: transparent; padding: 12px 9px; border-radius: 7px; line-height: 1.3; font-weight: 600; min-width: 0; color: var(--f-muted); }
+
+/* Modalidad campo (acceso directo del operador): el formulario de movimientos
+   ocupa todo el ancho; se oculta el encabezado azul y el menú interno de
+   gestión. La modalidad NUNCA cambia permisos: sólo presentación. */
+#fleet-app-v1.is-campo .app-header,
+#fleet-app-v1.is-campo .app-nav { display: none; }
+#fleet-app-v1.is-campo .app-shell { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+#fleet-app-v1.is-campo #fleet-content-v1 { padding: 12px 12px 20px; }
+#fleet-app-v1.is-campo .section-head { margin-bottom: 8px; }
+#fleet-app-v1 .app-nav { background: var(--f-surface); border-right: 1px solid var(--f-line); padding: 0 10px 15px; display: flex; flex-direction: column; gap: 5px; }
+#fleet-app-v1 .nav-label { font-size: 10px; font-weight: 650; letter-spacing: .9px; color: var(--f-muted); padding: 16px 9px 10px; }
+#fleet-app-v1 .app-nav button { display: flex; align-items: center; gap: 10px; text-align: left; border: 0; background: transparent; padding: 10px 9px; border-radius: 7px; line-height: 1.35; font-weight: 600; min-width: 0; color: var(--f-muted); white-space: normal; }
+#fleet-app-v1 .app-nav button span { display: block; min-width: 0; }
 #fleet-app-v1 .app-nav button svg { flex: none; width: 17px; }
 #fleet-app-v1 .app-nav button[aria-pressed=true] { color: var(--f-teal); background: var(--f-soft); }
 #fleet-app-v1 .nav-foot { border-top: 1px solid var(--f-line); margin-top: 18px; padding: 14px 8px 0; font-size: 11px; color: var(--f-muted); }
@@ -113,7 +140,7 @@ body.ea-ficha-abierta .ea-wrap { max-width: 1180px; }
 #fleet-app-v1 .btn { border: 1px solid var(--f-line); background: var(--f-surface); padding: 8px 11px; border-radius: 6px; font-size: 12px; font-weight: 600; }
 #fleet-app-v1 .btn.primary { background: var(--f-teal); border-color: var(--f-teal); color: #fff; }
 #fleet-app-v1 .smallbtn { font-size: 11px; padding: 5px 8px; }
-#fleet-app-v1 .filters { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 14px; }
+#fleet-app-v1 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 14px; }
 #fleet-app-v1 input,
 #fleet-app-v1 select,
 #fleet-app-v1 textarea { min-width: 0; border: 1px solid var(--f-line); background: var(--f-surface); border-radius: 6px; padding: 8px; max-width: 100%; font-size: 12px; }
@@ -194,3 +221,65 @@ body.ea-ficha-abierta .ea-wrap { max-width: 1180px; }
     #fleet-app-v1 .section-head h2 { font-size: 18px; }
     #fleet-app-v1 button { min-height: 32px; }
 }
+
+
+
+/* ============================================================================
+   v17.76 — BUSCADOR MODERNO DEL INVENTARIO MAESTRO
+   Mismo lenguaje visual que el buscador de Registro de movimientos: lupa
+   integrada, campo de una sola línea (44 px), X para limpiar y foco verde
+   azulado. Sin estiramientos por flex.
+   ============================================================================ */
+#fleet-app-v1 .filters .fl-buscar {
+    position: relative;
+    flex: 1 1 320px;
+    min-width: 220px;
+    display: block;
+    margin: 0;
+    padding: 0;
+}
+#fleet-app-v1 .filters .fl-buscar > svg {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 18px;
+    height: 18px;
+    color: #567084;
+    pointer-events: none;
+}
+#fleet-app-v1 .filters .fl-buscar input {
+    width: 100%;
+    flex: none;
+    height: 44px;
+    min-height: 44px;
+    max-height: 46px;
+    padding: 0 40px 0 40px;
+    border: 1px solid #c6d6e0;
+    border-radius: 10px;
+    background: #fff;
+    font-size: 14px;
+    color: var(--f-text);
+}
+#fleet-app-v1 .filters .fl-buscar input::placeholder { color: #647b8e; }
+#fleet-app-v1 .filters .fl-buscar input:focus {
+    outline: 2px solid #abe6df;
+    border-color: var(--f-teal);
+}
+#fleet-app-v1 .filters .fl-buscar .fl-buscar-x {
+    position: absolute;
+    right: 7px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: #6b8299;
+}
+#fleet-app-v1 .filters .fl-buscar .fl-buscar-x[hidden] { display: none; }
+#fleet-app-v1 .filters .fl-buscar .fl-buscar-x:hover { background: #eef5f8; color: var(--f-text); }

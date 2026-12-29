@@ -9,26 +9,26 @@
 
     <link rel="stylesheet" href="../lib/fontawesome/all.css">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=17.68" rel="stylesheet">
-    <link href="../css/reportar-movimiento.css?v=17.68" rel="stylesheet">
+    <link href="../css/energia.css?v=17.76" rel="stylesheet">
+    <link href="../css/reportar-movimiento.css?v=17.76" rel="stylesheet">
 
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
     <link rel="alternate icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.68">
+    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.76">
 
-    <script src="../js/config.js?v=17.68"></script>
-    <script src="../js/env.js?v=17.68"></script>
+    <script src="../js/config.js?v=17.76"></script>
+    <script src="../js/env.js?v=17.76"></script>
     <!-- ORDEN IMPORTANTE: montaje-core y montaje-repo se declaran ANTES de
          sharepoint-api; éste construye `SPApi.montajeRepo` en su carga
          (`MontajeRepo.crear(...)`). Al revés quedaría null y el motor de
          montaje no podría reservar ni escribir. -->
-    <script src="../js/montaje-core.js?v=17.68"></script>
-    <script src="../js/montaje-repo.js?v=17.68"></script>
-    <script src="../js/sharepoint-api.js?v=17.68"></script>
-    <script src="../js/situacion-equipo.js?v=17.68"></script>
-    <script src="../js/movimiento-comandos.js?v=17.68"></script>
-    <script src="../js/ubicacion-fisica.js?v=17.68"></script>
-    <script src="../js/eventos-condicion.js?v=17.68"></script>
+    <script src="../js/montaje-core.js?v=17.76"></script>
+    <script src="../js/montaje-repo.js?v=17.76"></script>
+    <script src="../js/sharepoint-api.js?v=17.76"></script>
+    <script src="../js/situacion-equipo.js?v=17.76"></script>
+    <script src="../js/movimiento-comandos.js?v=17.76"></script>
+    <script src="../js/ubicacion-fisica.js?v=17.76"></script>
+    <script src="../js/eventos-condicion.js?v=17.76"></script>
 </head>
 <body class="rm-body">
 
@@ -109,19 +109,29 @@
                 </div>
 
                 <div class="rm-buscar" id="rm-buscar-caja">
-                    <label class="rm-buscar-campo" for="rm-buscar-txt">
+                    <div class="rm-buscar-campo">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
                              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM15 15l6 6"/>
                         </svg>
                         <input class="rm-buscar-input" type="search" id="rm-buscar-txt"
-                               placeholder="Código o nombre de la bomba" autocomplete="off"
-                               autocapitalize="off" spellcheck="false"
-                               aria-describedby="rm-buscar-msg">
-                    </label>
+                               aria-label="Buscar equipo"
+                               placeholder="Buscar por código, modelo o nombre del equipo"
+                               autocomplete="off" autocapitalize="off" spellcheck="false"
+                               aria-describedby="rm-buscar-msg" aria-autocomplete="list"
+                               aria-controls="rm-buscar-sug" role="combobox" aria-expanded="false">
+                        <button type="button" class="rm-buscar-x" id="rm-buscar-x"
+                                aria-label="Limpiar búsqueda" hidden>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M6 6l12 12M18 6L6 18"/>
+                            </svg>
+                        </button>
+                    </div>
                     <button type="button" class="rm-btn" id="rm-buscar-btn">Buscar</button>
                 </div>
 
+                <div class="rm-resultados" id="rm-buscar-sug" role="listbox" hidden></div>
                 <p class="rm-msg is-info" id="rm-buscar-msg" role="status" aria-live="polite" hidden></p>
                 <div class="rm-resultados" id="rm-resultados" hidden></div>
 
@@ -403,7 +413,7 @@
         </div>
     </dialog>
 
-<script src="../js/conciliacion-movimientos.js?v=17.68"></script>
-<script src="../js/reportar-movimiento.js?v=17.68"></script>
+<script src="../js/conciliacion-movimientos.js?v=17.76"></script>
+<script src="../js/reportar-movimiento.js?v=17.76"></script>
 </body>
 </html>

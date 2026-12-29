@@ -23,6 +23,14 @@
     var MC = null;     // MovimientoComandos
     var SE = null;     // SituacionEquipo
 
+    /* v17.70 — contenedor raíz y listeners para poder montar/desmontar el
+       componente. En la página propia el contenedor es `document`; dentro de
+       Estado-Activos es el div del panel de movimientos. Los listeners se
+       registran una sola vez por montaje y se retiran al desmontar, para no
+       duplicar handlers al abrir/cerrar la sección repetidamente. */
+    var raiz = null;
+    var listeners = [];
+
     var ui = {
         equipo: null,
         accion: "",
@@ -36,14 +44,22 @@
         usuarioId: ""
     };
 
-    function $(s, c) { return (c || document).querySelector(s); }
-    function $$(s, c) { return Array.prototype.slice.call((c || document).querySelectorAll(s)); }
+    function $(s, c) { return (c || raiz || document).querySelector(s); }
+    function $$(s, c) { return Array.prototype.slice.call((c || raiz || document).querySelectorAll(s)); }
+    /* Registro de listeners del componente: se retiran al desmontar para no
+       duplicar handlers al abrir/cerrar la sección repetidamente. */
+    function enlazar(el, evento, fn, opciones) {
+        if (!el) return;
+        el.addEventListener(evento, fn, opciones);
+        listeners.push({ el: el, evento: evento, fn: fn, opciones: opciones });
+    }
     function txt(v) { return String(v == null ? "" : v).trim(); }
     function esc(v) {
         return String(v == null ? "" : v)
             .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
             .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     }
+    function cmp(v) { return txt(v).toUpperCase(); }
     function unicos(a) {
         var v = Object.create(null), out = [];
         (a || []).forEach(function (x) {
@@ -257,9 +273,41 @@
         fallo: { txt: "Sin verificar", clase: "is-fallo" }
     };
 
-    /* ---------- Búsqueda ---------- */
+    /* ---------- Búsqueda con sugerencias dinámicas (v17.76) ----------------
+       · Debounce ~300 ms; una sola consulta por términos estabilizados.
+       · Coincidencia exacta de código primero.
+       · Descarta respuestas que llegan tarde de búsquedas anteriores.
+       · Navegación por teclado (↓ ↑ Enter Escape) y selección por clic.
+    */
     var buscando = false;
     var peticionBusqueda = 0;
+    var temporizadorBusqueda = null;
+    var sugerencias = [];
+    var sugerenciaFoco = -1;
+
+    /* Pinta una fila de resultado/sugerencia: código y modelo en la primera
+       línea, accionamiento y ubicación en la segunda, chip de situación a la
+       derecha. */
+    function filaHit(it, conRol) {
+        var s = SIT[it.situacion] || SIT.fallo;
+        var modelo = txt(it.modelo) || "";
+        var partes = [];
+        if (it.tipoMotor) partes.push(tipoActivo(it));
+        if (it.ubicacionTexto) partes.push(it.ubicacionTexto);
+        var sub = it.situacion === "conflicto"
+            ? (it.detalleConflicto || "Revisar")
+            : partes.join(" · ");
+        return "<button type='button' class='rm-hit'"
+            + (conRol ? " role='option' aria-selected='false'" : "")
+            + " data-bomba='" + esc(it.codigo) + "'>"
+            + "<span class='rm-hit-txt'>"
+            + "<span class='rm-hit-cod'>" + esc(it.codigo)
+            + (modelo ? " · " + esc(modelo) : "") + "</span>"
+            + "<span class='rm-hit-ubic'>" + esc(sub || "Sin más datos") + "</span>"
+            + "</span>"
+            + "<span class='rm-chip " + s.clase + "'>" + esc(s.txt) + "</span>"
+            + "</button>";
+    }
 
     function buscar() {
         var q = txt(($("#rm-buscar-txt") || {}).value || "");
@@ -291,26 +339,83 @@
             res.hidden = false;
             res.innerHTML = "<p class='rm-resultados-tit'>" + r.items.length
                 + (r.total > r.items.length ? " de " + r.total : "") + " resultado(s)</p>"
-                + r.items.map(function (it) {
-                    var s = SIT[it.situacion] || SIT.fallo;
-                    var sub = it.situacion === "conflicto"
-                        ? (it.detalleConflicto || "Revisar")
-                        : (it.ubicacionTexto || "Sin ubicación registrada");
-                    return "<button type='button' class='rm-hit' data-bomba='" + esc(it.codigo) + "'>"
-                        + "<span class='rm-hit-txt'>"
-                        + "<span class='rm-hit-cod'>" + esc(it.codigo) + "</span>"
-                        + "<span class='rm-hit-tipo'>" + esc(tipoActivo(it)) + "</span>"
-                        + "<span class='rm-hit-ubic'>" + esc(sub) + "</span>"
-                        + "</span>"
-                        + "<span class='rm-chip " + s.clase + "'>" + esc(s.txt) + "</span>"
-                        + "</button>";
-                }).join("");
+                + r.items.map(function (it) { return filaHit(it, false); }).join("");
         }).catch(function (err) {
             if (miPeticion !== peticionBusqueda) return;
             buscando = false;
             msgBuscar("error", "No se pudo consultar el inventario: "
                 + ((err && err.message) || err) + ". Reintenta.");
         });
+    }
+
+    /* Sugerencias que se muestran mentras se escribe. Ordena el código exacto
+       primero; usa el mismo MC.buscar que el botón Buscar. */
+    function sugerir(q) {
+        var caja = $("#rm-buscar-sug");
+        if (!caja) return;
+        q = txt(q);
+        if (!q) {
+            sugerencias = []; sugerenciaFoco = -1;
+            caja.hidden = true; caja.innerHTML = "";
+            return;
+        }
+        var miPeticion = ++peticionBusqueda;
+        MC.buscar(q, 8).then(function (r) {
+            if (miPeticion !== peticionBusqueda) return;
+            if (!r || !r.lecturaCompleta || !r.items.length) {
+                sugerencias = []; sugerenciaFoco = -1;
+                caja.hidden = true; caja.innerHTML = "";
+                return;
+            }
+            var qq = cmp(q);
+            sugerencias = r.items.slice().sort(function (a, b) {
+                var ea = cmp(a.codigo) === qq ? 0 : 1;
+                var eb = cmp(b.codigo) === qq ? 0 : 1;
+                if (ea !== eb) return ea - eb;
+                return cmp(a.codigo).localeCompare(cmp(b.codigo));
+            });
+            sugerenciaFoco = -1;
+            caja.hidden = false;
+            caja.innerHTML = sugerencias.map(function (it) {
+                return filaHit(it, true);
+            }).join("");
+            var inp = $("#rm-buscar-txt");
+            if (inp) inp.setAttribute("aria-expanded", "true");
+        }).catch(function () { /* la sugerencia no es crítica */ });
+    }
+
+    function limpiarSug() {
+        var caja = $("#rm-buscar-sug");
+        if (caja) { caja.hidden = true; caja.innerHTML = ""; }
+        sugerencias = []; sugerenciaFoco = -1;
+        var inp = $("#rm-buscar-txt");
+        if (inp) inp.setAttribute("aria-expanded", "false");
+    }
+    function moverSugerencia(delta) {
+        var caja = $("#rm-buscar-sug");
+        if (!caja || caja.hidden || !sugerencias.length) return false;
+        sugerenciaFoco = sugerenciaFoco + delta;
+        if (sugerenciaFoco < 0) sugerenciaFoco = sugerencias.length - 1;
+        if (sugerenciaFoco >= sugerencias.length) sugerenciaFoco = 0;
+        var botones = caja.querySelectorAll(".rm-hit");
+        Array.prototype.forEach.call(botones, function (b, i) {
+            var sel = i === sugerenciaFoco;
+            b.setAttribute("aria-selected", sel ? "true" : "false");
+            b.classList.toggle("is-focus", sel);
+            if (sel && b.scrollIntoView) {
+                try { b.scrollIntoView({ block: "nearest" }); } catch (e) { /* noop */ }
+            }
+        });
+        return true;
+    }
+    function confirmarSugerencia() {
+        if (sugerenciaFoco >= 0 && sugerencias[sugerenciaFoco]) {
+            var cod = sugerencias[sugerenciaFoco].codigo;
+            limpiarSug();
+            seleccionarEquipo(cod);
+            return true;
+        }
+        return false;
     }
 
     /* Enlace contextual a la trazabilidad del equipo seleccionado. */
@@ -431,6 +536,7 @@
             if (caja) caja.hidden = true;
             if (res) { res.hidden = true; res.innerHTML = ""; }
             if (cam) cam.hidden = false;
+            limpiarSug();
             msgBuscar("", "");
 
             pintarFicha();
@@ -551,6 +657,8 @@
         var caja = $("#rm-buscar-caja"), cam = $("#rm-cambiar"), inp = $("#rm-buscar-txt");
         if (caja) caja.hidden = false;
         if (cam) cam.hidden = true;
+        limpiarSug();
+        var btnX0 = $("#rm-buscar-x"); if (btnX0) btnX0.hidden = true;
         pintarFicha();
         pintarAcciones();
         pintarCamposOperacion();
@@ -1080,9 +1188,11 @@
         var btn = $("#rm-dlg-confirmar");
         if (btn) { btn.textContent = "Registrar condición"; btn.disabled = false; }
 
-        /* El select del evento sugiere la condición. */
+        /* El select del evento sugiere la condición. Se registra con
+           `enlazar` para que el desmontaje retire el listener cuando el
+           diálogo se vuelve a construir. */
         var selEv = $("#rm-cond-evento");
-        if (selEv) selEv.addEventListener("change", function () {
+        enlazar(selEv, "change", function () {
             var sug = EC.SUGIERE[selEv.value];
             var selC = $("#rm-cond-nueva");
             if (sug && selC) selC.value = sug;
@@ -1429,6 +1539,13 @@
                 msgBuscar("ok", r.repetido
                     ? "Este movimiento ya estaba registrado; no se duplicó."
                     : "Movimiento confirmado y verificado por relectura.");
+                /* Si la operación se abrió desde otra sección (Recuperación
+                   DOWN), se avisa para que la aplicación vuelva a ella y
+                   refresque sus datos. */
+                if (ui.retorno && typeof ui._opciones === "object"
+                    && ui._opciones && typeof ui._opciones.onConfirmado === "function") {
+                    try { ui._opciones.onConfirmado(ui.equipo); } catch (e) { /* noop */ }
+                }
             });
         }).catch(function (err) {
             liberar();
@@ -1437,7 +1554,18 @@
     }
 
     /* ---------- Arranque ---------- */
-    function init() {
+    function montar(contenedor, opciones) {
+        var o = opciones || {};
+        if (ui._montado) desmontar();
+        raiz = contenedor || document;
+        ui._montado = true;
+        ui._opciones = o;
+        return _iniciar(o);
+    }
+
+    /* Cuerpo del arranque. Sirve igual al montar dentro de Estado-Activos y en
+       la página propia Reportar-Movimiento.aspx. */
+    function _iniciar(o) {
         U = root.UbicacionFisica;
         api = root.SPApi;
         MC = root.MovimientoComandos;
@@ -1478,27 +1606,67 @@
             });
 
         var btnBuscar = $("#rm-buscar-btn");
-        if (btnBuscar) btnBuscar.addEventListener("click", buscar);
+        if (btnBuscar) enlazar(btnBuscar, "click", function () { limpiarSug(); buscar(); });
         var inp = $("#rm-buscar-txt");
+        var btnX = $("#rm-buscar-x");
         if (inp) {
-            inp.addEventListener("keydown", function (ev) {
-                if (ev.key === "Enter") { ev.preventDefault(); buscar(); }
+            /* Debounce de ~300 ms: no se consulta por cada tecla. */
+            enlazar(inp, "input", function () {
+                if (btnX) btnX.hidden = !txt(inp.value);
+                if (temporizadorBusqueda) clearTimeout(temporizadorBusqueda);
+                temporizadorBusqueda = setTimeout(function () {
+                    temporizadorBusqueda = null;
+                    sugerir(inp.value);
+                }, 300);
+            });
+            enlazar(inp, "keydown", function (ev) {
+                if (ev.key === "ArrowDown") { if (moverSugerencia(1)) ev.preventDefault(); return; }
+                if (ev.key === "ArrowUp") { if (moverSugerencia(-1)) ev.preventDefault(); return; }
+                if (ev.key === "Escape") {
+                    if (!$("#rm-buscar-sug").hidden) { limpiarSug(); ev.preventDefault(); }
+                    return;
+                }
+                if (ev.key === "Enter") {
+                    ev.preventDefault();
+                    if (confirmarSugerencia()) return;
+                    limpiarSug();
+                    buscar();
+                }
+            });
+        }
+        if (btnX) {
+            enlazar(btnX, "click", function () {
+                if (inp) { inp.value = ""; try { inp.focus(); } catch (e) { /* noop */ } }
+                btnX.hidden = true;
+                limpiarSug();
+                msgBuscar("", "");
+                var res0 = $("#rm-resultados");
+                if (res0) { res0.hidden = true; res0.innerHTML = ""; }
+            });
+        }
+        var sug = $("#rm-buscar-sug");
+        if (sug) {
+            enlazar(sug, "click", function (ev) {
+                var b = ev.target.closest("[data-bomba]");
+                if (!b) return;
+                limpiarSug();
+                seleccionarEquipo(b.getAttribute("data-bomba"));
             });
         }
         var res = $("#rm-resultados");
         if (res) {
-            res.addEventListener("click", function (ev) {
+            enlazar(res, "click", function (ev) {
                 var b = ev.target.closest("[data-bomba]");
                 if (!b) return;
                 seleccionarEquipo(b.getAttribute("data-bomba"));
             });
         }
         var cam = $("#rm-cambiar");
-        if (cam) cam.addEventListener("click", cambiarEquipo);
+        if (cam) enlazar(cam, "click", cambiarEquipo);
 
         var acciones = $("#rm-acciones");
         if (acciones) {
-            acciones.addEventListener("click", function (ev) {
+            enlazar(acciones, "click", function (ev) {
                 /* Botones de la tarjeta de pendiente / conflicto. */
                 if (ev.target.closest("[data-rm-reverificar]")) {
                     if (ui.equipo) {
@@ -1526,7 +1694,7 @@
         }
         var tipos = $("#rm-tipos");
         if (tipos) {
-            tipos.addEventListener("click", function (ev) {
+            enlazar(tipos, "click", function (ev) {
                 var b = ev.target.closest(".rm-tipo");
                 if (!b) return;
                 seleccionarCategoria(b.getAttribute("data-cat-id"));
@@ -1535,7 +1703,7 @@
 
         /* Cascada de estación para destinos de seis categorías */
         var sTajo = $("#rm-tajo");
-        if (sTajo) sTajo.addEventListener("change", function () {
+        if (sTajo) enlazar(sTajo, "change", function () {
             var rows = catalogoDe("estacion").filter(function (p) {
                 return txt(p.tajo) === txt(sTajo.value);
             });
@@ -1546,7 +1714,7 @@
             refrescar();
         });
         var sLinea = $("#rm-linea");
-        if (sLinea) sLinea.addEventListener("change", function () {
+        if (sLinea) enlazar(sLinea, "change", function () {
             var rows = catalogoDe("estacion").filter(function (p) {
                 return txt(p.tajo) === txt(sTajo.value) && txt(p.lineaId) === txt(sLinea.value);
             });
@@ -1556,7 +1724,7 @@
             refrescar();
         });
         var sNivel = $("#rm-nivel");
-        if (sNivel) sNivel.addEventListener("change", function () {
+        if (sNivel) enlazar(sNivel, "change", function () {
             var rows = catalogoDe("estacion").filter(function (p) {
                 return txt(p.tajo) === txt(sTajo.value)
                     && txt(p.lineaId) === txt(sLinea.value)
@@ -1584,37 +1752,37 @@
         $$("#rm-fields select, #rm-fields input, #rm-memo, #rm-acciones")
             .forEach(function (el) {
                 if (el.id === "rm-tajo" || el.id === "rm-linea" || el.id === "rm-nivel") return;
-                el.addEventListener("change", refrescar);
+                enlazar(el, "change", refrescar);
             });
         var obs = $("#rm-obs");
-        if (obs) obs.addEventListener("input", refrescar);
+        if (obs) enlazar(obs, "input", refrescar);
         if (fecha) {
-            fecha.addEventListener("change", refrescar);
-            fecha.addEventListener("input", refrescar);
+            enlazar(fecha, "change", refrescar);
+            enlazar(fecha, "input", refrescar);
         }
 
         var rev = $("#rm-revisar");
-        if (rev) rev.addEventListener("click", abrirRevision);
+        if (rev) enlazar(rev, "click", abrirRevision);
         var dEdit = $("#rm-dlg-editar");
-        if (dEdit) dEdit.addEventListener("click", cerrarRevision);
+        if (dEdit) enlazar(dEdit, "click", cerrarRevision);
         var dCanc = $("#rm-dlg-cancelar");
-        if (dCanc) dCanc.addEventListener("click", function () {
+        if (dCanc) enlazar(dCanc, "click", function () {
             ui.resumen = null;
             cerrarRevision();
             marcarPaso(1);
         });
         var dCerr = $("#rm-dlg-cerrar");
-        if (dCerr) dCerr.addEventListener("click", cerrarRevision);
+        if (dCerr) enlazar(dCerr, "click", cerrarRevision);
         var dConf = $("#rm-dlg-confirmar");
-        if (dConf) dConf.addEventListener("click", confirmar);
+        if (dConf) enlazar(dConf, "click", confirmar);
         var dlg = $("#rm-dlg");
-        if (dlg) dlg.addEventListener("cancel", function (ev) {
+        if (dlg) enlazar(dlg, "cancel", function (ev) {
             if (ui.guardando) { ev.preventDefault(); return; }
             marcarPaso(1);
         });
 
         var verHist = $("#rm-ver-hist");
-        if (verHist) verHist.addEventListener("click", function () {
+        if (verHist) enlazar(verHist, "click", function () {
             var sec = $("#rm-historial");
             if (!sec) return;
             sec.hidden = !sec.hidden;
@@ -1625,7 +1793,13 @@
            La vista revalida el equipo y los permisos; nunca ejecuta una acción
            por abrir la URL. El retorno se conserva en «Volver al selector». */
         var q = paramsUrl();
-        var retorno = txt(q.retorno);
+        /* `opciones` (v17.70): quien monta el componente dentro de
+           Estado-Activos pasa `bomba` y `operacion` ya validados desde la URL
+           de la página contenedora. Tienen prioridad sobre la URL propia del
+           componente. */
+        var o2 = o || {};
+        var bombaUrl = txt(o2.bomba) || txt(q.bomba);
+        var retorno = txt(o2.retorno) || txt(q.retorno);
         if (retorno) {
             var volver = $("#rm-volver");
             if (volver) {
@@ -1633,12 +1807,25 @@
                 volver.setAttribute("data-rm-retorno", retorno);
             }
         }
-        var bombaUrl = txt(q.bomba);
+        /* Si el usuario confirma un movimiento, al terminar debe regresar a la
+           sección de origen (Recuperación DOWN) cuando se abrió desde allí. */
+        ui.retorno = retorno;
         if (bombaUrl) {
             Promise.resolve()
                 .then(function () { return ui._listo || Promise.resolve(); })
                 .then(function () { return seleccionarEquipo(bombaUrl); })
                 .then(function () {
+                    /* La operación llega como INTENCIÓN: sólo se preselecciona
+                       la acción si la situación vigente la permite. El usuario
+                       siempre confirma; abrir una URL nunca ejecuta nada. */
+                    if (txt(o2.operacion) && ui.equipo) {
+                        var idAcc = accionDeOperacion(txt(o2.operacion));
+                        if (idAcc) {
+                            var disponibles = $$("#rm-acciones [data-accion]")
+                                .map(function (b) { return b.getAttribute("data-accion"); });
+                            if (disponibles.indexOf(idAcc) >= 0) seleccionarAccion(idAcc);
+                        }
+                    }
                     if (txt(q.tajo)) {
                         var av = $("#rm-aviso");
                         if (av && !ui.equipo) {
@@ -1649,6 +1836,34 @@
                     }
                 });
         }
+    }
+
+    /* Traduce la operación pedida por URL a la acción REAL de la interfaz
+       (ids de MovimientoComandos.accionesDe). Sólo se aceptan ids reales:
+       un valor desconocido se ignora y no preselecciona nada. */
+    function accionDeOperacion(op) {
+        var t = txt(op).toLowerCase();
+        if (!t) return "";
+        var mapa = {
+            defitment: "defitment",
+            desmontar: "defitment",
+            fitment: "fitment",
+            montar: "fitment",
+            reemplazo: "reemplazo",
+            reemplazar: "reemplazo",
+            movimiento_fisico: "movimiento_fisico",
+            movimiento: "movimiento_fisico",
+            mover: "movimiento_fisico",
+            traslado_estaciones: "traslado_estaciones",
+            traslado: "traslado_estaciones",
+            trasladar: "traslado_estaciones",
+            repuesto: "repuesto",
+            asignacion_inicial: "asignacion_inicial",
+            asignacion: "asignacion_inicial",
+            condicion: "condicion_tecnica",
+            condicion_tecnica: "condicion_tecnica"
+        };
+        return mapa[t] || "";
     }
 
     /* Lee los parámetros de la URL sin depender de la ruta ni del hash. */
@@ -1669,13 +1884,44 @@
         return out;
     }
 
+    /* Desmontaje: quita los listeners registrados y limpia el estado del
+       componente. Se llama al salir de la sección Movimientos y se invoca
+       automáticamente al volver a montar. */
+    function desmontar() {
+        listeners.forEach(function (l) {
+            try { l.el.removeEventListener(l.evento, l.fn, l.opciones); } catch (e) { /* noop */ }
+        });
+        listeners = [];
+        ui._montado = false;
+        ui.equipo = null;
+        ui.accion = "";
+        ui.destino = null;
+        ui.resumen = null;
+        ui.claveIdempotencia = "";
+        ui.guardando = false;
+        ui._condicion = false;
+        if (temporizadorBusqueda) { clearTimeout(temporizadorBusqueda); temporizadorBusqueda = null; }
+        peticionBusqueda++;
+        sugerencias = [];
+        sugerenciaFoco = -1;
+        buscando = false;
+    }
+
+    /* Montaje usual en la página propia: el documento entero es el
+       contenedor y tolera el DOMContentLoaded. */
+    function iniciarPagina() {
+        montar(document, {});
+    }
     if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", init);
+        document.addEventListener("DOMContentLoaded", iniciarPagina);
     } else {
-        init();
+        iniciarPagina();
     }
 
     root.ReportarMovimiento = {
+        montar: montar,
+        desmontar: desmontar,
+        montado: function () { return !!ui._montado; },
         seleccionarEquipo: seleccionarEquipo,
         seleccionarAccion: seleccionarAccion,
         seleccionarCategoria: seleccionarCategoria,
@@ -1687,3 +1933,5 @@
         _ui: function () { return ui; }
     };
 })(typeof window !== "undefined" ? window : globalThis);
+
+
