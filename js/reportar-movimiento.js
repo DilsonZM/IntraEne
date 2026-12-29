@@ -166,6 +166,8 @@
                 rol: (p && p.rol) || "",
                 soloVista: !!(p && p.soloVista),
                 puedeGestionarMontajeYDesmontaje: !!(p && p.puedeGestionarMontajeYDesmontaje),
+                puedeGestionarCondicionTecnica: !!(p && p.puedeGestionarCondicionTecnica),
+                rolDetalle: (p && p.rolDetalle) || null,
                 escrituraGlobal: !(p && p.escrituraGlobal === false)
             };
             try {
@@ -405,8 +407,12 @@
     function puedeCondicion(e) {
         if (!e || !e.maestro) return false;
         if (!e.lecturaCompleta) return false;
-        if (!ui.permiso || !ui.permiso.puede) return false;
-        return !!(root.EventosCondicion && root.EventosCondicion.permisoValido);
+        if (!root.EventosCondicion || !root.EventosCondicion.permisoValido) return false;
+        if (ui.permiso && ui.permiso.disponible === false) return false;
+        /* v17.63: la condición técnica tiene permiso PROPIO
+           (`PuedeGestionarCondicionTecnica`). No se exige el de montaje: un rol
+           puede declarar condición sin poder mover el equipo. */
+        return !!root.EventosCondicion.permisoValido(ui.permiso || {});
     }
 
     function seleccionarEquipo(codigo) {
@@ -1046,6 +1052,12 @@
         if (ruta) {
             ruta.innerHTML = "<div style='font-size:13px;color:#52697e'>Ubicación actual (solo lectura)</div>"
                 + "<div style='font-weight:650;margin-bottom:10px'>" + esc(ubic) + "</div>"
+                + "<div style='font-size:13px;color:#52697e'>Condición anterior</div>"
+                + "<div style='font-weight:650;margin-bottom:10px' id='rm-cond-ant'>"
+                + "Consultando…</div>"
+                + "<label class='rm-field' style='margin-bottom:10px'><span>Fecha y hora efectiva</span>"
+                + "<input type='datetime-local' id='rm-cond-fecha' value='"
+                + esc(ahoraBogotaLocalInput()) + "'></label>"
                 + "<label class='rm-field' style='margin-bottom:10px'><span>Tipo de evento</span>"
                 + "<select id='rm-cond-evento'><option value=''>Selecciona el evento…</option>"
                 + EC.EVENTOS.map(function (x) {
@@ -1076,6 +1088,23 @@
             if (sug && selC) selC.value = sug;
         });
 
+        /* Condición anterior: se lee de BomEventosCondicion (fuente única). */
+        if (EC.leerTodos && EC.deEquipo && EC.vigente) {
+            EC.leerTodos().then(function (r) {
+                var celda = $("#rm-cond-ant");
+                if (!celda) return;
+                if (!r || !r.ok) {
+                    celda.textContent = "Sin información suficiente (no se pudo leer BomEventosCondicion)";
+                    return;
+                }
+                var vig = EC.vigente(EC.deEquipo(e.maestro.codigo, r.items || []));
+                celda.textContent = vig ? vig.condicionNueva : "(sin condición registrada)";
+            }).catch(function () {
+                var celda = $("#rm-cond-ant");
+                if (celda) celda.textContent = "Sin información suficiente";
+            });
+        }
+
         /* Guardado específico: desactiva temporalmente el confirmar de movimiento. */
         ui._condicion = true;
         if (dlg.showModal) { try { dlg.showModal(); } catch (err) { dlg.setAttribute("open", ""); } }
@@ -1101,7 +1130,11 @@
             equipo: e.maestro.codigo,
             tipoEvento: tipoEvento,
             condicionNueva: condicionNueva,
-            fechaEfectiva: new Date().toISOString(),
+            fechaEfectiva: (function () {
+                var v = txt(($("#rm-cond-fecha") || {}).value || "");
+                var d = v ? new Date(v) : new Date();
+                return isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
+            })(),
             referenciaOt: ot,
             observaciones: obs,
             usuario: ui.usuario,

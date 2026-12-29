@@ -1148,6 +1148,10 @@
                 "Autoriza montar, desmontar, reemplazar, trasladar e incorporar "
                 + "bombas en el desarrollo. Independiente del comisionamiento.",
                 "puedeGestionarMontajeYDesmontaje", !!r.puedeGestionarMontajeYDesmontaje)
+            + tarjetaPermiso("Gestionar condición técnica",
+                "Autoriza registrar eventos de condición técnica (reparación, pruebas, "
+                + "liberación, preservación) sin mover ni desmontar el equipo.",
+                "puedeGestionarCondicionTecnica", !!r.puedeGestionarCondicionTecnica)
             + tarjetaPermiso("Editar existentes", "Corregir registros ya reportados a SharePoint.",
                 "puedeEditarExistentes", r.puedeEditarExistentes)
             + tarjetaPermiso("Editar diagrama", "Modificar la configuración del diagrama.", "puedeEditarDiagrama", r.puedeEditarDiagrama)
@@ -1609,6 +1613,7 @@
                     puedeEditarExistentes: false, puedeEditarDiagrama: false,
                     puedeCambiarEstadoEnProceso: false,
                     puedeGestionarMontajeYDesmontaje: false,
+                    puedeGestionarCondicionTecnica: false,
                     soloVista: false, tajos: [], esSistema: false
                 };
                 pintar();
@@ -1941,6 +1946,7 @@
                 ui.rolEditando.puedeEditarExistentes = false;
                 ui.rolEditando.puedeEditarDiagrama = false;
                 ui.rolEditando.puedeGestionarMontajeYDesmontaje = false;
+                ui.rolEditando.puedeGestionarCondicionTecnica = false;
             }
         } else {
             ui.rolEditando[clave] = !ui.rolEditando[clave];
@@ -1966,6 +1972,7 @@
             puedeEditarDiagrama: !!r.puedeEditarDiagrama,
             puedeCambiarEstadoEnProceso: !!r.puedeCambiarEstadoEnProceso,
             puedeGestionarMontajeYDesmontaje: !!r.puedeGestionarMontajeYDesmontaje,
+            puedeGestionarCondicionTecnica: !!r.puedeGestionarCondicionTecnica,
             soloVista: !!r.soloVista,
             tajos: (r.tajos || []).slice(),
             esSistema: !!r.esSistema
@@ -1999,6 +2006,7 @@
             "PuedeEditarDiagrama": si(r.puedeEditarDiagrama),
             "PuedeCambiarEstadoEnProceso": si(r.puedeCambiarEstadoEnProceso),
             "PuedeGestionarMontajeYDesmontaje": si(r.puedeGestionarMontajeYDesmontaje),
+            "PuedeGestionarCondicionTecnica": si(r.puedeGestionarCondicionTecnica),
             "SoloVista": si(r.soloVista),
             "TajosPermitidos": (r.tajos || []).join(","),
             "EsSistema": r.id ? undefined : "No"

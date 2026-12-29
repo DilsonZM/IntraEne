@@ -97,6 +97,10 @@
         "Cambio de condición": ""
     };
 
+    /* Tipos de componente admitidos (v17.63). Hoy se registran BOMBAS; el
+       campo queda preparado para motores, skid, barcazas y boosters. */
+    var COMPONENTES = ["Bomba", "Motor", "Skid", "Barcaza", "Booster", "Otro"];
+
     var EN_REPARACION = ["EN REPARACION", "EN RECONSTRUCCION", "PENDIENTE DE REPARACION"];
     var DISPONIBLES = ["DISPONIBLE PARA MONTAJE", "LIBERADA POR CALIDAD", "REPARADA"];
     var PRESERVACION = ["EN PRESERVACION"];
@@ -125,10 +129,16 @@
     }
 
     /* ---------- Permiso para registrar condición ------------------------- */
+    /* v17.63: la facultad de declarar condición técnica tiene bandera propia
+       en BomRoles (`PuedeGestionarCondicionTecnica`). Se acepta también la de
+       montaje/desmontaje para no romper a los roles que ya la tenían mientras
+       se migra la columna; el permiso específico es el preferente. */
     function permisoValido(p) {
-        return !!(p && p.disponible !== false && !p.soloVista
-            && p.puedeGestionarMontajeYDesmontaje === true
-            && p.escrituraGlobal !== false);
+        if (!p || p.disponible === false || p.soloVista || p.escrituraGlobal === false) return false;
+        var d = p.rolDetalle || {};
+        return p.puedeGestionarCondicionTecnica === true
+            || d.puedeGestionarCondicionTecnica === true
+            || p.puedeGestionarMontajeYDesmontaje === true;
     }
 
     /* ---------- Lectura --------------------------------------------------- */
@@ -245,32 +255,167 @@
         var ev = (listaEquipo || []).filter(function (e) {
             return cmp(e.resultado) !== "CANCELADO" && !e.motivoAnulacion;
         });
+        /* Un evento de corrección hereda la fecha del original para que la
+           cadena temporal no se rompa (mismo criterio que `vigente`). */
+        var porId = {};
+        ev.forEach(function (e) { if (e.id) porId[e.id] = e; });
+        var fechaDe = function (e) {
+            if (!e) return "";
+            var orig = e.eventoCorregidoId && porId[e.eventoCorregidoId];
+            return txt(e.fechaEfectiva) || (orig ? txt(orig.fechaEfectiva) : "");
+        };
+        /* Los eventos se ordenan por fecha efectiva antes de buscar el
+           último: la fuente no garantiza el orden de lectura. */
+        ev = ev.slice().sort(function (a, b) {
+            var fa = fechaDe(a) || txt(a.fechaRegistro);
+            var fb = fechaDe(b) || txt(b.fechaRegistro);
+            if (fa !== fb) return fa < fb ? -1 : 1;
+            return (a.id || 0) - (b.id || 0);
+        });
         function ultimo(pred) {
             for (var i = ev.length - 1; i >= 0; i--) if (pred(ev[i])) return ev[i];
             return null;
         }
         var hoy = ahoraIso();
         var cond = vigente(ev);
-        var finRep = ultimo(function (e) { return cmp(e.condicionNueva) === "REPARADA"; });
-        var liberada = ultimo(function (e) { return cmp(e.condicionNueva) === "LIBERADA POR CALIDAD"; });
-        var patio = ultimo(function (e) { return esPreservacion(e.condicionNueva); });
-        var falla = ultimo(function (e) { return cmp(e.condicionNueva) === "CON FALLA"; });
-        var recepcion = ultimo(function (e) { return cmp(e.tipoEvento) === "ENTREGA A RECO"; });
-        var inicioRep = ultimo(function (e) { return cmp(e.tipoEvento) === "INICIO DE REPARACION"; });
-        var dos = function (a, b2) {
-            if (!a || !b2) return null;
-            return diasEntre(a.fechaEfectiva, b2.fechaEfectiva);
+        var iniciarRep = function (e) { return cmp(e.tipoEvento) === "INICIO DE REPARACION"; };
+        var terminarRep = function (e) { return cmp(e.condicionNueva) === "REPARADA"; };
+        var liberar = function (e) { return cmp(e.condicionNueva) === "LIBERADA POR CALIDAD"; };
+        var senal = function (e) {
+            var c = cmp(e.condicionNueva), te = cmp(e.tipoEvento);
+            return c === "CON FALLA" || te === "FALLA DETECTADA" || te === "ENTREGA A RECO"
+                || te === "RECEPCION EN TALLER" || c === "PENDIENTE DE REPARACION"
+                || c === "PENDIENTE DE DIAGNOSTICO";
         };
-        var ciclos = ev.filter(function (e) { return cmp(e.tipoEvento) === "INICIO DE REPARACION"; }).length;
+        var idxInicios = [];
+        ev.forEach(function (e, i) { if (iniciarRep(e)) idxInicios.push(i); });
+        var ciclos = idxInicios.length;
+
+        /* Un ciclo de reparación va del INICIO hasta la REPARACIÓN TERMINADA
+           (o el siguiente INICIO si quedó abierto). Todo par se calcula DENTRO
+           del mismo ciclo: nunca se cruza una reparación con la liberación de
+           un ciclo anterior. */
+        function parDentroDelCiclo(ini, hasta, pred) {
+            for (var i = ini; i < hasta; i++) if (pred(ev[i])) return ev[i];
+            return null;
+        }
+        var duracionRep = null, repALiberacion = null, esperaRep = null;
+        var ultimaRep = null;
+        idxInicios.forEach(function (ini, k) {
+            var finCiclo = (k + 1 < idxInicios.length) ? idxInicios[k + 1] : ev.length;
+            var fin = parDentroDelCiclo(ini, finCiclo, terminarRep);
+            if (fin) {
+                var d = diasEntre(fechaDe(ev[ini]), fechaDe(fin));
+                if (d != null) { duracionRep = d; ultimaRep = fechaDe(fin); }
+                var lib = parDentroDelCiclo(ev.indexOf(fin) + 1, finCiclo, liberar);
+                if (lib) {
+                    var d2 = diasEntre(fechaDe(fin), fechaDe(lib));
+                    if (d2 != null) repALiberacion = d2;
+                }
+            }
+            /* Espera: desde la señal más reciente del mismo ciclo (la que dejó
+               el equipo en cola de reparación) hasta el inicio de ESTA
+               reparación. */
+            var desde = 0;
+            for (var j = 0; j < ini; j++) {
+                if (terminarRep(ev[j]) || liberar(ev[j]) || iniciarRep(ev[j])) desde = j + 1;
+            }
+            for (var s = ini - 1; s >= desde; s--) {
+                if (senal(ev[s])) {
+                    var d3 = diasEntre(fechaDe(ev[s]), fechaDe(ev[ini]));
+                    if (d3 != null) esperaRep = d3;
+                    break;
+                }
+            }
+        });
+        /* Si hay un «Reparación terminada» sin ciclo de inicio asociado (datos
+           heredados), se usa al menos para la fecha de última reparación. */
+        if (!ultimaRep) {
+            var finSuelto = ultimo(terminarRep);
+            if (finSuelto) ultimaRep = fechaDe(finSuelto);
+        }
+        var recepcion = ultimo(function (e) { return cmp(e.tipoEvento) === "ENTREGA A RECO"; });
+        /* Reparación EN CURSO: el último ciclo iniciado no tiene «Reparación
+           terminada» posterior. Devuelve los días transcurridos o null. */
+        var repEnCurso = null;
+        if (idxInicios.length) {
+            var ultIni = idxInicios[idxInicios.length - 1];
+            var cerrado = false;
+            for (var q = ultIni; q < ev.length; q++) {
+                if (terminarRep(ev[q])) { cerrado = true; break; }
+            }
+            if (!cerrado) repEnCurso = diasEntre(fechaDe(ev[ultIni]), hoy);
+        }
+        /* Tiempo en patio de preservación: desde la entrada vigente hasta la
+           salida (un evento que ya no es preservación) y, si sigue ahí, hasta
+           hoy. */
+        var patioDias = null;
+        var patio = ultimo(function (e) { return esPreservacion(e.condicionNueva); });
+        if (patio) {
+            var idxPatio = ev.indexOf(patio);
+            var salida = null;
+            for (var j = idxPatio + 1; j < ev.length; j++) {
+                if (!esPreservacion(ev[j].condicionNueva)) { salida = ev[j]; break; }
+            }
+            patioDias = diasEntre(fechaDe(patio), salida ? fechaDe(salida) : hoy);
+        }
         return {
-            diasCondicionActual: cond ? diasEntre(cond.fechaEfectiva, hoy) : null,
-            diasFallaHastaReparacion: (falla && inicioRep) ? dos(falla, inicioRep) : null,
-            duracionReparacion: (inicioRep && finRep) ? dos(inicioRep, finRep) : null,
-            diasReparacionALiberacion: (finRep && liberada) ? dos(finRep, liberada) : null,
-            diasEnPreservacion: patio ? diasEntre(patio.fechaEfectiva, hoy) : null,
+            diasCondicionActual: cond ? diasEntre(fechaDe(cond), hoy) : null,
+            diasFallaHastaReparacion: esperaRep,
+            duracionReparacion: duracionRep,
+            diasReparacionALiberacion: repALiberacion,
+            diasEnPreservacion: patioDias,
             ciclosReparacion: ciclos,
-            ultimaReparacion: finRep ? finRep.fechaEfectiva : null,
-            fechaEntregaReco: recepcion ? recepcion.fechaEfectiva : null
+            ultimaReparacion: ultimaRep,
+            diasReparacionEnCurso: repEnCurso,
+            fechaEntregaReco: recepcion ? fechaDe(recepcion) : null
+        };
+    }
+
+    /* Indicadores que además exigen los movimientos de ubicación/montaje
+       (v17.63): «tiempo desde desmontaje» y «entre desmontaje y nuevo
+       montaje». Reciben el recorrido ya consolidado (`Trazabilidad.recorrido`)
+       para no releer SharePoint ni duplicar la unificación de fuentes. */
+    function indicadoresMovimiento(recorrido, ahoraIsoArg) {
+        var rec = (recorrido || []).slice().sort(function (a, b) {
+            var fa = txt(a.fechaEfectiva) || txt(a.fechaRegistro);
+            var fb = txt(b.fechaEfectiva) || txt(b.fechaRegistro);
+            return fa < fb ? -1 : (fa > fb ? 1 : 0);
+        });
+        var hoy = txt(ahoraIsoArg) || ahoraIso();
+        function esDesmontaje(e) {
+            var r = cmp(e.resultado);
+            if (r === "PENDIENTE" || r === "CANCELADO") return false;
+            return e.filtro === "Desmontajes";
+        }
+        function esMontaje(e) {
+            var r = cmp(e.resultado);
+            if (r === "PENDIENTE" || r === "CANCELADO") return false;
+            return e.filtro === "Montajes";
+        }
+        var desmontajes = rec.filter(esDesmontaje);
+        var montajes = rec.filter(esMontaje);
+        var ultDesm = desmontajes.length ? desmontajes[desmontajes.length - 1] : null;
+        var diasDesdeDesmontaje = null;
+        var diasDesmontajeAMontaje = null;
+        if (ultDesm) {
+            var fDesm = txt(ultDesm.fechaEfectiva) || txt(ultDesm.fechaRegistro);
+            /* ¿Hay un montaje posterior al último desmontaje? */
+            var montajePost = null;
+            for (var i = 0; i < montajes.length; i++) {
+                var fm = txt(montajes[i].fechaEfectiva) || txt(montajes[i].fechaRegistro);
+                if (fm && fDesm && fm > fDesm) { montajePost = montajes[i]; break; }
+            }
+            if (montajePost) {
+                diasDesmontajeAMontaje = diasEntre(fDesm,
+                    txt(montajePost.fechaEfectiva) || txt(montajePost.fechaRegistro));
+            }
+            /* Sigue desmontada: no hay montaje posterior. */
+            if (!montajePost) diasDesdeDesmontaje = diasEntre(fDesm, hoy);
+        }
+        return {
+            diasDesdeDesmontaje: diasDesdeDesmontaje,
+            diasDesmontajeAMontaje: diasDesmontajeAMontaje
         };
     }
 
@@ -473,6 +618,7 @@
         CONDICIONES: CONDICIONES,
         EVENTOS: EVENTOS,
         SUGIERE: SUGIERE,
+        COMPONENTES: COMPONENTES,
         COL: COL,
         lista: lista,
         permisoValido: permisoValido,
@@ -482,6 +628,7 @@
         deEquipo: deEquipo,
         vigente: vigente,
         indicadores: indicadores,
+        indicadoresMovimiento: indicadoresMovimiento,
         ciclos: ciclos,
         registrar: registrar,
         corregir: corregir,

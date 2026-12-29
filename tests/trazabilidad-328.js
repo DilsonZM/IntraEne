@@ -483,6 +483,130 @@ const LECTOR = { disponible: true, rol: "SoloVista", escrituraGlobal: true,
             })());
     }
 
+    /* ================== 10. v17.63 · Ciclo completo de 10 hitos ======== */
+    {
+        const db = { BomEventosCondicion: [] };
+        const { ctx } = contextoCon(db);
+        const EC = ctx.EventosCondicion;
+        const ciclo = [
+            ["Recepción en taller", "Pendiente de diagnóstico", "2026-12-01T13:00:00Z"],
+            ["Entrega a RECO", "Pendiente de reparación", "2026-12-03T13:00:00Z"],
+            ["Inicio de diagnóstico", "En diagnóstico", "2026-12-05T13:00:00Z"],
+            ["Inicio de reparación", "En reparación", "2026-12-07T13:00:00Z"],
+            ["Reparación terminada", "Reparada", "2026-12-15T13:00:00Z"],
+            ["Inicio de pruebas", "En pruebas", "2026-12-16T13:00:00Z"],
+            ["Liberación de calidad", "Liberada por calidad", "2026-12-18T13:00:00Z"],
+            ["Entrega a preservación", "En preservación", "2026-12-19T13:00:00Z"],
+            ["Inicio de reparación", "En reparación", "2026-12-25T13:00:00Z"],
+            ["Reparación terminada", "Reparada", "2026-12-28T13:00:00Z"]
+        ];
+        let ok = true, err = "";
+        for (const [te, cond, f] of ciclo) {
+            const r = await EC.registrar({ equipo: ID, tipoEvento: te, condicionNueva: cond,
+                fechaEfectiva: f, usuario: "Zuleta, Dilson" }, ADMIN);
+            if (!r.ok) { ok = false; err = te + ": " + r.error; break; }
+        }
+        t("Ciclo completo de 10 hitos se registra y verifica por relectura", ok, err);
+        const ev = EC.deEquipo(ID, db.BomEventosCondicion);
+        t("Los 10 hitos quedan en BomEventosCondicion", ev.length === 10, "len=" + ev.length);
+        t("Condición vigente = última condición registrada", (EC.vigente(ev) || {}).condicionNueva === "Reparada");
+        const ind = EC.indicadores(ev);
+        t("Ciclos de reparación cuenta 2 inicios", ind.ciclosReparacion === 2, String(ind.ciclosReparacion));
+        t("Duración de la última reparación = 3 días", ind.duracionReparacion === 3, String(ind.duracionReparacion));
+        t("Espera antes de reparación = 4 días (Entrega a RECO 03/12 → inicio 07/12)",
+            ind.diasFallaHastaReparacion === 4, String(ind.diasFallaHastaReparacion));
+        t("Reparación → liberación = 3 días", ind.diasReparacionALiberacion === 3,
+            String(ind.diasReparacionALiberacion));
+        t("Última reparación = fecha del último «Reparación terminada»",
+            ind.ultimaReparacion && ind.ultimaReparacion.indexOf("2026-12-28") === 0, ind.ultimaReparacion);
+
+        /* Permiso específico de condición técnica */
+        const SOLO_COND = { disponible: true, rol: "Tecnico", escrituraGlobal: true,
+            soloVista: false, puedeGestionarCondicionTecnica: true,
+            puedeGestionarMontajeYDesmontaje: false };
+        const SOLO_MONTAJE = { disponible: true, rol: "Tecnico", escrituraGlobal: true,
+            soloVista: false, puedeGestionarCondicionTecnica: false,
+            puedeGestionarMontajeYDesmontaje: true };
+        t("El permiso propio de condición autoriza aunque no haya permiso de montaje",
+            EC.permisoValido(SOLO_COND) === true);
+        t("PuedeGestionarCondicionTecnica=false y montaje=true sigue autorizado (compatibilidad)",
+            EC.permisoValido(SOLO_MONTAJE) === true);
+        t("SoloVista nunca autoriza", EC.permisoValido(Object.assign({}, SOLO_COND, { soloVista: true })) === false);
+    }
+
+    /* ================== 11. v17.63 · Indicadores de movimiento ========= */
+    {
+        const { ctx } = contextoCon({ BomEventosCondicion: [] });
+        const EC = ctx.EventosCondicion;
+        const rec = [
+            { filtro: "Desmontajes", tipoEvento: "Desmontaje", resultado: "Completado",
+                fechaEfectiva: "2026-12-01T12:00:00Z" },
+            { filtro: "Movimientos físicos", tipoEvento: "MovimientoFisico", resultado: "Completado",
+                fechaEfectiva: "2026-12-02T12:00:00Z" },
+            { filtro: "Montajes", tipoEvento: "Montaje", resultado: "Completado",
+                fechaEfectiva: "2026-12-11T12:00:00Z" }
+        ];
+        const m = EC.indicadoresMovimiento(rec, "2026-12-20T12:00:00Z");
+        t("Entre desmontaje y nuevo montaje = 10 días", m.diasDesmontajeAMontaje === 10,
+            String(m.diasDesmontajeAMontaje));
+        t("Con montaje posterior, «tiempo desde desmontaje» no aplica", m.diasDesdeDesmontaje === null);
+
+        const sinMontaje = EC.indicadoresMovimiento([rec[0]], "2026-12-20T12:00:00Z");
+        t("Sin montaje posterior: tiempo desde desmontaje = 19 días",
+            sinMontaje.diasDesdeDesmontaje === 19, String(sinMontaje.diasDesdeDesmontaje));
+        t("Sin desmontaje: indicadores = null (no inventa)",
+            EC.indicadoresMovimiento([]).diasDesdeDesmontaje === null
+            && EC.indicadoresMovimiento([]).diasDesmontajeAMontaje === null);
+        t("Un movimiento pendiente NO cuenta como desmontaje",
+            EC.indicadoresMovimiento([{ filtro: "Desmontajes", tipoEvento: "Desmontaje",
+                resultado: "Pendiente", fechaEfectiva: "2026-12-01T12:00:00Z" }])
+                .diasDesdeDesmontaje === null);
+    }
+
+    /* ================== 12. v17.63 · Escritor XLSX ===================== */
+    {
+        const ctxX = vm.createContext(Object.assign({
+            console, TextEncoder, Uint8Array, Array, String, Math, isFinite
+        }, {}));
+        ctxX.window = ctxX;
+        ctxX.globalThis = ctxX;
+        vm.runInContext(fs.readFileSync(path.join(ROOT, "js/xlsx-escritor.js"), "utf8"),
+            ctxX, { filename: "js/xlsx-escritor.js" });
+        const X = ctxX.XlsxEscritor;
+        t("Escritor XLSX expone construir/descargar", !!(X && X.construir && X.descargar));
+        const bytes = X.construir([{ nombre: "Estado de activos", filas: [
+            ["Código", "Modelo", "Días en ubicación"],
+            ["5000328", "KSB", 12],
+            ["5000329", "Sulzer", 3]
+        ] }]);
+        const magic = bytes[0] === 0x50 && bytes[1] === 0x4B;   /* "PK" */
+        t("El libro generado es un ZIP (firma PK)", magic);
+        const txtZip = Buffer.from(bytes).toString("latin1");
+        t("Contiene [Content_Types].xml y xl/workbook.xml",
+            txtZip.indexOf("[Content_Types].xml") >= 0 && txtZip.indexOf("xl/workbook.xml") >= 0);
+        t("Contiene la hoja con el nombre y las celdas",
+            txtZip.indexOf("xl/worksheets/sheet1.xml") >= 0
+            && txtZip.indexOf("Estado de activos") >= 0
+            && txtZip.indexOf("5000328") >= 0);
+        t("Los números van como valor numérico",
+            txtZip.indexOf("<v>12</v>") >= 0 && txtZip.indexOf("<v>3</v>") >= 0);
+        t("CRC32 coincide con el valor conocido de «123456789»",
+            X.crc32(Buffer.from("123456789")) === 0xCBF43926,
+            X.crc32(Buffer.from("123456789")).toString(16));
+        t("El XML escapa caracteres especiales",
+            X.xmlEsc("A & B < C > \"D\" 'E'") === "A &amp; B &lt; C &gt; &quot;D&quot; &apos;E&apos;");
+    }
+
+    /* ================== 13. v17.63 · TipoComponente y catálogos ======== */
+    {
+        const { ctx } = contextoCon({ BomEventosCondicion: [] });
+        const EC = ctx.EventosCondicion;
+        t("Catálogo de componentes preparado para otros activos",
+            EC.COMPONENTES.indexOf("Bomba") >= 0 && EC.COMPONENTES.indexOf("Motor") >= 0
+            && EC.COMPONENTES.indexOf("Skid") >= 0 && EC.COMPONENTES.indexOf("Barcaza") >= 0
+            && EC.COMPONENTES.indexOf("Booster") >= 0);
+    }
+
     console.log("");
     console.log("RESULTADO: " + pass + " PASS / " + fail + " FAIL");
     process.exit(fail ? 1 : 0);

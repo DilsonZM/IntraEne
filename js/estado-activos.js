@@ -66,7 +66,7 @@
     var ui = {
         datos: null,
         fichas: [],
-        filtros: { q: "", tajo: "", ubic: "", cond: "", mont: "", ind: "" },
+        filtros: { q: "", tajo: "", ubic: "", cond: "", mont: "", tipo: "", op: "", ind: "" },
         codigo: "",
         recorrido: [],
         filtroHist: "Todos",
@@ -137,6 +137,7 @@
                 soloVista: !!(p && p.soloVista),
                 escrituraGlobal: !(p && p.escrituraGlobal === false),
                 puedeGestionarMontajeYDesmontaje: !!(p && p.puedeGestionarMontajeYDesmontaje),
+                puedeGestionarCondicionTecnica: !!(p && p.puedeGestionarCondicionTecnica),
                 usuario: (p && p.usuario) || {}
             };
             return ui.permiso;
@@ -229,7 +230,7 @@
             }).join("");
     }
     function pintarFiltros() {
-        var tajos = [], ubics = [], conds = [], monts = [];
+        var tajos = [], ubics = [], conds = [], monts = [], tipos = [], ops = [];
         ui.fichas.forEach(function (f) {
             var p = f.situacion && f.situacion.posicion;
             if (p && txt(p.tajo)) tajos.push(txt(p.tajo));
@@ -239,6 +240,10 @@
             if (f.situacion && txt(f.situacion.ubicacionTexto)) ubics.push(f.situacion.ubicacionTexto);
             if (txt(f.condicionTexto)) conds.push(f.condicionTexto);
             if (f.montaje) monts.push(f.montaje.estado);
+            var act = f.activo || {};
+            var tipo = txt(act.tipoMotor);
+            if (tipo) tipos.push(tipo);
+            if (f.operativo) ops.push(f.operativo.estado);
         });
         /* La lista de condiciones incluye siempre el catálogo completo, más
            los valores heredados que existan en los datos. */
@@ -247,10 +252,16 @@
         llenarSelect($("#ea-f-ubic"), valoresUnicos(ubics), "Todas las ubicaciones");
         llenarSelect($("#ea-f-cond"), valoresUnicos(catalogo), "Todas las condiciones");
         llenarSelect($("#ea-f-mont"), valoresUnicos(monts), "Todas las situaciones");
-        if (ui.filtros.tajo) $("#ea-f-tajo").value = ui.filtros.tajo;
-        if (ui.filtros.ubic) $("#ea-f-ubic").value = ui.filtros.ubic;
-        if (ui.filtros.cond) $("#ea-f-cond").value = ui.filtros.cond;
-        if (ui.filtros.mont) $("#ea-f-mont").value = ui.filtros.mont;
+        llenarSelect($("#ea-f-tipo"), valoresUnicos(tipos), "Todos los tipos");
+        var opsBase = valoresUnicos(ops);
+        ["Operativo", "Standby", "Down", "En proceso"].forEach(function (x) {
+            if (opsBase.indexOf(x) === -1) opsBase.push(x);
+        });
+        llenarSelect($("#ea-f-op"), opsBase, "Todos los estados");
+        ["tajo", "ubic", "cond", "mont", "tipo", "op"].forEach(function (k) {
+            var el = $("#ea-f-" + k);
+            if (el && ui.filtros[k]) el.value = ui.filtros[k];
+        });
     }
 
     /* ---------- Filtrado -------------------------------------------------- */
@@ -276,6 +287,13 @@
         }
         if (ui.filtros.mont) {
             if (cmp(f.montaje && f.montaje.estado) !== cmp(ui.filtros.mont)) return false;
+        }
+        if (ui.filtros.tipo) {
+            var act = f.activo || {};
+            if (cmp(txt(act.tipoMotor)) !== cmp(ui.filtros.tipo)) return false;
+        }
+        if (ui.filtros.op) {
+            if (!f.operativo || cmp(f.operativo.estado) !== cmp(ui.filtros.op)) return false;
         }
         /* Indicador como filtro (no se suman dimensiones distintas: cada
            indicador filtra por SU dimensión). */
@@ -351,22 +369,40 @@
         if (tot) tot.textContent = "Mostrando " + lista.length + " de " + ui.fichas.length + " bombas.";
     }
 
-    /* ---------- Exportar a Excel (CSV con BOM, respeta filtros) ---------- */
+    /* ---------- Exportar a Excel (libro .xlsx real, respeta filtros) ------- */
+    function filaExport(f) {
+        var m = f.montaje || {};
+        var pos = m.posicion;
+        var estacion = pos ? (txt(pos.Nombre || pos.nombre) || txt(pos.ClavePosicion || pos.clavePosicion)) : "";
+        var act = f.activo || {};
+        var dias = diasEnUbicacion(f);
+        return [f.codigo, txt(act.modelo || act.ModeloBomba), txt(act.tipoMotor),
+            txt(act.motor), txt(f.situacion && f.situacion.ubicacionTexto),
+            txt(f.condicionTexto), txt(m.estado) || "Sin montar", estacion,
+            txt(pos && (pos.Tajo || pos.tajo)), txt(pos && (pos.LineaId || pos.lineaId)),
+            txt(pos && (pos.Nivel || pos.nivel)),
+            f.operativo ? f.operativo.estado : "",
+            dias == null ? "" : dias, fechaCol(ultimaActualizacion(f))];
+    }
     function exportar() {
         var lista = filtradas();
-        var cab = ["Codigo", "Modelo", "TipoMotor", "Ubicacion", "CondicionTecnica",
-            "Montaje", "Estacion", "EstadoOperativo", "DiasEnUbicacion", "UltimaActualizacion"];
-        var filas = [cab].concat(lista.map(function (f) {
-            var m = f.montaje || {};
-            var pos = m.posicion;
-            var estacion = pos ? (txt(pos.Nombre || pos.nombre) || txt(pos.ClavePosicion || pos.clavePosicion)) : "";
-            var act = f.activo || {};
-            return [f.codigo, txt(act.modelo || act.ModeloBomba), txt(act.tipoMotor),
-                txt(f.situacion && f.situacion.ubicacionTexto), txt(f.condicionTexto),
-                txt(m.estado) || "Sin montar", estacion,
-                f.operativo ? f.operativo.estado : "", diasEnUbicacion(f) == null ? "" : diasEnUbicacion(f),
-                ultimaActualizacion(f)];
-        }));
+        var cab = ["Código", "Modelo", "Tipo de bomba", "Motor", "Ubicación actual",
+            "Condición técnica", "Montaje", "Estación", "Tajo", "Línea", "Nivel",
+            "Estado operativo", "Días en ubicación", "Última actualización"];
+        var filas = [cab].concat(lista.map(filaExport));
+        var nombre = "Estado-Activos-" + new Date().toISOString().slice(0, 10) + ".xlsx";
+        if (root.XlsxEscritor && root.XlsxEscritor.descargar) {
+            var hojas = [{ nombre: "Estado de activos", filas: filas }];
+            try {
+                root.XlsxEscritor.descargar(nombre, hojas);
+                msg("Se exportaron " + lista.length + " bombas a Excel (respeta los filtros aplicados).", "ok");
+                return;
+            } catch (e) {
+                msg("No se pudo generar el Excel: " + ((e && e.message) || e)
+                    + ". Se exportó CSV como respaldo.", "info");
+            }
+        }
+        /* Respaldo: CSV con BOM si el escritor XLSX no está cargado. */
         var csv = "\ufeff" + filas.map(function (fila) {
             return fila.map(function (c) {
                 return "\"" + String(c == null ? "" : c).replace(/"/g, "\"\"") + "\"";
@@ -376,11 +412,12 @@
         var url = URL.createObjectURL(blob);
         var a = document.createElement("a");
         a.href = url;
-        a.download = "Estado-Activos-" + new Date().toISOString().slice(0, 10) + ".csv";
+        a.download = nombre.replace(/\.xlsx$/, ".csv");
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
         setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+        msg("Se exportó CSV (el escritor XLSX no está disponible).", "info");
     }
 
     /* ---------- Ficha individual ----------------------------------------- */
@@ -388,6 +425,15 @@
         ui.codigo = codigo;
         var f = ui.fichas.filter(function (x) { return cmp(x.codigo) === cmp(codigo); })[0];
         if (!f) { msg("No se encontró la bomba " + codigo + ".", "error"); return; }
+        /* El recorrido se calcula una vez y lo comparten el timeline, los
+           indicadores de tiempo y el historial. */
+        ui.recorridoActual = TZ.recorrido(f.codigo, ui.datos);
+        var otUlt = "";
+        ui.recorridoActual.slice().reverse().some(function (e) {
+            if (txt(e.ot)) { otUlt = txt(e.ot); return true; }
+            return false;
+        });
+        ui.ultimaOt = otUlt;
         $("#ea-vista").hidden = true;
         $("#ea-ficha").hidden = false;
 
@@ -430,7 +476,8 @@
             ? (fechaCol(f.operativo.fechaHora) || "") + (f.operativoAplicable ? "" : " · sin montaje vigente")
             : "No hay reporte operativo en BomBitacoraEstados";
 
-        /* Botón de registrar condición */
+        /* Botón de registrar condición: permiso PROPIO de condición técnica
+           (v17.63). No basta con el permiso de montaje. */
         var btn = $("#ea-f-cond-btn");
         if (btn) btn.hidden = !ui.permiso.puede;
 
@@ -441,7 +488,7 @@
 
     /* ---------- Recorrido (timeline) ------------------------------------- */
     function pintarRecorrido(f) {
-        var rec = TZ.recorrido(f.codigo, ui.datos);
+        var rec = ui.recorridoActual || TZ.recorrido(f.codigo, ui.datos);
         ui.recorrido = rec;
         var cont = $("#ea-rec");
         var foco = $("#ea-foco");
@@ -476,6 +523,18 @@
             $$("#ea-rec [data-nodo]").forEach(function (b, n) {
                 b.setAttribute("aria-pressed", n === i ? "true" : "false");
             });
+            /* Tiempo transcurrido desde el hito anterior (en días completos).
+               Si no hay anterior o falta alguna fecha, se dice. */
+            var transcurrido = "—";
+            if (i > 0) {
+                var prev = hitos[i - 1];
+                var fa = new Date(txt(prev.fechaEfectiva) || txt(prev.fechaRegistro));
+                var fb = new Date(txt(e.fechaEfectiva) || txt(e.fechaRegistro));
+                if (!isNaN(fa.getTime()) && !isNaN(fb.getTime()) && fb >= fa) {
+                    var d = Math.floor((fb - fa) / 86400000);
+                    transcurrido = "desde el hito anterior: " + d + " día" + (d === 1 ? "" : "s");
+                }
+            }
             var filas = [
                 ["Fecha y hora", fechaCol(e.fechaEfectiva) || "—"],
                 ["Responsable", e.responsable || "No registrado"],
@@ -487,6 +546,7 @@
                 ["Orden de trabajo", e.ot || "—"],
                 ["Observaciones", e.observaciones || "—"],
                 ["Resultado", e.resultado || "—"],
+                ["Tiempo transcurrido", transcurrido],
                 ["Identificador", "Id " + e.idRegistro + (e.claveIdem ? " · " + e.claveIdem : "")],
                 ["Fuente", e.fuente]
             ];
@@ -509,18 +569,26 @@
         var cont = $("#ea-ind-tiempos");
         if (!cont) return;
         var i = f.indicadores || {};
+        /* Los indicadores de desmontaje/montaje se calculan sobre el recorrido
+           ya consolidado: no se relee SharePoint ni se duplica la unificación. */
+        var mov = (EC.indicadoresMovimiento ? EC.indicadoresMovimiento(ui.recorridoActual || []) : {});
+        var diasUbic = diasEnUbicacion(f);
         var d = function (n) {
             return (n == null) ? "Sin información suficiente" : (n + " día" + (n === 1 ? "" : "s"));
         };
         var defs = [
+            ["Días en ubicación actual", d(diasUbic)],
             ["Días en condición actual", d(i.diasCondicionActual)],
-            ["Tiempo desde desmontaje", "Sin información suficiente"],
+            ["Tiempo desde desmontaje", d(mov.diasDesdeDesmontaje)],
             ["Espera antes de reparación", d(i.diasFallaHastaReparacion)],
             ["Duración de reparación", d(i.duracionReparacion)],
+            ["Reparación en curso", d(i.diasReparacionEnCurso)],
             ["Entre reparación y liberación", d(i.diasReparacionALiberacion)],
             ["Tiempo en preservación", d(i.diasEnPreservacion)],
+            ["Entre desmontaje y nuevo montaje", d(mov.diasDesmontajeAMontaje)],
             ["Ciclos de reparación", (i.ciclosReparacion == null ? "Sin información suficiente" : String(i.ciclosReparacion))],
-            ["Última reparación", i.ultimaReparacion ? fechaCol(i.ultimaReparacion) : "Sin información suficiente"]
+            ["Última reparación", i.ultimaReparacion ? fechaCol(i.ultimaReparacion) : "Sin información suficiente"],
+            ["Última orden de trabajo", txt(ui.ultimaOt) || "Sin información suficiente"]
         ];
         cont.innerHTML = defs.map(function (p) {
             return "<div class='ea-f4'><div class='ea-f4-k'>" + esc(p[0]) + "</div>"
@@ -550,7 +618,7 @@
     }
     function pintarListaHistorial(f) {
         var lista = $("#ea-hist");
-        var rec = TZ.recorrido(f.codigo, ui.datos);
+        var rec = ui.recorridoActual || TZ.recorrido(f.codigo, ui.datos);
         var vis = rec.slice().reverse().filter(function (e) {
             return ui.filtroHist === "Todos" || e.filtro === ui.filtroHist;
         });
@@ -685,7 +753,7 @@
         var q = $("#ea-q");
         if (q) q.addEventListener("input", function () { ui.filtros.q = q.value; pintarTabla(); });
         [["#ea-f-tajo", "tajo"], ["#ea-f-ubic", "ubic"], ["#ea-f-cond", "cond"],
-            ["#ea-f-mont", "mont"]].forEach(function (p) {
+            ["#ea-f-mont", "mont"], ["#ea-f-tipo", "tipo"], ["#ea-f-op", "op"]].forEach(function (p) {
             var el = $(p[0]);
             if (el) el.addEventListener("change", function () {
                 ui.filtros[p[1]] = el.value; pintarTabla();

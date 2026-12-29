@@ -465,7 +465,7 @@ const SPApi = (function () {
 
     const COLUMNAS_OPCIONALES_MONTAJE = new Set([
         "ClavePosicion", "EstacionBombeo", "BombaInstalada", "ReservaOperacionId",
-        "PuedeGestionarMontajeYDesmontaje"
+        "PuedeGestionarMontajeYDesmontaje", "PuedeGestionarCondicionTecnica"
     ]);
 
     function filtrarColumnasReales(listTitle, columnas) {
@@ -1799,6 +1799,22 @@ const SPApi = (function () {
             || p.puedeGestionarMontajeYDesmontaje === true;
     }
 
+    /* Permiso de condición técnica (v17.63): bandera PROPIA del rol
+       (`PuedeGestionarCondicionTecnica` en BomRoles). NO se deriva de
+       montaje/desmontaje: declarar que un equipo pasó a «Con falla» o
+       «Reparado» es una facultad distinta de moverlo o instalarlo. */
+    function puedeGestionarCondicionTecnica(permisos) {
+        const p = permisos || permisosCache || {};
+        if (p.disponible === false) return false;
+        if (p.sinVerificar) return false;
+        if (p.soloVista) return false;
+        if (p.escrituraGlobal === false) return false;
+        if (p.puedeEscribirLista === false) return false;
+        const d = p.rolDetalle || {};
+        return d.puedeGestionarCondicionTecnica === true
+            || p.puedeGestionarCondicionTecnica === true;
+    }
+
     /* ---------- ESTADO DERIVADO DE UNA LÍNEA (regla única) ----------
        El estado de una línea NO se guarda en BomLineas ni se escribe: se deriva
        SIEMPRE de los estados vigentes de sus bombas
@@ -2812,6 +2828,7 @@ const SPApi = (function () {
             si(p.escrituraGlobal),
             si(p.cambiarEstadoEnProceso),
             si(p.puedeGestionarMontajeYDesmontaje),
+            si(p.puedeGestionarCondicionTecnica),
             (p.tajos || []).map(t => String(t).toUpperCase()).sort().join(","),
             si(p.disponible)
         ].join("|");
@@ -3253,8 +3270,8 @@ const SPApi = (function () {
         return filtrarColumnasReales(LS_ROLES,
             ["Id", "Title", "Descripcion", "PuedeRegistrar", "PuedeEditarExistentes",
                 "PuedeEditarDiagrama", "PuedeCambiarEstadoEnProceso",
-                "PuedeGestionarMontajeYDesmontaje", "SoloVista",
-                "TajosPermitidos", "EsSistema", "Orden", "Notas"])
+                "PuedeGestionarMontajeYDesmontaje", "PuedeGestionarCondicionTecnica",
+                "SoloVista", "TajosPermitidos", "EsSistema", "Orden", "Notas"])
             .then(cols => getListItemsResiliente(LS_ROLES, cols))
             .then(filas => {
                 const mapa = {};
@@ -3276,6 +3293,11 @@ const SPApi = (function () {
                            `undefined` aquí, que `siNo()` convierte en false. */
                         puedeCambiarEstadoEnProceso: siNo(f.PuedeCambiarEstadoEnProceso),
                         puedeGestionarMontajeYDesmontaje: siNo(f.PuedeGestionarMontajeYDesmontaje),
+                        /* Permiso propio (v17.63): registrar CONDICIÓN TÉCNICA
+                           del componente (BomEventosCondicion). Separado de
+                           montaje/desmontaje: una cosa es mover y montar el
+                           equipo y otra declarar su condición técnica. */
+                        puedeGestionarCondicionTecnica: siNo(f.PuedeGestionarCondicionTecnica),
                         soloVista: siNo(f.SoloVista),
                         tajos: txt(f.TajosPermitidos).split(/[,;|]/).map(x => x.trim()).filter(Boolean),
                         esSistema: siNo(f.EsSistema),
@@ -3403,6 +3425,12 @@ const SPApi = (function () {
             const puedeMontaje = !soloVista
                 && !!definicion && definicion.puedeGestionarMontajeYDesmontaje === true
                 && escrituraGlobal;
+            /* Permiso propio de condición técnica (v17.63). NO se deriva del
+               de montaje: un rol puede mover equipos sin declarar su condición
+               y al revés. Se exige la bandera explícita del rol. */
+            const puedeCondicion = !soloVista
+                && !!definicion && definicion.puedeGestionarCondicionTecnica === true
+                && escrituraGlobal;
 
             /* Tajos: SOLO los del rol. La columna por persona se eliminó en
                v14.45 porque duplicaba la definición del rol sin aportar nada;
@@ -3429,6 +3457,7 @@ const SPApi = (function () {
                     puedeEditarDiagrama: definicion.puedeEditarDiagrama,
                     puedeCambiarEstadoEnProceso: definicion.puedeCambiarEstadoEnProceso === true,
                     puedeGestionarMontajeYDesmontaje: definicion.puedeGestionarMontajeYDesmontaje === true,
+                    puedeGestionarCondicionTecnica: definicion.puedeGestionarCondicionTecnica === true,
                     soloVista: definicion.soloVista,
                     esSistema: definicion.esSistema
                 } : null,
@@ -3440,6 +3469,7 @@ const SPApi = (function () {
                 editarDiagrama: puedeDiagrama,
                 cambiarEstadoEnProceso: puedeComisionar,
                 puedeGestionarMontajeYDesmontaje: puedeMontaje,
+                puedeGestionarCondicionTecnica: puedeCondicion,
                 lecturaGlobal,
                 escrituraGlobal,
                 tajos,
@@ -3553,6 +3583,13 @@ const SPApi = (function () {
                 aviso = "La columna PuedeGestionarMontajeYDesmontaje no existe en BomRoles. "
                     + "El rol se guardó, pero ese permiso no se persistió hasta crear la columna.";
             }
+            if (cuerpo.PuedeGestionarCondicionTecnica !== undefined
+                && listaReal && listaReal.indexOf("PuedeGestionarCondicionTecnica") === -1) {
+                delete cuerpo.PuedeGestionarCondicionTecnica;
+                aviso = (aviso ? aviso + " " : "")
+                    + "La columna PuedeGestionarCondicionTecnica no existe en BomRoles. "
+                    + "El rol se guardó, pero ese permiso no se persistió hasta crear la columna.";
+            }
             return fetchJson(url, { method: "POST", headers, body: JSON.stringify(cuerpo) })
                 .then(respuesta => {
                     const nuevoId = id || Number(respuesta && respuesta.d && respuesta.d.Id) || 0;
@@ -3561,7 +3598,8 @@ const SPApi = (function () {
                     /* Relectura directa por Id: el catálogo agrupa por Title y
                        puede haber filas duplicadas con el mismo nombre. */
                     return filtrarColumnasReales(LS_ROLES, ["Id", "Title",
-                        "PuedeGestionarMontajeYDesmontaje"]).then(cols =>
+                        "PuedeGestionarMontajeYDesmontaje",
+                        "PuedeGestionarCondicionTecnica"]).then(cols =>
                         getListItemsResiliente(LS_ROLES, cols)).then(filas => {
                         const fila = (filas || []).filter(f =>
                             Number(f.Id || f.ID) === Number(nuevoId))[0] || null;
@@ -3573,6 +3611,14 @@ const SPApi = (function () {
                             const leido = String(fila.PuedeGestionarMontajeYDesmontaje || "").toLowerCase() === "si";
                             if (leido !== esperado) {
                                 throw new Error("SharePoint no persistió PuedeGestionarMontajeYDesmontaje (valor leído: "
+                                    + (leido ? "Si" : "No") + ").");
+                            }
+                        }
+                        if (cuerpo.PuedeGestionarCondicionTecnica !== undefined) {
+                            const esperado = String(cuerpo.PuedeGestionarCondicionTecnica).toLowerCase() === "si";
+                            const leido = String(fila.PuedeGestionarCondicionTecnica || "").toLowerCase() === "si";
+                            if (leido !== esperado) {
+                                throw new Error("SharePoint no persistió PuedeGestionarCondicionTecnica (valor leído: "
                                     + (leido ? "Si" : "No") + ").");
                             }
                         }
@@ -6782,6 +6828,7 @@ const SPApi = (function () {
         esBombaEnProceso,
         puedeCambiarEstadoEnProceso,
         puedeGestionarMontajeYDesmontaje,
+        puedeGestionarCondicionTecnica,
         codigoBombaDeEstacion,
         comisionarBomba,
         /* Costura de verificación (v16.30): fija/lee el caché de permisos sin
