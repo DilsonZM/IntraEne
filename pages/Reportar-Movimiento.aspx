@@ -9,25 +9,25 @@
 
     <link rel="stylesheet" href="../lib/fontawesome/all.css">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=17.58" rel="stylesheet">
-    <link href="../css/reportar-movimiento.css?v=17.58" rel="stylesheet">
+    <link href="../css/energia.css?v=17.59" rel="stylesheet">
+    <link href="../css/reportar-movimiento.css?v=17.59" rel="stylesheet">
 
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
     <link rel="alternate icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.58">
+    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.59">
 
-    <script src="../js/config.js?v=17.58"></script>
-    <script src="../js/env.js?v=17.58"></script>
+    <script src="../js/config.js?v=17.59"></script>
+    <script src="../js/env.js?v=17.59"></script>
     <!-- ORDEN IMPORTANTE: montaje-core y montaje-repo se declaran ANTES de
          sharepoint-api; éste construye `SPApi.montajeRepo` en su carga
          (`MontajeRepo.crear(...)`). Al revés quedaría null y el motor de
          montaje no podría reservar ni escribir. -->
-    <script src="../js/montaje-core.js?v=17.58"></script>
-    <script src="../js/montaje-repo.js?v=17.58"></script>
-    <script src="../js/sharepoint-api.js?v=17.58"></script>
-    <script src="../js/situacion-equipo.js?v=17.58"></script>
-    <script src="../js/movimiento-comandos.js?v=17.58"></script>
-    <script src="../js/ubicacion-fisica.js?v=17.58"></script>
+    <script src="../js/montaje-core.js?v=17.59"></script>
+    <script src="../js/montaje-repo.js?v=17.59"></script>
+    <script src="../js/sharepoint-api.js?v=17.59"></script>
+    <script src="../js/situacion-equipo.js?v=17.59"></script>
+    <script src="../js/movimiento-comandos.js?v=17.59"></script>
+    <script src="../js/ubicacion-fisica.js?v=17.59"></script>
 </head>
 <body class="rm-body">
 
@@ -228,7 +228,7 @@
                 </div>
 
                 <!-- Fecha y hora del movimiento (hora de Colombia) -->
-                <div class="rm-fields" style="margin-top:14px;">
+                <div class="rm-fields" id="rm-bloque-fecha" style="margin-top:14px;">
                     <label class="rm-field">
                         <span>Fecha y hora del movimiento <span class="rm-req">*</span></span>
                         <span class="rm-fecha">
@@ -246,7 +246,7 @@
                     </label>
                 </div>
 
-                <label class="rm-memo">
+                <label class="rm-memo" id="rm-bloque-obs">
                     <span>Observaciones <em>(opcional)</em></span>
                     <textarea id="rm-obs" rows="2" maxlength="400"
                               placeholder="Agrega un detalle sobre el movimiento"></textarea>
@@ -394,6 +394,7 @@
         </div>
     </dialog>
 
-<script src="../js/reportar-movimiento.js?v=17.58"></script>
+<script src="../js/conciliacion-movimientos.js?v=17.59"></script>
+<script src="../js/reportar-movimiento.js?v=17.59"></script>
 </body>
 </html>

@@ -332,6 +332,206 @@ function crearApiDoble(o) {
             { Title: "MOVUI-2", BombaInstalada: "5000128", Resultado: "Cancelado" }]
         })).pendiente === null);
 
+    /* ================= v17.59 · endurecimiento de validaciones ============ */
+    const ADMIN_OK = { disponible: true, rol: "Administrador", escrituraGlobal: true,
+        puedeGestionarMontajeYDesmontaje: true, soloVista: false };
+    const GESTOR = { disponible: true, rol: "Supervisor", escrituraGlobal: true,
+        puedeGestionarMontajeYDesmontaje: true, soloVista: false };
+    const TITULO = "MOVUI-20261228161700-5000328";
+
+    function escenario(o) {
+        const mov = Object.assign({
+            Id: 6, Title: TITULO, TipoOperacion: "Traslado", BombaInstalada: "5000328",
+            DestinoTipo: "Taller", DestinoDetalle: "MTTO BOMBAS", Resultado: "Pendiente",
+            FechaEfectiva: "2026-12-28T16:17:00Z", FechaRegistro: "2026-12-28T16:25:06Z",
+            PosicionClave: "", PosicionOrigenClave: "", PosicionDestinoClave: "",
+            EstacionBombeo: "", __etag: "\"6-1\""
+        }, o.mov || {});
+        const asig = Object.assign({
+            Id: 34, Bomba: "5000328", PosicionClave: "", EstacionBombeo: "",
+            DestinoTipo: "Taller", DestinoDetalle: "MTTO BOMBAS",
+            MovimientoVigenteId: TITULO, FechaEfectiva: "2026-12-28T16:17:00Z", Version: ""
+        }, o.asig || {});
+        return { movimientos: [mov], asignaciones: o.sinAsig ? [] : [asig],
+            estaciones: o.estaciones || [], activos: [], ok: true };
+    }
+    /* Doble de SPApi que reparte por nombre de lista. */
+    function apiLeer(datos, extras) {
+        return Object.assign({
+            getListItemsResiliente(nombre) {
+                if (/MovimientosBombas/i.test(nombre)) return Promise.resolve(datos.movimientos || []);
+                if (/AsignacionesBombas/i.test(nombre)) return Promise.resolve(datos.asignaciones || []);
+                if (/BomEstaciones/i.test(nombre)) return Promise.resolve(datos.estaciones || []);
+                if (/BomActivos/i.test(nombre)) return Promise.resolve(datos.activos || []);
+                return Promise.resolve([]);
+            },
+            getPermisosBombeo() { return Promise.resolve(ADMIN_OK); }
+        }, extras || {});
+    }
+
+    /* --- 1. Destino vacío --- */
+    const vacio = CC.diagnosticar(
+        escenario({ mov: { DestinoDetalle: "" }, asig: { DestinoDetalle: "" } }).movimientos[0],
+        escenario({ mov: { DestinoDetalle: "" }, asig: { DestinoDetalle: "" } }));
+    t("Destino vacío en ambos lados ⇒ NO coincide (nunca por igualdad de vacíos)",
+        vacio.aplicada === false && vacio.diagnostico !== "pendiente_asignacion_aplicada",
+        vacio.diagnostico + " / aplicada=" + vacio.aplicada);
+
+    /* --- 2. Destino parcialmente coincidente (subcadena) --- */
+    const dParcial = escenario({ asig: { DestinoDetalle: "MTTO BOMBAS TALLER 2" } });
+    const parcial = CC.diagnosticar(dParcial.movimientos[0], dParcial);
+    t("Destino que sólo contiene al esperado ⇒ pendiente_parcial",
+        parcial.aplicada === false && parcial.diagnostico === "pendiente_parcial",
+        parcial.diagnostico);
+    t("El diagnóstico detalla el destino con check en error",
+        (parcial.checks || []).some(c => c.id === "detalle destino" && c.estado === "error"));
+
+    /* --- 3. Reserva ajena --- */
+    const conReserva = escenario({ asig: { Version: "RESERVA|MOV-OTRO-777" } });
+    const reserva = CC.diagnosticar(conReserva.movimientos[0], conReserva);
+    t("Reserva de otra operación sobre la misma bomba ⇒ pendiente_con_reserva",
+        reserva.aplicada === false && reserva.diagnostico === "pendiente_con_reserva"
+        && reserva.reservaAjena === true, reserva.diagnostico + " / " + reserva.reserva);
+
+    const conReservaPos = escenario({
+        mov: { PosicionDestinoClave: "POS-70" },
+        asig: { PosicionClave: "POS-70" },
+        estaciones: [{ Id: 70, Title: "ESTA070", ClavePosicion: "POS-70", BombaInstalada: "",
+            ReservaOperacionId: "MOV-OTRO-888" }] });
+    const reservaPos = CC.diagnosticar(conReservaPos.movimientos[0], conReservaPos);
+    t("Reserva ajena sobre la posición destino ⇒ pendiente_con_reserva",
+        reservaPos.aplicada === false && reservaPos.diagnostico === "pendiente_con_reserva"
+        && reservaPos.reservaAjena === true, reservaPos.diagnostico + " / " + reservaPos.reserva);
+
+    /* --- 4. Registro cancelado no se diagnostica --- */
+    const cancelado = escenario({ mov: { Resultado: "Cancelado" } });
+    t("Un movimiento Cancelado NO se diagnostica como pendiente",
+        CC.diagnosticar(cancelado.movimientos[0], cancelado) === null);
+
+    /* --- 5. Asignaciones duplicadas --- */
+    const dup = escenario({});
+    dup.asignaciones.push(Object.assign({}, dup.asignaciones[0], { Id: 35 }));
+    const duplicado = CC.diagnosticar(dup.movimientos[0], dup);
+    t("Asignaciones duplicadas ⇒ pendiente_asignaciones_duplicadas",
+        duplicado.aplicada === false
+        && duplicado.diagnostico === "pendiente_asignaciones_duplicadas"
+        && duplicado.duplicadas === 2, duplicado.diagnostico);
+
+    /* --- 6. Cambio concurrente / ETag obligatorio --- */
+    const sinEtag = escenario({});
+    delete sinEtag.movimientos[0].__etag;
+    let etagUsado = null;
+    globalThis.SPApi = apiLeer(sinEtag, {
+        actualizarItemBombeo(lista, id, d, etag) {
+            etagUsado = etag; return Promise.resolve({ Id: id });
+        }
+    });
+    const rSinEtag = await CC.completarHistorico(TITULO, ADMIN_OK);
+    t("Sin ETag ⇒ se rechaza el cierre y no se escribe",
+        rSinEtag.ok === false && etagUsado === null,
+        JSON.stringify({ ok: rSinEtag.ok, etag: etagUsado }));
+    t("El cierre nunca manda ETag comodín '*'", etagUsado !== "*");
+
+    /* Camino feliz con ETag real: escribe el detalle de conciliación */
+    const feliz = escenario({});
+    let escrito = null;
+    globalThis.SPApi = apiLeer(feliz, {
+        actualizarItemBombeo(lista, id, d, etag) {
+            escrito = { lista, id, d, etag };
+            Object.assign(feliz.movimientos[0], d);
+            return Promise.resolve({ Id: id });
+        }
+    });
+    const rFeliz = await CC.completarHistorico(TITULO, ADMIN_OK,
+        "Conciliado administrativamente. Asignación vigente verificada por relectura. "
+        + "Destino MTTO BOMBAS.");
+    t("Admin + ETag real ⇒ cierra en Completado con DetalleResultado",
+        rFeliz.ok === true && escrito && escrito.d.Resultado === "Completado"
+        && /Conciliado administrativamente/.test(escrito.d.DetalleResultado)
+        && escrito.etag === "\"6-1\"", JSON.stringify(escrito));
+    t("Sólo escribe Resultado y DetalleResultado en BomMovimientosBombas",
+        escrito && escrito.lista === "BomMovimientosBombas"
+        && Object.keys(escrito.d).sort().join(",") === "DetalleResultado,Resultado",
+        escrito ? Object.keys(escrito.d).join(",") : "");
+
+    /* Cambio concurrente real: IF-MATCH rechazado por SharePoint (412) */
+    const conEtag = escenario({});
+    globalThis.SPApi = apiLeer(conEtag, {
+        actualizarItemBombeo() {
+            return Promise.reject(new Error("HTTP 412 Precondition Failed"));
+        }
+    });
+    const rConcurrente = await CC.completarHistorico(TITULO, ADMIN_OK);
+    t("Cambio concurrente (412) ⇒ no informa éxito",
+        rConcurrente.ok === false && /412/.test(rConcurrente.error || ""),
+        JSON.stringify(rConcurrente));
+
+    /* --- 7. Usuario sin permisos administrativos --- */
+    etagUsado = null;
+    globalThis.SPApi = apiLeer(escenario({}), {
+        getPermisosBombeo() { return Promise.resolve(GESTOR); },
+        actualizarItemBombeo(lista, id, d, etag) { etagUsado = etag; return Promise.resolve({ Id: id }); }
+    });
+    t("rol Supervisor NO es administrador",
+        CC.esAdmin(GESTOR) === false && CC.esAdmin(ADMIN_OK) === true);
+    const rGestor = await CC.completarHistorico(TITULO, GESTOR);
+    t("puedeGestionarMontajeYDesmontaje por sí solo NO autoriza conciliar",
+        rGestor.ok === false && etagUsado === null, JSON.stringify(rGestor));
+
+    /* Permisos revocados entre la vista y la escritura */
+    etagUsado = null;
+    globalThis.SPApi = apiLeer(escenario({}), {
+        getPermisosBombeo() { return Promise.resolve(GESTOR); },
+        actualizarItemBombeo(lista, id, d, etag) { etagUsado = etag; return Promise.resolve({ Id: id }); }
+    });
+    const rRevocado = await CC.completarHistorico(TITULO, ADMIN_OK);
+    t("Permisos revalidados antes de escribir: si cambiaron, no escribe",
+        rRevocado.ok === false && etagUsado === null, JSON.stringify(rRevocado));
+
+    /* --- 8. Movimiento histórico con operación posterior --- */
+    const post = escenario({});
+    post.movimientos.push({ Id: 9, Title: "MOV-20261229100000-5000328",
+        TipoOperacion: "Reemplazo", BombaRetirada: "5000328", Resultado: "Completado",
+        FechaRegistro: "2026-12-29T10:00:00Z" });
+    const conPosterior = CC.diagnosticar(post.movimientos[0], post);
+    t("Movimiento histórico con operación posterior ⇒ pendiente_con_posterior",
+        conPosterior.aplicada === false
+        && conPosterior.diagnostico === "pendiente_con_posterior"
+        && conPosterior.posterior === "MOV-20261229100000-5000328",
+        conPosterior.diagnostico);
+
+    /* --- 9. Montaje / Desmontaje / Reemplazo no se cierran con reglas de traslado --- */
+    ["Montaje", "Desmontaje", "Reemplazo"].forEach(function (tipo) {
+        const e = escenario({ mov: { TipoOperacion: tipo } });
+        const dd = CC.diagnosticar(e.movimientos[0], e);
+        t(tipo + " pendiente ⇒ no se cierra como traslado físico",
+            dd.aplicada === false && dd.diagnostico === "pendiente_operacion_motor",
+            dd.diagnostico);
+    });
+
+    /* ---- Diagnóstico con datos NORMALIZADOS por SituacionEquipo ----
+       La vista web entrega `equipo.datos` con claves camelCase; si el
+       diagnóstico no las reconoce, la tarjeta muestra «Sin asignación». */
+    const datosNorm = datos({
+        activos: ACTIVOS.map(SE.normalizarActivo).concat([
+            SE.normalizarActivo({ Id: 9, Title: "ESTA009", Bomba: "5000328",
+                TieneEstacion: true, Ubicacion: "MTTO BOMBAS", Referencia: "MTTO BOMBAS" })]),
+        asignaciones: ASIGNACIONES.map(SE.normalizarAsignacion).concat([
+            SE.normalizarAsignacion({ Id: 34, Bomba: "5000328", DestinoTipo: "Taller",
+                DestinoDetalle: "MTTO BOMBAS", MovimientoVigenteId: TITULO,
+                FechaEfectiva: "2026-12-28T16:17:00Z" })]),
+        movimientos: [Object.assign({}, movs[1], { Resultado: "Pendiente" })]
+    });
+    const sitNorm = SE.clasificar("5000328", datosNorm);
+    const dNorm = CC.diagnosticar(sitNorm.pendiente, datosNorm);
+    t("Diagnóstico sobre datos normalizados (camelCase) ve la asignación aplicada",
+        dNorm && dNorm.diagnostico === "pendiente_asignacion_aplicada"
+        && dNorm.aplicada === true, dNorm ? dNorm.diagnostico : "null");
+    t("Los checks de destino salen en ok con datos normalizados",
+        (dNorm.checks || []).filter(c => c.id === "tipo destino" || c.id === "detalle destino")
+            .every(c => c.estado === "ok"),
+        JSON.stringify((dNorm.checks || []).filter(c => c.id.indexOf("destino") !== -1)));
+
     console.log("");
     console.log("RESULTADO: " + pass + " PASS / " + fail + " FAIL");
     process.exit(fail ? 1 : 0);

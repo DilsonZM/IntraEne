@@ -332,16 +332,11 @@
                     : "Sin ubicación registrada");
         }
         if (det) {
-            if (e.conflicto) {
-                det.hidden = false;
-                det.className = "rm-aviso is-warn";
-                det.textContent = e.conflicto.titulo + ": " + e.conflicto.detalle;
-            } else if (e.pendiente) {
-                det.hidden = false;
-                det.className = "rm-aviso is-warn";
-                det.textContent = "Existe la operación " + txt(e.pendiente.Title)
-                    + " en estado «" + txt(e.pendiente.Resultado)
-                    + "». Consulta su resultado antes de reintentar.";
+            if (e.conflicto || e.pendiente) {
+                /* La tarjeta única de diagnóstico (abajo) es la que informa el
+                   pendiente o el conflicto: aquí NO se repite la advertencia. */
+                det.hidden = true;
+                det.textContent = "";
             } else if (!e.lecturaCompleta) {
                 det.hidden = false;
                 det.className = "rm-aviso is-error";
@@ -429,29 +424,7 @@
                 + "</div></div>";
         }
         if (e.pendiente) {
-            var m = e.pendiente;
-            var fecha = textoColombia(m.FechaEfectiva || m.FechaRegistro) || "—";
-            var origen = txt(m.PosicionOrigenClave) || txt(m.PosicionClave) || "—";
-            var destino = txt(m.DestinoDetalle) || txt(m.DestinoEstacion) || "—";
-            return "<div class='rm-pendiente is-warn'>"
-                + "<b>Movimiento pendiente de verificación</b>"
-                + "<dl class='rm-pendiente-dl'>"
-                + "<dt>Identificador</dt><dd>" + esc(txt(m.Title)) + "</dd>"
-                + "<dt>Fecha</dt><dd>" + esc(fecha) + "</dd>"
-                + "<dt>Responsable</dt><dd>" + esc(txt(m.UsuarioResponsable) || "—") + "</dd>"
-                + "<dt>Origen</dt><dd>" + esc(origen) + "</dd>"
-                + "<dt>Destino</dt><dd>" + esc(destino) + "</dd>"
-                + "<dt>Motivo del bloqueo</dt><dd>La operación «" + esc(txt(m.Title))
-                + "» quedó en estado «" + esc(txt(m.Resultado)) + "» y no se cerró. "
-                + "Por integridad no se permiten movimientos nuevos sobre este equipo hasta "
-                + "conciliarla.</dd></dl>"
-                + "<div class='rm-pendiente-acc'>"
-                + "<button type='button' class='rm-btn is-sec' data-rm-ver-op>Consultar operación</button>"
-                + "<button type='button' class='rm-btn is-sec' data-rm-reverificar>Verificar nuevamente</button>"
-                + (esAdminActual()
-                    ? "<button type='button' class='rm-btn' data-rm-conciliar>Ir a conciliación</button>"
-                    : "<span class='rm-pendiente-nota'>Solicita revisión administrativa.</span>")
-                + "</div></div>";
+            return tarjetaPendiente(e);
         }
         return "<div class='rm-sinCat'>No hay operaciones disponibles para este equipo "
             + "en su situación actual.</div>";
@@ -461,6 +434,69 @@
         var p = ui.permiso || {};
         var rol = String(p.rol || "").toUpperCase();
         return rol.indexOf("ADMIN") !== -1 || p.esAdmin === true || p.puedeAdministrar === true;
+    }
+
+    /* ---------- Tarjeta ÚNICA de diagnóstico del pendiente ----------------
+       Indicadores dinámicos con icono de verificación / advertencia / error.
+       Reemplaza las advertencias amarillas duplicadas. */
+    var ICONO_CHK = {
+        ok: "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.6'"
+            + " stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>"
+            + "<path d='M5 12.5 10 17.5 19 7'/></svg>",
+        warn: "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.2'"
+            + " stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>"
+            + "<path d='M12 4 21 20H3z'/><path d='M12 10v5'/><path d='M12 17.6v.4'/></svg>",
+        error: "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.4'"
+            + " stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>"
+            + "<circle cx='12' cy='12' r='9'/><path d='M8.5 8.5l7 7M15.5 8.5l-7 7'/></svg>"
+    };
+
+    function tarjetaPendiente(e) {
+        var m = e.pendiente;
+        var CC = root.ConciliacionMovimientos;
+        var diag = null;
+        if (CC && CC.diagnosticar && e.datos) {
+            try { diag = CC.diagnosticar(m, e.datos); } catch (err) { diag = null; }
+        }
+        var fecha = textoColombia(m.FechaEfectiva || m.FechaRegistro) || "—";
+        var origen = txt(m.PosicionOrigenClave) || txt(m.PosicionClave) || "—";
+        var destino = txt(m.DestinoDetalle) || txt(m.DestinoEstacion)
+            || [txt(m.Tajo), txt(m.LineaId), txt(m.Nivel)].filter(Boolean).join(" · ") || "—";
+        var checks = (diag && diag.checks) || [];
+        var malos = checks.filter(function (c) { return c.estado !== "ok"; }).length;
+        var estado = malos ? (checks.some(function (c) { return c.estado === "error"; })
+            ? "is-error" : "is-warn") : "is-warn";
+
+        return "<div class='rm-pendiente " + estado + "'>"
+            + "<b>Movimiento pendiente de verificación</b>"
+            + "<dl class='rm-pendiente-dl'>"
+            + "<dt>Identificador</dt><dd>" + esc(txt(m.Title)) + "</dd>"
+            + "<dt>Fecha</dt><dd>" + esc(fecha) + "</dd>"
+            + "<dt>Responsable</dt><dd>" + esc(txt(m.UsuarioResponsable) || "—") + "</dd>"
+            + "<dt>Origen</dt><dd>" + esc(origen) + "</dd>"
+            + "<dt>Destino</dt><dd>" + esc(destino) + "</dd>"
+            + "</dl>"
+            + (checks.length
+                ? "<ul class='rm-pendiente-chk'>" + checks.map(function (c) {
+                    var ic = ICONO_CHK[c.estado] || ICONO_CHK.warn;
+                    var v = c.valor;
+                    if (c.id === "fecha" && /^\d{4}-\d{2}-\d{2}T/.test(v)) {
+                        v = textoColombia(v) || v;
+                    }
+                    return "<li class='is-" + esc(c.estado) + "'><span class='rm-chk-ico'"
+                        + " aria-hidden='true'>" + ic + "</span>"
+                        + "<span class='rm-chk-txt'><b>" + esc(c.etiqueta) + "</b>"
+                        + (v ? "<i>" + esc(v) + "</i>" : "") + "</span></li>";
+                }).join("") + "</ul>"
+                : "<p class='rm-pendiente-nota'>La operación no se cerró. Por integridad no se "
+                    + "permiten movimientos nuevos sobre este equipo hasta conciliarla.</p>")
+            + "<div class='rm-pendiente-acc'>"
+            + "<button type='button' class='rm-btn is-sec' data-rm-ver-op>Consultar operación</button>"
+            + "<button type='button' class='rm-btn is-sec' data-rm-reverificar>Verificar nuevamente</button>"
+            + (esAdminActual()
+                ? "<button type='button' class='rm-btn' data-rm-conciliar>Conciliar movimiento</button>"
+                : "<span class='rm-pendiente-nota'>Solicita revisión administrativa.</span>")
+            + "</div></div>";
     }
 
     function cambiarEquipo() {
@@ -766,6 +802,15 @@
     function textoDestino() {
         var e = ui.equipo;
         if (!e) return "Por seleccionar";
+        /* Con un movimiento pendiente no hay destino por elegir: se muestra el
+           destino REGISTRADO por esa operación. */
+        if (e.pendiente) {
+            var m = e.pendiente;
+            var reg = txt(m.DestinoDetalle) || txt(m.DestinoEstacion)
+                || [txt(m.Tajo), txt(m.LineaId), txt(m.Nivel)].filter(Boolean).join(" · ")
+                || txt(m.PosicionDestinoClave) || txt(m.PosicionClave);
+            return reg || "Sin destino registrado";
+        }
         if (ui.accion === "fitment" || ui.accion === "traslado_estaciones") {
             var pd = txt(($("#rm-posicion-destino") || {}).value || "");
             if (!pd) return "Por seleccionar";
@@ -831,6 +876,12 @@
     }
 
     /* ---------- Validación y estado del botón ---------- */
+    /* Con un movimiento pendiente el equipo queda BLOQUEADO: no hay campos de
+       nueva operación, ni fecha, ni observaciones, ni botón «Revisar». */
+    function equipoBloqueado(e) {
+        return !!(e && (e.pendiente || e.conflicto || !e.lecturaCompleta));
+    }
+
     function refrescar() {
         pintarResumen();
         var motivo = "";
@@ -874,13 +925,36 @@
 
         var av = $("#rm-aviso");
         if (av) {
-            if (motivo) { av.hidden = false; av.className = "rm-aviso is-error"; av.textContent = motivo; }
-            else { av.hidden = true; av.textContent = ""; }
+            if (motivo && !equipoBloqueado(e)) {
+                av.hidden = false; av.className = "rm-aviso is-error"; av.textContent = motivo;
+            } else { av.hidden = true; av.textContent = ""; }
+        }
+
+        /* Campos de nueva operación, fecha, observaciones y botón «Revisar»:
+           ocultos si el equipo está bloqueado. El motivo lo explica la tarjeta
+           única de diagnóstico (o el conflicto), sin advertencias repetidas. */
+        var bloq = equipoBloqueado(e);
+        if (bloq) {
+            var bloqueOp = $("#rm-bloque-operacion");
+            if (bloqueOp) bloqueOp.hidden = true;
+            var bFecha = $("#rm-bloque-fecha");
+            if (bFecha) bFecha.hidden = true;
+            var bObs = $("#rm-bloque-obs");
+            if (bObs) bObs.hidden = true;
+            var bRev = $("#rm-revisar");
+            if (bRev) bRev.hidden = true;
+        } else {
+            var bRev2 = $("#rm-revisar");
+            if (bRev2) bRev2.hidden = false;
+            var bFecha2 = $("#rm-bloque-fecha");
+            if (bFecha2) bFecha2.hidden = false;
+            var bObs2 = $("#rm-bloque-obs");
+            if (bObs2) bObs2.hidden = false;
         }
         var btn = $("#rm-revisar");
-        var ok = !!(e && ui.accion && !motivo && guardadoHabilitado());
+        var ok = !!(e && ui.accion && !motivo && !bloq && guardadoHabilitado());
         if (btn) btn.disabled = !ok;
-        marcarPaso(!e ? 0 : (!ui.accion ? 1 : 2));
+        marcarPaso(bloq ? 1 : (!e ? 0 : (!ui.accion ? 1 : 2)));
     }
 
     /* ---------- Selección de operación ---------- */
