@@ -403,6 +403,7 @@
 }
 .rd-drawer-velo[hidden] { display: none; }
 body.rd-drawer-abierto { overflow: hidden; }
+html:has(body.rd-drawer-abierto) { overflow: hidden; }
 
 /* ---------- 7. Encabezado blanco estándar ---------- */
 .rd-app-head {

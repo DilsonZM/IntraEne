@@ -156,8 +156,10 @@
             + menuSyncHtml()
             + (root.MenuGlobal ? root.MenuGlobal.htmlAjustes() : "")
             + "</div>"
-            + "<div class='rd-drawer-pie'><span class='rd-drawer-ver' id='cg-version'>v—</span>"
-            + "<span class='rd-drawer-chequeo' id='cg-chequeo'>Sin verificar</span></div>"
+            + ((root.MenuGlobal && root.MenuGlobal.htmlPie)
+                ? root.MenuGlobal.htmlPie()
+                : "<div class='rd-drawer-pie'><span class='rd-drawer-ver' id='cg-version'>v—</span>"
+                  + "<span class='rd-drawer-chequeo' id='cg-chequeo'>Sin verificar</span></div>")
             + "</aside>";
 
         /* v17.76 — si la página trae el encabezado estático (para que el
@@ -187,7 +189,7 @@
         enlazar(root, null, "online", function () { pintarConexion(true); });
         enlazar(root, null, "offline", function () { pintarConexion(false); });
         pintarConexion(navigator.onLine !== false);
-        pintarVersion();
+        pintarVersion(cont);
         cargarPerfil(cont);
         /* Ajustes persistentes, sincronización real y pie del menú (v17.77). */
         if (root.MenuGlobal) {
@@ -266,6 +268,9 @@
         if (!raiz) return;
         Array.prototype.forEach.call(raiz.querySelectorAll("[data-menu-grupo]"), function (g) {
             var items = g.querySelectorAll(".rd-nav-item");
+            /* Sincronización y Ajustes no son listas de navegación: su contenido
+               no se evalúa por visibilidad de accesos. */
+            if (!items.length) return;
             var hay = false;
             Array.prototype.forEach.call(items, function (b) { if (!b.hidden) hay = true; });
             g.hidden = !hay;
@@ -417,7 +422,11 @@
         } catch (e) { /* sin pista de versi\u00f3n */ }
         return "";
     }
-    function pintarVersion() {
+    function pintarVersion(cont) {
+        if (root.MenuGlobal && root.MenuGlobal.pintarPie) {
+            root.MenuGlobal.pintarPie(cont || document);
+            return;
+        }
         var v = versionDeScript() || (root.CONFIG && root.CONFIG.version) || "";
         var el = document.getElementById("cg-version");
         if (el) el.textContent = v ? (String(v).charAt(0) === "v" ? v : "v" + v) : "v—";
