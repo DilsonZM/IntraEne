@@ -24,9 +24,9 @@
 
     <link href="../lib/sweetalert2/sweetalert2.min.css" rel="stylesheet">
 
-    <link href="../css/energia.css?v=17.84" rel="stylesheet">
+    <link href="../css/energia.css?v=17.88" rel="stylesheet">
 
-    <link href="../css/doc-explorer.css?v=17.84" rel="stylesheet">
+    <link href="../css/doc-explorer.css?v=17.88" rel="stylesheet">
 
 
 
@@ -42,7 +42,7 @@
 
     <link rel="alternate icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
 
-    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.84">
+    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.88">
 
 
 
@@ -66,7 +66,7 @@
 
          ============================================================ -->
 
-    <link rel="manifest" href="manifest-registro-diario.json?v=17.84" crossorigin="use-credentials">
+    <link rel="manifest" href="manifest-registro-diario.json?v=17.88" crossorigin="use-credentials">
 
     <meta name="application-name" content="Sistema de Bombeo">
 
@@ -530,11 +530,11 @@
 
     <script src="../lib/chartjs/chart.umd.min.js"></script>
 
-    <script src="../js/config.js?v=17.84"></script>
+    <script src="../js/config.js?v=17.88"></script>
 
-    <script src="../js/env.js?v=17.84"></script>
+    <script src="../js/env.js?v=17.88"></script>
 
-    <script src="../js/sharepoint-api.js?v=17.84"></script>
+    <script src="../js/sharepoint-api.js?v=17.88"></script>
 
     <!-- Datos del INFORME DE INSPECCIÓN del booster 5000920021
 
@@ -546,21 +546,21 @@
 
          aparece; no hay cifras simuladas. -->
 
-    <script src="../js/booster-inspeccion.js?v=17.84"></script>
+    <script src="../js/booster-inspeccion.js?v=17.88"></script>
 
     <script src="../lib/sweetalert2/sweetalert2.all.min.js"></script>
 
-    <script src="../js/sync.js?v=17.84"></script>
+    <script src="../js/sync.js?v=17.88"></script>
 
-    <script src="../js/curvas-secado.js?v=17.84"></script>
+    <script src="../js/curvas-secado.js?v=17.88"></script>
 
-    <script src="../js/reporte.js?v=17.84"></script>
+    <script src="../js/reporte.js?v=17.88"></script>
 
-    <script src="../js/app.js?v=17.84"></script>
+    <script src="../js/app.js?v=17.88"></script>
 
-    <script src="../js/mapa-offline.js?v=17.84"></script>
+    <script src="../js/mapa-offline.js?v=17.88"></script>
 
-    <script src="../js/doc-explorer.js?v=17.84"></script>
+    <script src="../js/doc-explorer.js?v=17.88"></script>
 
     <script>
 

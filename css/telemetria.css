@@ -460,8 +460,15 @@
 #te-app .te-topbar h2{margin:0;font-size:19px;letter-spacing:-.2px;color:var(--ink)}
 #te-app .te-topbar .te-acciones{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 #te-app .te-badge{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:600;padding:6px 10px;border-radius:999px;background:#eef4f4;color:#41636a;border:1px solid #d9e4e4}
-#te-app .te-badge b{font-weight:700}
+#te-app .sidebar-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#te-app .sidebar-foot .te-version { font-size: 11px; color: #4f7176; white-space: nowrap; }
+#te-app .sync b { font-weight: 700; }
+#te-app .sync span { margin-left: 2px; }
 #te-app .te-barra-superior{max-width:1760px;margin:0 auto;padding:20px 24px 22px;display:grid;gap:16px}
+/* Ancho maximo adaptable (§17 v17.85): el modulo no debe estirarse sin
+   limite en monitores grandes ni perder el contenido en los pequenos. */
+#te-app .shell{max-width:1760px;margin:0 auto}
+@media(min-width:1900px){#te-app .shell{max-width:1760px}}
 #te-app .te-grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 #te-app .te-grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
 @media(max-width:1100px){#te-app .te-grid-3{grid-template-columns:1fr 1fr}}

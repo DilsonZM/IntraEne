@@ -26,7 +26,10 @@
         recepciones: "TeRecepciones",
         entregables: "TeEntregables",
         evidencias: "TeEvidencias",
-        auditoria: "TeAuditoria"
+        auditoria: "TeAuditoria",
+        /* Nueva (v17.85): una fila por frente con su ventana y objetivo.
+           Necesaria para persistir el panel emergente de frente del prototipo. */
+        frentes: "TeFrentes"
     };
 
     var memoria = {};          /* caché por lista, solo de la sesión */
@@ -111,10 +114,33 @@
 
     function limpiarCache() { memoria = {}; }
 
+    /* Extensión v17.85: el puente necesita leer listas sueltas y conocer el
+       ETag real de cada fila para detectar concurrencia. */
+    function leerListaConEtag(nombre, cols) {
+        return new Promise(function (res) {
+            var a = api();
+            if (!a) { res({ ok: false, items: [], error: "SharePoint no disponible." }); return; }
+            try {
+                var fn = exigir("getListItemsResiliente");
+                fn(nombre, cols, "").then(function (items) {
+                    res({ ok: true, items: items || [] });
+                }).catch(function (e) {
+                    res({ ok: false, items: [], error: mensajeError(e) });
+                });
+            } catch (e) { res({ ok: false, items: [], error: e.message }); }
+        });
+    }
+
+    function etagDe(item) {
+        return item && item.__metadata && item.__metadata.etag ? item.__metadata.etag : null;
+    }
+
     root.TeApi = {
         LISTAS: LISTAS,
         disponible: disponible,
         leerLista: leerLista,
+        leerListaConEtag: leerListaConEtag,
+        etagDe: etagDe,
         crear: crear,
         actualizar: actualizar,
         releer: releer,
@@ -136,14 +162,16 @@
                 leerLista(LISTAS.actividades, ["Id", "Title", "CodigoProyecto", "IdActividad", "CodigoEquipoPlan", "Actividad", "Responsable", "InicioPlan", "FinPlan", "InicioReal", "FinReal", "Predecesora", "Aplicabilidad", "Fase", "Hito", "Observaciones", "Restricciones", "FuenteAvance", "VersionPlan", "Activo"]),
                 leerLista(LISTAS.avances, ["Id", "Title", "CodigoProyecto", "IdActividad", "CodigoEquipoPlan", "FechaEfectiva", "FechaRegistro", "AvanceAnterior", "AvanceNuevo", "EstadoAnterior", "EstadoNuevo", "Responsable", "CorreoResponsable", "Observaciones", "Fuente", "ClaveIdempotencia", "Resultado", "MotivoCorreccion"]),
                 leerLista(LISTAS.recepciones, ["Id", "Title", "CodigoProyecto", "CodigoEquipoPlan", "CodigoBomba", "RecepcionTecnica", "FechaRecepcion", "EntregaDocumental", "IncorporacionActivos", "Responsable", "Observaciones", "Estado"]),
-                leerLista(LISTAS.entregables, ["Id", "Title", "CodigoProyecto", "CodigoEntregable", "Nombre", "Frente", "Responsable", "FechaCompromiso", "FechaEntregaReal", "Avance", "Estado", "Observaciones"])
+                leerLista(LISTAS.entregables, ["Id", "Title", "CodigoProyecto", "CodigoEntregable", "Nombre", "Frente", "Responsable", "FechaCompromiso", "FechaEntregaReal", "Avance", "Estado", "Observaciones"]),
+                leerLista(LISTAS.frentes, ["Id", "Title", "CodigoProyecto", "FrenteId", "Zona", "Nombre", "Inicio", "Fin", "BombasObjetivo", "Observaciones"])
             ]).then(function (r) {
                 var alg = r.some(function (x) { return x.ok; });
                 return {
                     ok: alg,
                     error: alg ? "" : (r[0].error || "No se pudieron leer las listas Te."),
                     proyectos: r[0].items, equipos: r[1].items, actividades: r[2].items,
-                    avances: r[3].items, recepciones: r[4].items, entregables: r[5].items
+                    avances: r[3].items,                     recepciones: r[4].items, entregables: r[5].items,
+                    frentes: r[6] ? r[6].items : []
                 };
             });
         }

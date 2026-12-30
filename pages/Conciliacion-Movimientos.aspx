@@ -9,22 +9,22 @@
 
     <link rel="stylesheet" href="../lib/fontawesome/all.css">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=17.84" rel="stylesheet">
-    <link href="../css/reportar-movimiento.css?v=17.84" rel="stylesheet">
-    <link href="../css/menu-global.css?v=17.84" rel="stylesheet">
+    <link href="../css/energia.css?v=17.88" rel="stylesheet">
+    <link href="../css/reportar-movimiento.css?v=17.88" rel="stylesheet">
+    <link href="../css/menu-global.css?v=17.88" rel="stylesheet">
 
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
     <link rel="alternate icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.84">
+    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.88">
 
-    <script src="../js/config.js?v=17.84"></script>
-    <script src="../js/env.js?v=17.84"></script>
-    <script src="../js/montaje-core.js?v=17.84"></script>
-    <script src="../js/montaje-repo.js?v=17.84"></script>
-    <script src="../js/sharepoint-api.js?v=17.84"></script>
-    <script src="../js/situacion-equipo.js?v=17.84"></script>
-    <script src="../js/menu-global.js?v=17.84"></script>
-    <script src="../js/cabecera-global.js?v=17.84"></script>
+    <script src="../js/config.js?v=17.88"></script>
+    <script src="../js/env.js?v=17.88"></script>
+    <script src="../js/montaje-core.js?v=17.88"></script>
+    <script src="../js/montaje-repo.js?v=17.88"></script>
+    <script src="../js/sharepoint-api.js?v=17.88"></script>
+    <script src="../js/situacion-equipo.js?v=17.88"></script>
+    <script src="../js/menu-global.js?v=17.88"></script>
+    <script src="../js/cabecera-global.js?v=17.88"></script>
     <script>
     (function () {
         try {
@@ -34,7 +34,7 @@
         } catch (e) { /* el menú nunca debe romper la página */ }
     }());
     </script>
-    <script src="../js/conciliacion-movimientos.js?v=17.84"></script>
+    <script src="../js/conciliacion-movimientos.js?v=17.88"></script>
 </head>
 <body class="rm-body">
 
@@ -107,7 +107,7 @@
         <div class="rm-dlg-acc" id="cc-dlg-acc"></div>
     </dialog>
 
-<script src="../js/conciliacion-vista.js?v=17.84"></script>
+<script src="../js/conciliacion-vista.js?v=17.88"></script>
 </body>
 </html>
 
