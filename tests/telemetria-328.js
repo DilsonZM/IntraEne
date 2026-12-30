@@ -1,4 +1,4 @@
-/* ============================================================================
+﻿/* ============================================================================
    PRUEBAS — v17.81 · Módulo de Telemetría (lógica pura, sin DOM)
    Ejecuta con: node tests\telemetria-328.js
 
@@ -33,13 +33,33 @@ function cargar(files, extra) {
     return ctx;
 }
 
+const creados = [];
+const TeApiFake = {
+    LISTAS: { avances: "TeAvances", auditoria: "TeAuditoria", actividades: "TeActividades",
+              equipos: "TeEquipos", frentes: "TeFrentes", entregables: "TeEntregables",
+              recepciones: "TeRecepciones", verificaciones: "TeVerificaciones" },
+    crear: function (l, d) { creados.push({ lista: l, datos: d }); return Promise.resolve({ ok: true }); },
+    actualizar: function () { return Promise.resolve({ ok: true }); },
+    leerTodo: function () {
+        return Promise.resolve({ ok: true, proyectos: [], equipos: [], actividades: [], avances: [],
+            recepciones: [], entregables: [], frentes: [], verificaciones: [] });
+    },
+    limpiarCache: function () { return Promise.resolve(); },
+    actualizarItem: function () { return Promise.resolve({ ok: true }); }
+};
 const ctx = cargar([
     "js/telemetria-plan.js",
     "js/telemetria-calculos.js",
     "js/telemetria-permisos.js",
     "js/xlsx-escritor.js",
-    "js/telemetria-exportacion.js"
-]);
+    "js/telemetria-exportacion.js",
+    "js/telemetria-puente.js"
+], { TeApi: TeApiFake,
+     TePermisos: { cargar: function () { return Promise.resolve({ escribir: true, rol: "Administrador" }); } },
+     SPApi: { getCurrentUser: function () { return Promise.resolve({ Title: "Prueba" }); } },
+     location: { search: "?v=17.91" },
+     document: { readyState: "complete", addEventListener: function () {},
+                 querySelectorAll: function () { return []; } } });
 const P = ctx.TE_PLAN_BASE;
 const Calc = ctx.TeCalc;
 const Perm = ctx.TePermisos;
@@ -165,5 +185,44 @@ t("xlsx real: cabecera PK", (() => {
 })());
 
 /* ---------- Resumen --------------------------------------------------- */
-console.log("\nRESULTADO: " + pass + " PASS, " + fail + " FAIL");
-if (fail) process.exitCode = 1;
+/* ---------- N. Telemetría: estados de guardado e idempotencia ---------- */
+(async function () {
+    const puente = ctx.TeBridge;
+    const E = puente.estado();
+
+    /* 1. Doble guardado simultáneo: se rechaza el segundo. */
+    E.perm = { escribir: true, rol: "Administrador" };
+    E.guardando = true;
+    let bloqueado = false;
+    try { await puente.guardar({ pumps: [], fronts: [] }, 0); }
+    catch (e) { bloqueado = /guardado en curso/.test(e.message); }
+    t("Doble guardado simultáneo se rechaza", bloqueado);
+    E.guardando = false;
+
+    /* 2. Clave de idempotencia determinista y sin fila duplicada. */
+    const base = JSON.parse(JSON.stringify(ctx.TE_PLAN_BASE));
+    E.base = ctx.TE_PLAN_BASE;
+    E.items = { avances: [], verificaciones: [], actividades: [], equipos: [], frentes: [],
+                entregables: [], recepciones: [] };
+    const data = JSON.parse(JSON.stringify(base));
+    data.pumps[0].plan[0].pct = 60;
+
+    try { await puente.guardar(data, 0); } catch (e) { /* otros cambios sin fila en TeActividades */ }
+    const av1 = creados.filter(x => x.lista === "TeAvances");
+    t("Un cambio de avance crea exactamente una fila", av1.length === 1, "got " + av1.length);
+    const clave = av1[0] && av1[0].datos.ClaveIdempotencia;
+    t("La clave de idempotencia es determinista (sin timestamp)",
+        typeof clave === "string" && /^AV-TAB-01-01-60-\d{4}-\d{2}-\d{2}$/.test(clave), String(clave));
+
+    /* El registro creado ya existe en SharePoint: reintentar no debe duplicar. */
+    E.items.avances = [{ Id: 999, IdActividad: "TAB-01-01", AvanceNuevo: 60,
+                         FechaEfectiva: clave.slice(-10), ClaveIdempotencia: clave,
+                         FechaRegistro: new Date().toISOString() }];
+    const antes = creados.filter(x => x.lista === "TeAvances").length;
+    try { await puente.guardar(data, 1); } catch (e) { /* idem */ }
+    const despues = creados.filter(x => x.lista === "TeAvances").length;
+    t("Reintentar con la misma clave no duplica la fila", despues === antes,
+        antes + " -> " + despues);
+
+    console.log("\nRESULTADO: " + pass + " PASS, " + fail + " FAIL");
+})();

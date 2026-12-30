@@ -14230,7 +14230,7 @@
     ] });
   }
   function App() {
-    const [data, setData] = (0, import_react6.useState)(initialState), [revision, setRevision] = (0, import_react6.useState)(0), [last, setLast] = (0, import_react6.useState)(null), [loaded, setLoaded] = (0, import_react6.useState)(false), [canEdit, setCanEdit] = (0, import_react6.useState)(false), [signedIn, setSignedIn] = (0, import_react6.useState)(false), [dirty, setDirty] = (0, import_react6.useState)(false), [saving, setSaving] = (0, import_react6.useState)(false), [msg, setMsg] = (0, import_react6.useState)(""), [tab, setTab] = (0, import_react6.useState)("Resumen"), [zone, setZone] = (0, import_react6.useState)("Todas"), [frontId, setFrontId] = (0, import_react6.useState)("Todas"), [search, setSearch] = (0, import_react6.useState)(""), [selected, setSelected] = (0, import_react6.useState)(null), [selectedFront, setSelectedFront] = (0, import_react6.useState)(null), [add, setAdd] = (0, import_react6.useState)(false), [draft, setDraft] = (0, import_react6.useState)({ code: "", front: "tab1", location: "Sin definir", drive: "Sin definir", model: "" }), [phaseFilter, setPhaseFilter] = (0, import_react6.useState)("Todas");
+    const [data, setData] = (0, import_react6.useState)(initialState), [revision, setRevision] = (0, import_react6.useState)(0), [last, setLast] = (0, import_react6.useState)(null), [loaded, setLoaded] = (0, import_react6.useState)(false), [canEdit, setCanEdit] = (0, import_react6.useState)(false), [signedIn, setSignedIn] = (0, import_react6.useState)(false), [dirty, setDirty] = (0, import_react6.useState)(false), [saveState, setSaveState] = (0, import_react6.useState)("idle"), [saving, setSaving] = (0, import_react6.useState)(false), [msg, setMsg] = (0, import_react6.useState)(""), [tab, setTab] = (0, import_react6.useState)("Resumen"), [zone, setZone] = (0, import_react6.useState)("Todas"), [frontId, setFrontId] = (0, import_react6.useState)("Todas"), [search, setSearch] = (0, import_react6.useState)(""), [selected, setSelected] = (0, import_react6.useState)(null), [selectedFront, setSelectedFront] = (0, import_react6.useState)(null), [add, setAdd] = (0, import_react6.useState)(false), [draft, setDraft] = (0, import_react6.useState)({ code: "", front: "tab1", location: "Sin definir", drive: "Sin definir", model: "" }), [phaseFilter, setPhaseFilter] = (0, import_react6.useState)("Todas");
     const load = async () => {
       try {
         const result = await loadLocalState(initialState, revision);
@@ -14242,6 +14242,7 @@
         setLast(result.updatedAt);
         setLoaded(true);
         setDirty(false);
+        setSaveState("idle");
         setMsg((result && result.aviso) || "");
       } catch (e) {
         setMsg(e.message || "No se pudo cargar el plan de Telemetr\u00eda");
@@ -14268,20 +14269,25 @@
         return { ...next, changes: [{ at: (/* @__PURE__ */ new Date()).toISOString(), description }, ...next.changes || []].slice(0, 250) };
       });
       setDirty(true);
+      setSaveState("idle");
       setMsg("");
     };
     const save = async () => {
       if (!loaded || saving || !canEdit) return;
       setSaving(true);
+      setSaveState("saving");
       setMsg("");
       try {
         const j = await saveLocalState(data, revision);
         setRevision(j.revision);
         setLast(j.updatedAt);
         setDirty(false);
-        setMsg("Cambios guardados en SharePoint.");
+        setSaveState("saved");
+        setMsg("Cambios guardados y verificados en SharePoint.");
       } catch (e) {
         /* Se conservan los cambios pendientes para poder reintentar. */
+        const parcial = !!(e && e.parcial);
+        setSaveState(parcial ? "partial" : "error");
         setMsg(e.message || "No fue posible guardar en SharePoint. Los cambios siguen pendientes.");
       } finally {
         setSaving(false);
@@ -14365,7 +14371,7 @@
           /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("h2", { className: "view-title", children: tab }),
           /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "actions", children: [
             /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { className: "simple", onClick: exportCSV, children: "Exportar plan" }),
-            canEdit && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { className: "primary", onClick: save, disabled: !loaded || !dirty || saving, children: saving ? "Guardando\u2026" : dirty ? "Guardar cambios" : "Guardado" })
+            canEdit && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { className: "primary", onClick: save, disabled: !loaded || !dirty || saving, children: saving ? "Guardando\u2026" : dirty ? "Guardar cambios" : saveState === "saved" ? "Guardado y verificado" : "Guardado" })
           ] })
         ] }),
         /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "sync", children: [
@@ -14375,7 +14381,10 @@
             "\xB7 Actualizado ",
             new Date(last).toLocaleString("es-CO", { timeZone: "America/Bogota" })
           ] }) : null,
-          msg && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "alert", role: "status", children: msg }),
+          saveState === "saved" && !msg && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "alert ok", role: "status", children: "Guardado y verificado" }),
+          saveState === "partial" && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "alert warn", role: "status", children: msg || "Guardado parcial: hay cambios pendientes." }),
+          saveState === "error" && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "alert err", role: "status", children: msg || "Error al guardar: los cambios siguen pendientes." }),
+          saveState !== "partial" && saveState !== "error" && msg && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "alert", role: "status", children: msg }),
           /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { className: "link", onClick: () => {
             if (!dirty || confirm("\xBFDescartar los cambios sin guardar y recargar?")) load();
           }, children: "Actualizar" })

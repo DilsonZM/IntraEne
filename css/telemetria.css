@@ -45,6 +45,9 @@
 #te-app .dot{width:8px;height:8px;border-radius:50%;background:#b4c3c3;display:inline-block}
 #te-app .dot.ok{background:#32977d}
 #te-app .alert{color:#a3500d;background:#fff4db;padding:5px 8px;border-radius:4px}
+#te-app .alert.ok{color:#1f6b2a;background:#e7f6e9;border:1px solid #b6e0bd}
+#te-app .alert.warn{color:#8a5a00;background:#fff4db;border:1px solid #f0d79a}
+#te-app .alert.err{color:#a02b12;background:#fdece7;border:1px solid #f0bdb0}
 #te-app .hero{display:flex;justify-content:space-between;gap:28px;background:linear-gradient(115deg,#103f45 0%,#12646a 100%);color:white;border-radius:10px;padding:28px 34px;position:relative;overflow:hidden}
 #te-app .hero-left{flex:1;z-index:1}
 #te-app .hero h2{font-size:36px;line-height:1.14;letter-spacing:-1.3px;margin:12px 0}

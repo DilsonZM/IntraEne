@@ -115,7 +115,8 @@
         });
     }
 
-    function limpiarCache() { memoria = {}; }
+    /* Debe devolver promesa: el puente encadena .then() después de invalidar. */
+    function limpiarCache() { memoria = {}; return Promise.resolve(); }
 
     /* Extensión v17.85: el puente necesita leer listas sueltas y conocer el
        ETag real de cada fila para detectar concurrencia. */

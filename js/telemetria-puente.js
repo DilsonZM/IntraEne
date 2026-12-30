@@ -33,7 +33,8 @@
         mapa: {},              /* índices por clave natural */
         listo: false,
         ultimo: null,          /* último resultado de guardar() */
-        usuario: null
+        usuario: null,
+        guardando: false       /* evita doble envío simultáneo */
     };
 
     /* ---------------- utilidades ---------------- */
@@ -58,7 +59,8 @@
     /* ---------------- índices ---------------- */
     function indexar(d) {
         var m = {
-            equipos: {}, frentes: {}, act: {}, recep: {}, entreg: {}, avance: {}, verif: {}
+            equipos: {}, frentes: {}, act: {}, recep: {}, entreg: {}, avance: {},
+            avanceClave: {}, verif: {}
         };
         (d.equipos || []).forEach(function (e) { m.equipos[txt(e.CodigoEquipoPlan)] = e; });
         (d.frentes || []).forEach(function (f) { if (f.FrenteId) m.frentes[txt(f.FrenteId)] = f; });
@@ -71,6 +73,7 @@
 
         (d.avances || []).forEach(function (a) {
             var k = txt(a.IdActividad);
+            if (txt(a.ClaveIdempotencia)) m.avanceClave[txt(a.ClaveIdempotencia)] = a;
             if (!k) return;
             var t = a.FechaRegistro ? Date.parse(a.FechaRegistro) : 0;
             if (!m.avance[k] || t >= m.avance[k].__t) {
@@ -308,7 +311,10 @@
                 if (soloFecha(t.actual) !== soloFecha(t0.actual)) c.Actual = fmtIso(t.actual);
                 if (txt(t.notes) !== txt(t0.notes)) c.Notas = txt(t.notes);
                 if (!!t.na !== !!t0.na) c.TituloNa = t.na ? "Si" : "No";
-                if (Object.keys(c).length || !fila) {
+                /* Solo se escribe cuando hay un cambio real. Si la fila no existe
+                   todavía, el cambio trae los valores y escribirVerificacion la crea.
+                   NO se siembran filas vacías para toda la línea base. */
+                if (Object.keys(c).length) {
                     tareas.push({ tipo: "verificacion", p: p, id: id, t: t, fila: fila, cambios: c });
                 }
             });
@@ -374,7 +380,26 @@
     }
 
     /* ---------------- escrituras ---------------- */
+    /* Clave determinista: misma actividad, mismo valor y misma fecha =>
+       misma clave. Un reintento no puede crear una fila duplicada. */
+    function claveAvance(idActividad, nuevo) {
+        return "AV-" + txt(idActividad) + "-" + (nuevo === null ? 0 : nuevo)
+            + "-" + soloFecha(fmtIso(hoy()));
+    }
+
+    /* El índice de claves debe estar construido antes de decidir si una fila
+       ya existe; si no, la idempotencia se evalúa contra un índice vacío. */
+    function mapaListo() {
+        if (!E.mapa || E.mapa.avanceClave === undefined) indexar(E.items || {});
+        return E.mapa;
+    }
+
     function escribirAvance(tt) {
+        var clave = claveAvance(tt.t.id, tt.nuevo);
+        var mm = mapaListo();
+        if (mm.avanceClave && mm.avanceClave[clave]) {
+            return Promise.resolve({ idempotente: true, clave: clave });
+        }
         var datos = {
             Title: tt.t.id,
             CodigoProyecto: TE,
@@ -389,7 +414,7 @@
             CorreoResponsable: correoReal(),
             Observaciones: txt(tt.t.notes),
             Fuente: "Intranet Telemetria",
-            ClaveIdempotencia: "AV-" + tt.t.id + "-" + Date.now(),
+            ClaveIdempotencia: clave,
             Resultado: "CONFIRMADO"
         };
         return root.TeApi.crear(root.TeApi.LISTAS.avances, datos);
@@ -440,6 +465,10 @@
 
     /* ---------------- GUARDADO ---------------- */
     function guardar(data, revision) {
+        if (E.guardando) {
+            return Promise.reject(new Error(
+                "Ya hay un guardado en curso. Espera a que termine antes de reintentar."));
+        }
         if (!E.perm || !E.perm.escribir) {
             return Promise.reject(new Error(
                 (E.perm && E.perm.motivoBloqueo) || "Tu rol no permite editar Telemetría."));
@@ -452,6 +481,7 @@
             E.ultimo = { ok: 0, fallos: [], revision: revision + 1, updatedAt: new Date().toISOString() };
             return Promise.resolve(E.ultimo);
         }
+        E.guardando = true;
         return ejecutar(tareas, revision).then(function (res) {
             E.ultimo = res;
             if (res.fallos.length) {
@@ -469,6 +499,12 @@
                     E.base = construirPlan(E.base, d2);
                     return { revision: revision + 1, updatedAt: new Date().toISOString(), ok: res.ok };
                 });
+        }).then(function (r) {
+            E.guardando = false;
+            return r;
+        }, function (e) {
+            E.guardando = false;
+            throw e;
         });
     }
 
