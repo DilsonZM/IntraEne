@@ -3265,15 +3265,49 @@ const SPApi = (function () {
        `disponible: false`. */
     let rolesCache = null;
 
+    /* ---------- Alias de columnas largas de BomRoles ----------
+       SharePoint trunca el nombre INTERNO a 32 caracteres. Dos columnas del
+       módulo de Telemetría lo superan y llegan a la base como:
+         PuedeGestionarEntregablesTelemetria -> PuedeGestionarEntregablesTelemet
+         PuedeGestionarRecepcionesTelemetria -> PuedeGestionarRecepcionesTelemet
+       El TÍTULO visible es correcto, pero leer/escribir por el nombre lógico
+       devuelve 400. Aquí se resuelve, para cada campo lógico, cuál de sus
+       candidatos existe realmente en la lista. */
+    const ALIAS_ROLES_TE = {
+        PuedeGestionarEntregablesTelemetria: ["PuedeGestionarEntregablesTelemetria", "PuedeGestionarEntregablesTelemet"],
+        PuedeGestionarRecepcionesTelemetria: ["PuedeGestionarRecepcionesTelemetria", "PuedeGestionarRecepcionesTelemet"]
+    };
+
+    /* Conjunto de columnas que este $select pide realmente. Las dos
+       columnas truncadas a 32 caracteres viajan con su nombre interno. */
+    const COLUMNAS_ROLES_FIJAS = [
+        "PuedeGestionarEntregablesTelemet", "PuedeGestionarRecepcionesTelemet"
+    ];
+
+    function nombreRealRol(nombre, reales) {
+        const cands = ALIAS_ROLES_TE[nombre] || [nombre];
+        for (const c of cands) {
+            if (!reales || reales.indexOf(c) !== -1) return c;
+        }
+        return nombre;
+    }
+
     function leerRolesBombeo() {
         if (rolesCache) return Promise.resolve(rolesCache);
         return filtrarColumnasReales(LS_ROLES,
             ["Id", "Title", "Descripcion", "PuedeRegistrar", "PuedeEditarExistentes",
                 "PuedeEditarDiagrama", "PuedeCambiarEstadoEnProceso",
                 "PuedeGestionarMontajeYDesmontaje", "PuedeGestionarCondicionTecnica",
+                /* Permisos del módulo de Telemetría (v17.81). */
+                "PuedeVerTelemetria", "PuedeEditarPlanTelemetria",
+                "PuedeRegistrarAvanceTelemetria",
+                /* OJO: SharePoint trunca el nombre INTERNO a 32 caracteres.
+                   Los nombres lógicos superan ese límite, así que el $select
+                   DEBE pedir el nombre real. Ver ALIAS_ROLES_TE. */
+                "PuedeGestionarEntregablesTelemet", "PuedeGestionarRecepcionesTelemet",
+                "PuedeImportarTelemetria", "PuedeExportarTelemetria",
                 "SoloVista", "TajosPermitidos", "EsSistema", "Orden", "Notas"])
-            .then(cols => getListItemsResiliente(LS_ROLES, cols))
-            .then(filas => {
+            .then(cols => getListItemsResiliente(LS_ROLES, cols)).then(filas => {
                 const mapa = {};
                 (filas || []).forEach(f => {
                     const nombre = txt(f.Title);
@@ -3299,6 +3333,16 @@ const SPApi = (function () {
                            equipo y otra declarar su condición técnica. */
                         puedeGestionarCondicionTecnica: siNo(f.PuedeGestionarCondicionTecnica),
                         soloVista: siNo(f.SoloVista),
+                        /* Permisos de Telemetría (v17.81): consulta, edición del
+                           plan, registro de avances, entregables, recepciones,
+                           importación y exportación. */
+                        puedeVerTelemetria: siNo(f.PuedeVerTelemetria),
+                        puedeEditarPlanTelemetria: siNo(f.PuedeEditarPlanTelemetria),
+                        puedeRegistrarAvanceTelemetria: siNo(f.PuedeRegistrarAvanceTelemetria),
+                        puedeGestionarEntregablesTelemetria: siNo(f[nombreRealRol("PuedeGestionarEntregablesTelemetria", COLUMNAS_ROLES_FIJAS)]),
+                        puedeGestionarRecepcionesTelemetria: siNo(f[nombreRealRol("PuedeGestionarRecepcionesTelemetria", COLUMNAS_ROLES_FIJAS)]),
+                        puedeImportarTelemetria: siNo(f.PuedeImportarTelemetria),
+                        puedeExportarTelemetria: siNo(f.PuedeExportarTelemetria),
                         tajos: txt(f.TajosPermitidos).split(/[,;|]/).map(x => x.trim()).filter(Boolean),
                         esSistema: siNo(f.EsSistema),
                         orden: Number(f.Orden) || 999
@@ -3458,6 +3502,16 @@ const SPApi = (function () {
                     puedeCambiarEstadoEnProceso: definicion.puedeCambiarEstadoEnProceso === true,
                     puedeGestionarMontajeYDesmontaje: definicion.puedeGestionarMontajeYDesmontaje === true,
                     puedeGestionarCondicionTecnica: definicion.puedeGestionarCondicionTecnica === true,
+                    /* Permisos del módulo de Telemetría (v17.81). El único rol
+                       que puede escribir es Administrador; estos indicadores
+                       permiten ajustar cada capacidad por separado. */
+                    puedeVerTelemetria: definicion.puedeVerTelemetria === true,
+                    puedeEditarPlanTelemetria: definicion.puedeEditarPlanTelemetria === true,
+                    puedeRegistrarAvanceTelemetria: definicion.puedeRegistrarAvanceTelemetria === true,
+                    puedeGestionarEntregablesTelemetria: definicion.puedeGestionarEntregablesTelemetria === true,
+                    puedeGestionarRecepcionesTelemetria: definicion.puedeGestionarRecepcionesTelemetria === true,
+                    puedeImportarTelemetria: definicion.puedeImportarTelemetria === true,
+                    puedeExportarTelemetria: definicion.puedeExportarTelemetria === true,
                     soloVista: definicion.soloVista,
                     esSistema: definicion.esSistema
                 } : null,
@@ -3575,6 +3629,22 @@ const SPApi = (function () {
            debe crear la columna antes de asignar este permiso. */
         return filtrarColumnasReales(LS_ROLES, Object.keys(cuerpo)
             .filter(k => k !== "__metadata")).then(reales => {
+            /* Los nombres logicos de mas de 32 caracteres se envian con el
+               nombre INTERNO real: SharePoint los trunca. */
+            Object.keys(ALIAS_ROLES_TE).forEach(function (logico) {
+                if (cuerpo[logico] === undefined) return;
+                const real = nombreRealRol(logico, reales);
+                if (real !== logico) {
+                    cuerpo[real] = cuerpo[logico];
+                    delete cuerpo[logico];
+                }
+            });
+            if (reales) {
+                Object.keys(cuerpo).forEach(function (k) {
+                    if (k === "__metadata" || k === "Title") return;
+                    if (reales.indexOf(k) === -1) delete cuerpo[k];
+                });
+            }
             let aviso = "";
             const listaReal = Array.isArray(reales) ? reales : null;
             if (cuerpo.PuedeGestionarMontajeYDesmontaje !== undefined
@@ -6925,3 +6995,4 @@ const SPApi = (function () {
 })();
 
 window.SPApi = SPApi;
+

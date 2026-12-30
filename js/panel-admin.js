@@ -1158,6 +1158,7 @@
             + tarjetaPermiso("Solo vista", "Anula todo lo anterior: el rol solo consulta.",
                 "soloVista", r.soloVista)
             + "</div>"
+            + bloqueTelemetria(r)
             + '<div class="rd-admin-campo">'
             + '<label for="rd-admin-rol-tajos">Tajos permitidos</label>'
             + '<input id="rd-admin-rol-tajos" type="text" data-admin-f="tajos"'
@@ -1172,6 +1173,42 @@
             + (esNuevo ? "" : '<button type="button" class="rd-btn rd-btn-secundario" data-admin-rol-eliminar>'
                 + '<i class="fas fa-trash" aria-hidden="true"></i> Eliminar</button>')
             + "</div>";
+    }
+
+    /* Sección independiente de Telemetría dentro de Roles y permisos (v17.81).
+       Los permisos de EDICIÓN solo se muestran cuando el rol es Administrador:
+       regla del módulo, únicamente Administración puede escribir Telemetría. */
+    function bloqueTelemetria(r) {
+        var esAdmin = String(r.rol || "").trim().toLowerCase() === "administrador";
+        var consulta = tarjetaPermiso("Telemetría · Consultar",
+            "Ver el plan, cronograma, avances y fichas del módulo de Telemetría.",
+            "puedeVerTelemetria", !!r.puedeVerTelemetria)
+            + tarjetaPermiso("Telemetría · Exportar",
+                "Descargar el plan y los reportes en Excel (.xlsx).",
+                "puedeExportarTelemetria", !!r.puedeExportarTelemetria);
+        var edicion = esAdmin
+            ? tarjetaPermiso("Telemetría · Editar planificación",
+                "Modificar fechas, responsables y actividades del plan.",
+                "puedeEditarPlanTelemetria", !!r.puedeEditarPlanTelemetria)
+            + tarjetaPermiso("Telemetría · Registrar avances",
+                "Reportar porcentajes de avance; quedan en TeAvances con histórico.",
+                "puedeRegistrarAvanceTelemetria", !!r.puedeRegistrarAvanceTelemetria)
+            + tarjetaPermiso("Telemetría · Gestionar entregables",
+                "Crear y actualizar entregables transversales.",
+                "puedeGestionarEntregablesTelemetria", !!r.puedeGestionarEntregablesTelemetria)
+            + tarjetaPermiso("Telemetría · Gestionar recepciones",
+                "Registrar recepción técnica e incorporación a activos.",
+                "puedeGestionarRecepcionesTelemetria", !!r.puedeGestionarRecepcionesTelemetria)
+            + tarjetaPermiso("Telemetría · Importar planificación",
+                "Cargar o reimportar el plan desde Excel.",
+                "puedeImportarTelemetria", !!r.puedeImportarTelemetria)
+            : '<p class="rd-admin-hint">La edición de Telemetría está reservada al rol Administrador. '
+              + 'Este rol solo consulta y exporta.</p>';
+        return '<div class="rd-admin-campo" data-admin-bloque="telemetria">'
+            + '<label>Telemetría</label>'
+            + '<div class="rd-admin-tarjetas rd-admin-tarjetas-perm">'
+            + consulta + edicion
+            + '</div></div>';
     }
 
     function tarjetaPermiso(titulo, desc, clave, activo) {
@@ -1947,6 +1984,11 @@
                 ui.rolEditando.puedeEditarDiagrama = false;
                 ui.rolEditando.puedeGestionarMontajeYDesmontaje = false;
                 ui.rolEditando.puedeGestionarCondicionTecnica = false;
+                ui.rolEditando.puedeEditarPlanTelemetria = false;
+                ui.rolEditando.puedeRegistrarAvanceTelemetria = false;
+                ui.rolEditando.puedeGestionarEntregablesTelemetria = false;
+                ui.rolEditando.puedeGestionarRecepcionesTelemetria = false;
+                ui.rolEditando.puedeImportarTelemetria = false;
             }
         } else {
             ui.rolEditando[clave] = !ui.rolEditando[clave];
@@ -1973,6 +2015,13 @@
             puedeCambiarEstadoEnProceso: !!r.puedeCambiarEstadoEnProceso,
             puedeGestionarMontajeYDesmontaje: !!r.puedeGestionarMontajeYDesmontaje,
             puedeGestionarCondicionTecnica: !!r.puedeGestionarCondicionTecnica,
+            puedeVerTelemetria: !!r.puedeVerTelemetria,
+            puedeEditarPlanTelemetria: !!r.puedeEditarPlanTelemetria,
+            puedeRegistrarAvanceTelemetria: !!r.puedeRegistrarAvanceTelemetria,
+            puedeGestionarEntregablesTelemetria: !!r.puedeGestionarEntregablesTelemetria,
+            puedeGestionarRecepcionesTelemetria: !!r.puedeGestionarRecepcionesTelemetria,
+            puedeImportarTelemetria: !!r.puedeImportarTelemetria,
+            puedeExportarTelemetria: !!r.puedeExportarTelemetria,
             soloVista: !!r.soloVista,
             tajos: (r.tajos || []).slice(),
             esSistema: !!r.esSistema
@@ -2007,6 +2056,14 @@
             "PuedeCambiarEstadoEnProceso": si(r.puedeCambiarEstadoEnProceso),
             "PuedeGestionarMontajeYDesmontaje": si(r.puedeGestionarMontajeYDesmontaje),
             "PuedeGestionarCondicionTecnica": si(r.puedeGestionarCondicionTecnica),
+            /* Permisos del módulo de Telemetría (v17.81). */
+            "PuedeVerTelemetria": si(r.puedeVerTelemetria),
+            "PuedeEditarPlanTelemetria": si(r.puedeEditarPlanTelemetria),
+            "PuedeRegistrarAvanceTelemetria": si(r.puedeRegistrarAvanceTelemetria),
+            "PuedeGestionarEntregablesTelemetria": si(r.puedeGestionarEntregablesTelemetria),
+            "PuedeGestionarRecepcionesTelemetria": si(r.puedeGestionarRecepcionesTelemetria),
+            "PuedeImportarTelemetria": si(r.puedeImportarTelemetria),
+            "PuedeExportarTelemetria": si(r.puedeExportarTelemetria),
             "SoloVista": si(r.soloVista),
             "TajosPermitidos": (r.tajos || []).join(","),
             "EsSistema": r.id ? undefined : "No"

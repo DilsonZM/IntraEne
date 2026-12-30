@@ -64,7 +64,10 @@
            que APP_ENV.pageUrl() resuelva su ruta como las demás. */
         "estado-activos": "Estado-Activos",
         "reportar-movimiento": "Reportar-Movimiento",
-        "conciliacion-movimientos": "Conciliacion-Movimientos"
+        "conciliacion-movimientos": "Conciliacion-Movimientos",
+        /* Módulo de Telemetría (v17.81): plan de instalación y gestión de
+           activos de telemetría. Vive en la navegación corporativa. */
+        "telemetria": "Telemetria"
     };
 
     /* Alias: nombres antiguos con guion simple, por si algun enlace los usa. */
