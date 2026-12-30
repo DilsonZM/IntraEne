@@ -119,7 +119,7 @@
                         <input class="bs-input rm-buscar-input" type="text" inputmode="search"
                                enterkeyhint="search" id="rm-buscar-txt"
                                aria-label="Buscar equipo"
-                               placeholder="Buscar por código, modelo o nombre del equipo"
+                               placeholder="Buscar por código, modelo o nombre"
                                autocomplete="off" autocapitalize="off" spellcheck="false"
                                aria-describedby="rm-buscar-msg" aria-autocomplete="list"
                                aria-controls="rm-buscar-sug" role="combobox" aria-expanded="false">
@@ -420,5 +420,6 @@
 <script src="../js/reportar-movimiento.js?v=17.78"></script>
 </body>
 </html>
+
 
 

@@ -53,7 +53,7 @@
                         <input class="bs-input rm-buscar-input" type="text" inputmode="search"
                                enterkeyhint="search" id="rm-buscar-txt"
                                aria-label="Buscar equipo"
-                               placeholder="Buscar por código, modelo o nombre del equipo" autocomplete="off"
+                               placeholder="Buscar por código, modelo o nombre" autocomplete="off"
                                autocapitalize="off" spellcheck="false"
                                aria-describedby="rm-buscar-msg"
                                aria-autocomplete="list" aria-controls="rm-buscar-sug"
@@ -336,5 +336,6 @@
     `;
     root.MovimientoFormHTML = { html: function () { return HTML; } };
 })(typeof window !== "undefined" ? window : globalThis);
+
 
 

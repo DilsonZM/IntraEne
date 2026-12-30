@@ -13,7 +13,6 @@
     <link href="../lib/sweetalert2/sweetalert2.min.css" rel="stylesheet">
     <link href="../css/energia.css?v=17.78" rel="stylesheet">
     <link href="../css/doc-explorer.css?v=17.78" rel="stylesheet">
-    <link href="../css/menu-global.css?v=17.78" rel="stylesheet">
 
     <!-- Favicon: E de Energía. `apple-touch-icon` apunta al PNG OPACO de
          180x180 (colorType 2, sin alfa): iOS no admite transparencia y un PNG
@@ -62,7 +61,6 @@
                     <a href="../Inicio.aspx" class="navbar-brand">
                         <img src="../img/LOGO_wrhite.jpg" alt="Cerrejón - Superintendencia de Energía" class="logo-header">
                     </a>
-                    <button type="button" class="rm-menu-btn me-2" data-cg-menu-btn aria-label="Abrir menú" title="Menú de la app"><i class="fas fa-bars" aria-hidden="true"></i></button>
                     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse"><span class="fa fa-bars"></span></button>
                     <div class="collapse navbar-collapse" id="navbarCollapse">
                         <div class="navbar-nav mx-auto">
@@ -281,19 +279,6 @@
     <script src="../js/app.js?v=17.78"></script>
     <script src="../js/mapa-offline.js?v=17.78"></script>
     <script src="../js/doc-explorer.js?v=17.78"></script>
-<script src="../js/menu-global.js?v=17.78"></script>
-<script src="../js/cabecera-global.js?v=17.78"></script>
-<script>
-/* v17.78 — menú lateral global compartido. La página conserva su
-   cabecera y sus controles del mapa: aquí solo se monta el cajón. */
-(function () {
-    try {
-        if (window.CabeceraGlobal && window.CabeceraGlobal.montar) {
-            window.CabeceraGlobal.montar({ titulo: "Mapa de bombeo", soloDrawer: true });
-        }
-    } catch (e) { /* el menú nunca debe romper el mapa */ }
-}());
-</script>
     <script>
         /* Arranque del explorador documental COMPARTIDO. Bombeo es una página
            de pestañas: el panel de documentos arranca oculto, así que la carga
