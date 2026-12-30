@@ -168,8 +168,12 @@
                     b.__cgMenuBtn = true;
                     b.addEventListener("click", function (ev) {
                         ev.preventDefault();
-                        if (document.getElementById("cg-drawer").classList.contains("is-abierto")) cerrar();
-                        else abrir();
+                        if (document.getElementById("cg-drawer").classList.contains("is-abierto")) {
+                            cerrar();
+                        } else {
+                            if (_inst) _inst.abridor = b;
+                            abrir();
+                        }
                     });
                 });
             enlazar(document, null, "keydown", function (ev) { if (ev.key === "Escape") cerrar(); });
@@ -249,7 +253,10 @@
         var tit = cont.querySelector("#cg-titulo");
         if (tit) tit.textContent = o.titulo || "Estado de Activos";
 
-        enlazar(cont, "#cg-btn-menu", "click", abrir);
+        enlazar(cont, "#cg-btn-menu", "click", function () {
+            if (_inst) _inst.abridor = document.getElementById("cg-btn-menu");
+            abrir();
+        });
         enlazar(cont, "#cg-drawer-cerrar", "click", cerrar);
         enlazar(cont, "#cg-drawer-velo", "click", cerrar);
         enlazar(cont, "#cg-btn-refrescar", "click", function () {
@@ -461,6 +468,24 @@
         document.body.classList.add("rd-drawer-abierto");
         if (v) { v.hidden = false; requestAnimationFrame(function () { v.classList.add("is-visible"); }); }
         if (b) b.setAttribute("aria-expanded", "true");
+        /* El botón de la propia página (.rm-menu-btn) también refleja el estado. */
+        Array.prototype.forEach.call(
+            document.querySelectorAll("[data-cg-menu-btn]"), function (x) {
+                x.setAttribute("aria-expanded", "true");
+            });
+        /* Deja el acceso ACTIVO a la vista: con 11 accesos + sincronización +
+           ajustes, al abrir desde una vista de GESTIÓN el activo podía quedar
+           cortado a mitad de la lista. */
+        try {
+            var cuerpo = d.querySelector(".rd-drawer-cuerpo");
+            var act = d.querySelector(".rd-nav-item.is-activo");
+            if (cuerpo && act) {
+                var aa = act.getBoundingClientRect(), cc = cuerpo.getBoundingClientRect();
+                if (aa.top < cc.top || aa.bottom > cc.bottom) {
+                    cuerpo.scrollTop = Math.max(0, cuerpo.scrollTop + (aa.top - cc.top) - 12);
+                }
+            }
+        } catch (e) { /* el scroll nunca impide abrir */ }
         var c = document.getElementById("cg-drawer-cerrar");
         if (c) c.focus();
     }
@@ -474,6 +499,16 @@
         document.body.classList.remove("rd-drawer-abierto");
         if (v) { v.classList.remove("is-visible"); setTimeout(function () { v.hidden = true; }, 200); }
         if (b) b.setAttribute("aria-expanded", "false");
+        Array.prototype.forEach.call(
+            document.querySelectorAll("[data-cg-menu-btn]"), function (x) {
+                x.setAttribute("aria-expanded", "false");
+            });
+        /* El foco vuelve al botón que abrió el menú. */
+        try {
+            var abridor = _inst && _inst.abridor;
+            if (abridor && abridor.focus) abridor.focus();
+            _inst && (_inst.abridor = null);
+        } catch (e) { /* sin foco no pasa nada */ }
     }
 
     function pintarConexion(online) {

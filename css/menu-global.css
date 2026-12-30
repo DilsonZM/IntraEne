@@ -30,6 +30,19 @@
     overflow: hidden;
     z-index: 61;
     font-family: "Segoe UI", Arial, sans-serif;
+    /* v17.79 — la hoja compartida redefine el cajón: debe conservar el
+       desplazamiento de cierre. Sin línea, el cajón cerrado seguía ocupando
+       su ancho y tapaba el botón hamburguesa en pantallas estrechas. */
+    transform: translateX(-102%);
+    visibility: hidden;
+    transition: transform .24s cubic-bezier(.4, 0, .2, 1), visibility .24s linear;
+}
+.rd-drawer.is-abierto {
+    transform: translateX(0);
+    visibility: visible;
+}
+@media (prefers-reduced-motion: reduce) {
+    .rd-drawer { transition: none; }
 }
 @media (max-width: 900px) {
     .rd-drawer { width: min(345px, 92vw); }
@@ -442,3 +455,13 @@ html:has(body.rd-drawer-abierto) { overflow: hidden; }
 .rm-menu-btn:focus-visible { outline: 2px solid rgba(0, 175, 170, .5); outline-offset: 2px; }
 .rm-menu-btn i { font-weight: 900; }
 
+
+/* ---------- 9. Barra de acciones de la cabecera propia (v17.78) ----------
+   Agrupa el botón hamburguesa con el enlace de retorno para que el
+   `space-between` de la barra no lo deje flotando en el centro. */
+.rm-acciones-top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 0 0 auto;
+}
