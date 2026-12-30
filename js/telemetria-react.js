@@ -14341,6 +14341,24 @@
       a.click();
       URL.revokeObjectURL(a.href);
     };
+    const exportXLSX = () => {
+      try {
+        if (!window.TeExport || typeof window.TeExport.exportar !== "function") {
+          setMsg("La exportaci\xF3n XLSX no est\xE1 disponible en esta p\xE1gina.");
+          return;
+        }
+        var r = window.TeExport.exportar({
+          plan: data,
+          corte: data.cutoff || undefined,
+          avances: (window.TeBridge && window.TeBridge.estado().items.avances) || [],
+          entregables: (window.TeBridge && window.TeBridge.estado().items.entregables) || [],
+          recepciones: (window.TeBridge && window.TeBridge.estado().items.recepciones) || []
+        });
+        setMsg("Exportado " + r.archivo + " (" + r.hojas.length + " hojas).");
+      } catch (err) {
+        setMsg("No se pudo exportar: " + ((err && err.message) || err));
+      }
+    };
     return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(EditContext.Provider, { value: canEdit, children: /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "shell", children: [
       /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("aside", { className: "side", children: [
         /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "project-label", children: "GESTI\xD3N DEL PROYECTO" }),
@@ -14370,7 +14388,8 @@
         /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("header", { className: "top", children: [
           /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("h2", { className: "view-title", children: tab }),
           /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "actions", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { className: "simple", onClick: exportCSV, children: "Exportar plan" }),
+            /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { className: "simple", onClick: exportXLSX, children: "Exportar XLSX" }),
+            /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { className: "simple", onClick: exportCSV, children: "Exportar CSV" }),
             canEdit && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { className: "primary", onClick: save, disabled: !loaded || !dirty || saving, children: saving ? "Guardando\u2026" : dirty ? "Guardar cambios" : saveState === "saved" ? "Guardado y verificado" : "Guardado" })
           ] })
         ] }),

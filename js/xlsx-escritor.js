@@ -1,4 +1,4 @@
-/* ============================================================================
+﻿/* ============================================================================
    LIBRO XLSX MÍNIMO — sin dependencias ni build (v17.63)
    ----------------------------------------------------------------------------
    Genera un .xlsx real (ZIP de OOXML) con hojas de celdas simples. Se usa en
@@ -99,26 +99,54 @@
     function esNumero(v) {
         return typeof v === "number" && isFinite(v);
     }
-    function hojaXml(filas) {
+    /* Estilo 1 = cabecera (negrita + fondo); estilo 2 = cabecera numerica.
+       Si la hoja no trae `anchos`, se calcula uno razonable por columna. */
+    function anchoDe(label, filas, c) {
+        var max = String(label || "").length;
+        for (var r = 1; r < filas.length; r++) {
+            var v = filas[r] && filas[r][c];
+            var l = String(v == null ? "" : v).length;
+            if (l > max) max = l;
+        }
+        return Math.min(60, Math.max(10, max + 2));
+    }
+
+    function hojaXml(filas, opciones) {
+        var o = opciones || {};
         var anchoMax = 0;
         filas.forEach(function (f) { if (f.length > anchoMax) anchoMax = f.length; });
         var cols = "";
-        for (var c = 0; c < anchoMax; c++) cols += "<col/>";
+        for (var c = 0; c < anchoMax; c++) {
+            var w = o.anchos && o.anchos[c] ? o.anchos[c] : anchoDe(filas[0] && filas[0][c], filas, c);
+            cols += "<col min='" + (c + 1) + "' max='" + (c + 1) + "' width='" + w + "' customWidth='1'/>";
+        }
         var body = filas.map(function (fila, r) {
             var celdas = fila.map(function (v, c) {
                 var ref = colNombre(c) + (r + 1);
-                if (esNumero(v)) return "<c r='" + ref + "'><v>" + v + "</v></c>";
+                var s = r === 0 ? " s='1'" : "";
+                if (esNumero(v)) return "<c r='" + ref + "'" + s + "><v>" + v + "</v></c>";
                 var t = String(v == null ? "" : v);
                 if (!t) return "";
-                return "<c r='" + ref + "' t='inlineStr'><is><t xml:space='preserve'>"
+                return "<c r='" + ref + "'" + s + " t='inlineStr'><is><t xml:space='preserve'>"
                     + xmlEsc(t) + "</t></is></c>";
             }).join("");
             return "<row r='" + (r + 1) + "'>" + celdas + "</row>";
         }).join("");
+        var extra = "";
+        if (o.panel === true && filas.length > 1) {
+            extra += "<sheetViews><sheetView workbookViewId='0'>"
+                + "<pane ySplit='1' topLeftCell='A2' activePane='bottomLeft' state='frozen'/>"
+                + "</sheetView></sheetViews>";
+        }
+        if (o.autofiltro === true && anchoMax > 0) {
+            extra += "<autoFilter ref='A1:" + colNombre(anchoMax - 1) + Math.max(1, filas.length) + "'/>";
+        }
         return "<?xml version='1.0' encoding='UTF-8' standalone='yes'?>"
             + "<worksheet xmlns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'>"
+            + (extra || "<sheetViews><sheetView workbookViewId='0'/></sheetViews>")
             + "<cols>" + cols + "</cols>"
-            + "<sheetData>" + body + "</sheetData></worksheet>";
+            + "<sheetData>" + body + "</sheetData>"
+            + "</worksheet>";
     }
 
     /* Construye el .xlsx. `hojas` = [{ nombre, filas: [[...], ...] }] */
@@ -126,7 +154,10 @@
         var lista = (hojas && hojas.length) ? hojas : [{ nombre: "Hoja1", filas: [] }];
         var defs = lista.map(function (h, i) {
             var n = String(h.nombre || ("Hoja" + (i + 1))).replace(/[\\\/\?\*\[\]:]/g, " ").slice(0, 31);
-            return { nombre: n || ("Hoja" + (i + 1)), contenido: hojaXml(h.filas || []) };
+            return {
+                nombre: n || ("Hoja" + (i + 1)),
+                contenido: hojaXml(h.filas || [], { anchos: h.anchos, panel: h.panel, autofiltro: h.autofiltro })
+            };
         });
         var ct = "<?xml version='1.0' encoding='UTF-8' standalone='yes'?>"
             + "<Types xmlns='http://schemas.openxmlformats.org/package/2006/content-types'>"
@@ -137,6 +168,7 @@
                 return "<Override PartName='/xl/worksheets/sheet" + (i + 1)
                     + ".xml' ContentType='application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml'/>";
             }).join("")
+            + "<Override PartName='/xl/styles.xml' ContentType='application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml'/>"
             + "</Types>";
         var rels = "<?xml version='1.0' encoding='UTF-8' standalone='yes'?>"
             + "<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>"
@@ -157,6 +189,9 @@
                     + "' Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet'"
                     + " Target='worksheets/sheet" + (i + 1) + ".xml'/>";
             }).join("")
+            + "<Relationship Id='rId" + (defs.length + 1)
+            + "' Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles'"
+            + " Target='styles.xml'/>"
             + "</Relationships>";
         var archivos = [
             { nombre: "[Content_Types].xml", contenido: ct },
@@ -166,6 +201,27 @@
         ];
         defs.forEach(function (d, i) {
             archivos.push({ nombre: "xl/worksheets/sheet" + (i + 1) + ".xml", contenido: d.contenido });
+        });
+        archivos.push({
+            nombre: "xl/styles.xml",
+            contenido: "<?xml version='1.0' encoding='UTF-8' standalone='yes'?>"
+                + "<styleSheet xmlns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'>"
+                + "<fonts count='2'>"
+                + "<font><sz val='11'/><name val='Calibri'/></font>"
+                + "<font><b/><sz val='11'/><name val='Calibri'/></font>"
+                + "</fonts>"
+                + "<fills count='3'>"
+                + "<fill><patternFill patternType='none'/></fill>"
+                + "<fill><patternFill patternType='gray125'/></fill>"
+                + "<fill><patternFill patternType='solid'><fgColor rgb='FFE8F7F5'/><bgColor indexed='64'/></patternFill></fill>"
+                + "</fills>"
+                + "<borders count='1'><border><left/><right/><top/><bottom/><diagonal/></border></borders>"
+                + "<cellStyleXfs count='1'><xf numFmtId='0' fontId='0' fillId='0' borderId='0'/></cellStyleXfs>"
+                + "<cellXfs count='2'>"
+                + "<xf numFmtId='0' fontId='0' fillId='0' borderId='0' xfId='0'/>"
+                + "<xf numFmtId='0' fontId='1' fillId='2' borderId='0' xfId='0' applyFont='1' applyFill='1'/>"
+                + "</cellXfs>"
+                + "</styleSheet>"
         });
         return zipStore(archivos);
     }

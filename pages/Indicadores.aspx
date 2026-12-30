@@ -22,7 +22,7 @@
 
     <link href="../lib/sweetalert2/sweetalert2.min.css" rel="stylesheet">
 
-    <link href="../css/energia.css?v=17.92" rel="stylesheet">
+    <link href="../css/energia.css?v=17.93" rel="stylesheet">
 
 
 
@@ -296,19 +296,19 @@
 
     <script src="../lib/wow/wow.min.js"></script>
 
-    <script src="../js/config.js?v=17.92"></script>
+    <script src="../js/config.js?v=17.93"></script>
 
-    <script src="../js/env.js?v=17.92"></script>
+    <script src="../js/env.js?v=17.93"></script>
 
-    <script src="../js/sharepoint-api.js?v=17.92"></script>
+    <script src="../js/sharepoint-api.js?v=17.93"></script>
 
     <script src="../lib/sweetalert2/sweetalert2.all.min.js"></script>
 
-    <script src="../js/sync.js?v=17.92"></script>
+    <script src="../js/sync.js?v=17.93"></script>
 
-    <script src="../js/reporte.js?v=17.92"></script>
+    <script src="../js/reporte.js?v=17.93"></script>
 
-    <script src="../js/app.js?v=17.92"></script>
+    <script src="../js/app.js?v=17.93"></script>
 
 </body>
 

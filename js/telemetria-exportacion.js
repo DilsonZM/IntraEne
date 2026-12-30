@@ -45,7 +45,7 @@
                 ]);
             });
         });
-        return { nombre: "Plan detallado", filas: filas };
+        return { nombre: "Plan detallado", filas: filas, panel: true, autofiltro: true };
     }
 
     function prog(t, corte) {
@@ -82,7 +82,7 @@
                 o.act ? Math.round(o.fin * 100 / o.act) : 0, o.act, o.fin, o.atr
             ]);
         });
-        return { nombre: "Cronograma consolidado", filas: filas };
+        return { nombre: "Cronograma consolidado", filas: filas, panel: true, autofiltro: true };
     }
 
     function hojaAvances(avances) {
@@ -97,7 +97,7 @@
                 a.Observaciones || "", a.Fuente || "", a.Resultado || ""
             ]);
         });
-        return { nombre: "Avances", filas: filas };
+        return { nombre: "Avances", filas: filas, panel: true, autofiltro: true };
     }
 
     function hojaEquipos(plan, corte) {
@@ -110,7 +110,7 @@
                 r.total, r.finalizadas, r.atrasadas, r.pct, r.instalada ? "Sí" : "No"
             ]);
         });
-        return { nombre: "Equipos", filas: filas };
+        return { nombre: "Equipos", filas: filas, panel: true, autofiltro: true };
     }
 
     function hojaEntregables(entregables) {
@@ -124,7 +124,7 @@
                 e.Estado || "", e.Observaciones || ""
             ]);
         });
-        return { nombre: "Entregables", filas: filas };
+        return { nombre: "Entregables", filas: filas, panel: true, autofiltro: true };
     }
 
     function hojaRecepciones(recepciones) {
@@ -137,7 +137,7 @@
                 r.Responsable || "", r.Estado || "", r.Observaciones || ""
             ]);
         });
-        return { nombre: "Recepciones", filas: filas };
+        return { nombre: "Recepciones", filas: filas, panel: true, autofiltro: true };
     }
 
     function hojaResumen(plan, corte) {
