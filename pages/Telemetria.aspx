@@ -31,7 +31,7 @@
     <link href="../css/bootstrap.min.css" rel="stylesheet">
 
 
-    <link href="../css/energia.css?v=17.88" rel="stylesheet">
+    <link href="../css/energia.css?v=17.89" rel="stylesheet">
 
 
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
@@ -40,10 +40,10 @@
     <link rel="alternate icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
 
 
-    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.88">
+    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.89">
 
 
-    <link rel="manifest" href="manifest-registro-diario.json?v=17.88" crossorigin="use-credentials">
+    <link rel="manifest" href="manifest-registro-diario.json?v=17.89" crossorigin="use-credentials">
 
 
     <meta name="application-name" content="Telemetría — Sistema de Bombeo">
@@ -61,7 +61,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
 
 
-    <link rel="stylesheet" href="../css/telemetria.css?v=17.88">
+    <link rel="stylesheet" href="../css/telemetria.css?v=17.89">
 
 
 </head>
@@ -406,38 +406,38 @@
     <script src="../lib/wow/wow.min.js"></script>
 
 
-    <script src="../js/config.js?v=17.88"></script>
+    <script src="../js/config.js?v=17.89"></script>
 
 
-    <script src="../js/env.js?v=17.88"></script>
+    <script src="../js/env.js?v=17.89"></script>
 
 
-    <script src="../js/sharepoint-api.js?v=17.88"></script>
+    <script src="../js/sharepoint-api.js?v=17.89"></script>
 
 
-    <script src="../js/sync.js?v=17.88"></script>
+    <script src="../js/sync.js?v=17.89"></script>
 
 
-    <script src="../js/xlsx-escritor.js?v=17.88"></script>
+    <script src="../js/xlsx-escritor.js?v=17.89"></script>
 
 
-    <script src="../js/telemetria-plan.js?v=17.88"></script>
+    <script src="../js/telemetria-plan.js?v=17.89"></script>
 
 
-    <script src="../js/telemetria-calculos.js?v=17.88"></script>
+    <script src="../js/telemetria-calculos.js?v=17.89"></script>
 
 
-    <script src="../js/telemetria-permisos.js?v=17.88"></script>
+    <script src="../js/telemetria-permisos.js?v=17.89"></script>
 
 
-    <script src="../js/telemetria-api.js?v=17.88"></script>
+    <script src="../js/telemetria-api.js?v=17.89"></script>
 
 
-    <script src="../js/telemetria-exportacion.js?v=17.88"></script>
+    <script src="../js/telemetria-exportacion.js?v=17.89"></script>
 
 
-    <script src="../js/telemetria-puente.js?v=17.88"></script>
-    <script src="../js/telemetria-react.js?v=17.88"></script>
+    <script src="../js/telemetria-puente.js?v=17.89"></script>
+    <script src="../js/telemetria-react.js?v=17.89"></script>
 
 
 </body>

@@ -1,0 +1,2405 @@
+{
+  "fecha": "2026-12-30T18:59:48.996Z",
+  "listas": {
+    "TeProyectos": [
+      {
+        "principalId": 3,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Owners",
+        "roles": [
+          "Control total",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 4,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Visitors",
+        "roles": [
+          "Leer",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 5,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Members",
+        "roles": [
+          "Editar",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 11,
+        "member": "i:0#.f|membership|svc-ch-bar-sharegate@glencore.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 13,
+        "member": "i:0#.f|membership|jhon.delgadillo@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 16,
+        "member": "i:0#.f|membership|alejandro.medina@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 18,
+        "member": "i:0#.f|membership|angela.lopez@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 19,
+        "member": "i:0#.f|membership|david.diaz@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 27,
+        "member": "i:0#.f|membership|hansel.castro@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 34,
+        "member": "i:0#.f|membership|karen.moya@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 37,
+        "member": "i:0#.f|membership|lisbeth.solano@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 47,
+        "member": "Limited Access System Group For Web 27db9e3c-8e84-498d-ab56-1a86296a0984",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 51,
+        "member": "Limited Access System Group",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 58,
+        "member": "i:0#.f|membership|telma.mendoza@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 62,
+        "member": "i:0#.f|membership|welford.gordillo@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 63,
+        "member": "i:0#.f|membership|miguel.garcia@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 67,
+        "member": "i:0#.f|membership|margill.escobar@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 68,
+        "member": "i:0#.f|membership|david.juliao@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 69,
+        "member": "i:0#.f|membership|jairo.romero@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 70,
+        "member": "i:0#.f|membership|roberto.pantoja_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 78,
+        "member": "i:0#.f|membership|darlis.aragon_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 80,
+        "member": "i:0#.f|membership|david.pineda@cerrejon.com",
+        "roles": [
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 91,
+        "member": "i:0#.f|membership|dilson.zuleta.ext@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 102,
+        "member": "i:0#.f|membership|emmanuel.torres@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 111,
+        "member": "i:0#.f|membership|jean.a.torrado.ext@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 119,
+        "member": "i:0#.f|membership|melisa.leiva@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 120,
+        "member": "i:0#.f|membership|javier.tejedor@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 130,
+        "member": "Bombeo Registradores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 131,
+        "member": "Bombeo Supervisores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 132,
+        "member": "Bombeo Administradores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 135,
+        "member": "SharingLinks.60510fd1-396f-4ee2-82b6-9268aca5c10f.OrganizationView.161278d4-691e-434d-9003-d2632f3b94ac",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 136,
+        "member": "Limited Access System Group For List dd92a733-65dc-4282-9eb6-b88771b392b5",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 173,
+        "member": "i:0#.f|membership|yamill.sarmiento_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      }
+    ],
+    "TeEquipos": [
+      {
+        "principalId": 3,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Owners",
+        "roles": [
+          "Control total",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 4,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Visitors",
+        "roles": [
+          "Leer",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 5,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Members",
+        "roles": [
+          "Editar",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 11,
+        "member": "i:0#.f|membership|svc-ch-bar-sharegate@glencore.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 13,
+        "member": "i:0#.f|membership|jhon.delgadillo@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 16,
+        "member": "i:0#.f|membership|alejandro.medina@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 18,
+        "member": "i:0#.f|membership|angela.lopez@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 19,
+        "member": "i:0#.f|membership|david.diaz@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 27,
+        "member": "i:0#.f|membership|hansel.castro@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 34,
+        "member": "i:0#.f|membership|karen.moya@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 37,
+        "member": "i:0#.f|membership|lisbeth.solano@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 47,
+        "member": "Limited Access System Group For Web 27db9e3c-8e84-498d-ab56-1a86296a0984",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 51,
+        "member": "Limited Access System Group",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 58,
+        "member": "i:0#.f|membership|telma.mendoza@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 62,
+        "member": "i:0#.f|membership|welford.gordillo@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 63,
+        "member": "i:0#.f|membership|miguel.garcia@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 67,
+        "member": "i:0#.f|membership|margill.escobar@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 68,
+        "member": "i:0#.f|membership|david.juliao@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 69,
+        "member": "i:0#.f|membership|jairo.romero@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 70,
+        "member": "i:0#.f|membership|roberto.pantoja_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 78,
+        "member": "i:0#.f|membership|darlis.aragon_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 80,
+        "member": "i:0#.f|membership|david.pineda@cerrejon.com",
+        "roles": [
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 91,
+        "member": "i:0#.f|membership|dilson.zuleta.ext@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 102,
+        "member": "i:0#.f|membership|emmanuel.torres@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 111,
+        "member": "i:0#.f|membership|jean.a.torrado.ext@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 119,
+        "member": "i:0#.f|membership|melisa.leiva@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 120,
+        "member": "i:0#.f|membership|javier.tejedor@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 130,
+        "member": "Bombeo Registradores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 131,
+        "member": "Bombeo Supervisores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 132,
+        "member": "Bombeo Administradores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 135,
+        "member": "SharingLinks.60510fd1-396f-4ee2-82b6-9268aca5c10f.OrganizationView.161278d4-691e-434d-9003-d2632f3b94ac",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 136,
+        "member": "Limited Access System Group For List dd92a733-65dc-4282-9eb6-b88771b392b5",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 173,
+        "member": "i:0#.f|membership|yamill.sarmiento_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      }
+    ],
+    "TeActividades": [
+      {
+        "principalId": 3,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Owners",
+        "roles": [
+          "Control total",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 4,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Visitors",
+        "roles": [
+          "Leer",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 5,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Members",
+        "roles": [
+          "Editar",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 11,
+        "member": "i:0#.f|membership|svc-ch-bar-sharegate@glencore.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 13,
+        "member": "i:0#.f|membership|jhon.delgadillo@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 16,
+        "member": "i:0#.f|membership|alejandro.medina@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 18,
+        "member": "i:0#.f|membership|angela.lopez@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 19,
+        "member": "i:0#.f|membership|david.diaz@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 27,
+        "member": "i:0#.f|membership|hansel.castro@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 34,
+        "member": "i:0#.f|membership|karen.moya@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 37,
+        "member": "i:0#.f|membership|lisbeth.solano@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 47,
+        "member": "Limited Access System Group For Web 27db9e3c-8e84-498d-ab56-1a86296a0984",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 51,
+        "member": "Limited Access System Group",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 58,
+        "member": "i:0#.f|membership|telma.mendoza@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 62,
+        "member": "i:0#.f|membership|welford.gordillo@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 63,
+        "member": "i:0#.f|membership|miguel.garcia@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 67,
+        "member": "i:0#.f|membership|margill.escobar@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 68,
+        "member": "i:0#.f|membership|david.juliao@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 69,
+        "member": "i:0#.f|membership|jairo.romero@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 70,
+        "member": "i:0#.f|membership|roberto.pantoja_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 78,
+        "member": "i:0#.f|membership|darlis.aragon_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 80,
+        "member": "i:0#.f|membership|david.pineda@cerrejon.com",
+        "roles": [
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 91,
+        "member": "i:0#.f|membership|dilson.zuleta.ext@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 102,
+        "member": "i:0#.f|membership|emmanuel.torres@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 111,
+        "member": "i:0#.f|membership|jean.a.torrado.ext@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 119,
+        "member": "i:0#.f|membership|melisa.leiva@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 120,
+        "member": "i:0#.f|membership|javier.tejedor@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 130,
+        "member": "Bombeo Registradores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 131,
+        "member": "Bombeo Supervisores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 132,
+        "member": "Bombeo Administradores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 135,
+        "member": "SharingLinks.60510fd1-396f-4ee2-82b6-9268aca5c10f.OrganizationView.161278d4-691e-434d-9003-d2632f3b94ac",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 136,
+        "member": "Limited Access System Group For List dd92a733-65dc-4282-9eb6-b88771b392b5",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 173,
+        "member": "i:0#.f|membership|yamill.sarmiento_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      }
+    ],
+    "TeAvances": [
+      {
+        "principalId": 3,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Owners",
+        "roles": [
+          "Control total",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 4,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Visitors",
+        "roles": [
+          "Leer",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 5,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Members",
+        "roles": [
+          "Editar",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 11,
+        "member": "i:0#.f|membership|svc-ch-bar-sharegate@glencore.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 13,
+        "member": "i:0#.f|membership|jhon.delgadillo@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 16,
+        "member": "i:0#.f|membership|alejandro.medina@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 18,
+        "member": "i:0#.f|membership|angela.lopez@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 19,
+        "member": "i:0#.f|membership|david.diaz@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 27,
+        "member": "i:0#.f|membership|hansel.castro@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 34,
+        "member": "i:0#.f|membership|karen.moya@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 37,
+        "member": "i:0#.f|membership|lisbeth.solano@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 47,
+        "member": "Limited Access System Group For Web 27db9e3c-8e84-498d-ab56-1a86296a0984",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 51,
+        "member": "Limited Access System Group",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 58,
+        "member": "i:0#.f|membership|telma.mendoza@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 62,
+        "member": "i:0#.f|membership|welford.gordillo@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 63,
+        "member": "i:0#.f|membership|miguel.garcia@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 67,
+        "member": "i:0#.f|membership|margill.escobar@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 68,
+        "member": "i:0#.f|membership|david.juliao@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 69,
+        "member": "i:0#.f|membership|jairo.romero@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 70,
+        "member": "i:0#.f|membership|roberto.pantoja_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 78,
+        "member": "i:0#.f|membership|darlis.aragon_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 80,
+        "member": "i:0#.f|membership|david.pineda@cerrejon.com",
+        "roles": [
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 91,
+        "member": "i:0#.f|membership|dilson.zuleta.ext@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 102,
+        "member": "i:0#.f|membership|emmanuel.torres@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 111,
+        "member": "i:0#.f|membership|jean.a.torrado.ext@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 119,
+        "member": "i:0#.f|membership|melisa.leiva@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 120,
+        "member": "i:0#.f|membership|javier.tejedor@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 130,
+        "member": "Bombeo Registradores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 131,
+        "member": "Bombeo Supervisores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 132,
+        "member": "Bombeo Administradores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 135,
+        "member": "SharingLinks.60510fd1-396f-4ee2-82b6-9268aca5c10f.OrganizationView.161278d4-691e-434d-9003-d2632f3b94ac",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 136,
+        "member": "Limited Access System Group For List dd92a733-65dc-4282-9eb6-b88771b392b5",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 173,
+        "member": "i:0#.f|membership|yamill.sarmiento_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      }
+    ],
+    "TeFrentes": [
+      {
+        "principalId": 3,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Owners",
+        "roles": [
+          "Control total",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 4,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Visitors",
+        "roles": [
+          "Leer",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 5,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Members",
+        "roles": [
+          "Editar",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 11,
+        "member": "i:0#.f|membership|svc-ch-bar-sharegate@glencore.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 13,
+        "member": "i:0#.f|membership|jhon.delgadillo@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 16,
+        "member": "i:0#.f|membership|alejandro.medina@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 18,
+        "member": "i:0#.f|membership|angela.lopez@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 19,
+        "member": "i:0#.f|membership|david.diaz@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 27,
+        "member": "i:0#.f|membership|hansel.castro@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 34,
+        "member": "i:0#.f|membership|karen.moya@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 37,
+        "member": "i:0#.f|membership|lisbeth.solano@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 47,
+        "member": "Limited Access System Group For Web 27db9e3c-8e84-498d-ab56-1a86296a0984",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 51,
+        "member": "Limited Access System Group",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 58,
+        "member": "i:0#.f|membership|telma.mendoza@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 62,
+        "member": "i:0#.f|membership|welford.gordillo@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 63,
+        "member": "i:0#.f|membership|miguel.garcia@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 67,
+        "member": "i:0#.f|membership|margill.escobar@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 68,
+        "member": "i:0#.f|membership|david.juliao@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 69,
+        "member": "i:0#.f|membership|jairo.romero@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 70,
+        "member": "i:0#.f|membership|roberto.pantoja_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 78,
+        "member": "i:0#.f|membership|darlis.aragon_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 80,
+        "member": "i:0#.f|membership|david.pineda@cerrejon.com",
+        "roles": [
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 91,
+        "member": "i:0#.f|membership|dilson.zuleta.ext@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 102,
+        "member": "i:0#.f|membership|emmanuel.torres@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 111,
+        "member": "i:0#.f|membership|jean.a.torrado.ext@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 119,
+        "member": "i:0#.f|membership|melisa.leiva@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 120,
+        "member": "i:0#.f|membership|javier.tejedor@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 130,
+        "member": "Bombeo Registradores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 131,
+        "member": "Bombeo Supervisores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 132,
+        "member": "Bombeo Administradores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 135,
+        "member": "SharingLinks.60510fd1-396f-4ee2-82b6-9268aca5c10f.OrganizationView.161278d4-691e-434d-9003-d2632f3b94ac",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 136,
+        "member": "Limited Access System Group For List dd92a733-65dc-4282-9eb6-b88771b392b5",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 173,
+        "member": "i:0#.f|membership|yamill.sarmiento_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      }
+    ],
+    "TeRecepciones": [
+      {
+        "principalId": 3,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Owners",
+        "roles": [
+          "Control total",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 4,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Visitors",
+        "roles": [
+          "Leer",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 5,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Members",
+        "roles": [
+          "Editar",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 11,
+        "member": "i:0#.f|membership|svc-ch-bar-sharegate@glencore.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 13,
+        "member": "i:0#.f|membership|jhon.delgadillo@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 16,
+        "member": "i:0#.f|membership|alejandro.medina@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 18,
+        "member": "i:0#.f|membership|angela.lopez@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 19,
+        "member": "i:0#.f|membership|david.diaz@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 27,
+        "member": "i:0#.f|membership|hansel.castro@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 34,
+        "member": "i:0#.f|membership|karen.moya@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 37,
+        "member": "i:0#.f|membership|lisbeth.solano@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 47,
+        "member": "Limited Access System Group For Web 27db9e3c-8e84-498d-ab56-1a86296a0984",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 51,
+        "member": "Limited Access System Group",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 58,
+        "member": "i:0#.f|membership|telma.mendoza@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 62,
+        "member": "i:0#.f|membership|welford.gordillo@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 63,
+        "member": "i:0#.f|membership|miguel.garcia@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 67,
+        "member": "i:0#.f|membership|margill.escobar@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 68,
+        "member": "i:0#.f|membership|david.juliao@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 69,
+        "member": "i:0#.f|membership|jairo.romero@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 70,
+        "member": "i:0#.f|membership|roberto.pantoja_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 78,
+        "member": "i:0#.f|membership|darlis.aragon_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 80,
+        "member": "i:0#.f|membership|david.pineda@cerrejon.com",
+        "roles": [
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 91,
+        "member": "i:0#.f|membership|dilson.zuleta.ext@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 102,
+        "member": "i:0#.f|membership|emmanuel.torres@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 111,
+        "member": "i:0#.f|membership|jean.a.torrado.ext@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 119,
+        "member": "i:0#.f|membership|melisa.leiva@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 120,
+        "member": "i:0#.f|membership|javier.tejedor@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 130,
+        "member": "Bombeo Registradores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 131,
+        "member": "Bombeo Supervisores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 132,
+        "member": "Bombeo Administradores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 135,
+        "member": "SharingLinks.60510fd1-396f-4ee2-82b6-9268aca5c10f.OrganizationView.161278d4-691e-434d-9003-d2632f3b94ac",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 136,
+        "member": "Limited Access System Group For List dd92a733-65dc-4282-9eb6-b88771b392b5",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 173,
+        "member": "i:0#.f|membership|yamill.sarmiento_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      }
+    ],
+    "TeEntregables": [
+      {
+        "principalId": 3,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Owners",
+        "roles": [
+          "Control total",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 4,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Visitors",
+        "roles": [
+          "Leer",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 5,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Members",
+        "roles": [
+          "Editar",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 11,
+        "member": "i:0#.f|membership|svc-ch-bar-sharegate@glencore.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 13,
+        "member": "i:0#.f|membership|jhon.delgadillo@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 16,
+        "member": "i:0#.f|membership|alejandro.medina@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 18,
+        "member": "i:0#.f|membership|angela.lopez@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 19,
+        "member": "i:0#.f|membership|david.diaz@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 27,
+        "member": "i:0#.f|membership|hansel.castro@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 34,
+        "member": "i:0#.f|membership|karen.moya@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 37,
+        "member": "i:0#.f|membership|lisbeth.solano@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 47,
+        "member": "Limited Access System Group For Web 27db9e3c-8e84-498d-ab56-1a86296a0984",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 51,
+        "member": "Limited Access System Group",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 58,
+        "member": "i:0#.f|membership|telma.mendoza@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 62,
+        "member": "i:0#.f|membership|welford.gordillo@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 63,
+        "member": "i:0#.f|membership|miguel.garcia@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 67,
+        "member": "i:0#.f|membership|margill.escobar@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 68,
+        "member": "i:0#.f|membership|david.juliao@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 69,
+        "member": "i:0#.f|membership|jairo.romero@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 70,
+        "member": "i:0#.f|membership|roberto.pantoja_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 78,
+        "member": "i:0#.f|membership|darlis.aragon_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 80,
+        "member": "i:0#.f|membership|david.pineda@cerrejon.com",
+        "roles": [
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 91,
+        "member": "i:0#.f|membership|dilson.zuleta.ext@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 102,
+        "member": "i:0#.f|membership|emmanuel.torres@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 111,
+        "member": "i:0#.f|membership|jean.a.torrado.ext@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 119,
+        "member": "i:0#.f|membership|melisa.leiva@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 120,
+        "member": "i:0#.f|membership|javier.tejedor@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 130,
+        "member": "Bombeo Registradores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 131,
+        "member": "Bombeo Supervisores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 132,
+        "member": "Bombeo Administradores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 135,
+        "member": "SharingLinks.60510fd1-396f-4ee2-82b6-9268aca5c10f.OrganizationView.161278d4-691e-434d-9003-d2632f3b94ac",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 136,
+        "member": "Limited Access System Group For List dd92a733-65dc-4282-9eb6-b88771b392b5",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 173,
+        "member": "i:0#.f|membership|yamill.sarmiento_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      }
+    ],
+    "TeAuditoria": [
+      {
+        "principalId": 3,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Owners",
+        "roles": [
+          "Control total",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 4,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Visitors",
+        "roles": [
+          "Leer",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 5,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Members",
+        "roles": [
+          "Editar",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 11,
+        "member": "i:0#.f|membership|svc-ch-bar-sharegate@glencore.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 13,
+        "member": "i:0#.f|membership|jhon.delgadillo@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 16,
+        "member": "i:0#.f|membership|alejandro.medina@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 18,
+        "member": "i:0#.f|membership|angela.lopez@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 19,
+        "member": "i:0#.f|membership|david.diaz@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 27,
+        "member": "i:0#.f|membership|hansel.castro@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 34,
+        "member": "i:0#.f|membership|karen.moya@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 37,
+        "member": "i:0#.f|membership|lisbeth.solano@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 47,
+        "member": "Limited Access System Group For Web 27db9e3c-8e84-498d-ab56-1a86296a0984",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 51,
+        "member": "Limited Access System Group",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 58,
+        "member": "i:0#.f|membership|telma.mendoza@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 62,
+        "member": "i:0#.f|membership|welford.gordillo@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 63,
+        "member": "i:0#.f|membership|miguel.garcia@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 67,
+        "member": "i:0#.f|membership|margill.escobar@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 68,
+        "member": "i:0#.f|membership|david.juliao@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 69,
+        "member": "i:0#.f|membership|jairo.romero@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 70,
+        "member": "i:0#.f|membership|roberto.pantoja_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 78,
+        "member": "i:0#.f|membership|darlis.aragon_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 80,
+        "member": "i:0#.f|membership|david.pineda@cerrejon.com",
+        "roles": [
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 91,
+        "member": "i:0#.f|membership|dilson.zuleta.ext@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 102,
+        "member": "i:0#.f|membership|emmanuel.torres@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 111,
+        "member": "i:0#.f|membership|jean.a.torrado.ext@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 119,
+        "member": "i:0#.f|membership|melisa.leiva@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 120,
+        "member": "i:0#.f|membership|javier.tejedor@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 130,
+        "member": "Bombeo Registradores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 131,
+        "member": "Bombeo Supervisores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 132,
+        "member": "Bombeo Administradores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 135,
+        "member": "SharingLinks.60510fd1-396f-4ee2-82b6-9268aca5c10f.OrganizationView.161278d4-691e-434d-9003-d2632f3b94ac",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 136,
+        "member": "Limited Access System Group For List dd92a733-65dc-4282-9eb6-b88771b392b5",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 173,
+        "member": "i:0#.f|membership|yamill.sarmiento_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      }
+    ],
+    "TeEvidencias": [
+      {
+        "principalId": 3,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Owners",
+        "roles": [
+          "Control total",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 4,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Visitors",
+        "roles": [
+          "Leer",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 5,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Members",
+        "roles": [
+          "Editar",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 11,
+        "member": "i:0#.f|membership|svc-ch-bar-sharegate@glencore.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 13,
+        "member": "i:0#.f|membership|jhon.delgadillo@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 16,
+        "member": "i:0#.f|membership|alejandro.medina@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 18,
+        "member": "i:0#.f|membership|angela.lopez@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 19,
+        "member": "i:0#.f|membership|david.diaz@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 27,
+        "member": "i:0#.f|membership|hansel.castro@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 34,
+        "member": "i:0#.f|membership|karen.moya@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 37,
+        "member": "i:0#.f|membership|lisbeth.solano@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 47,
+        "member": "Limited Access System Group For Web 27db9e3c-8e84-498d-ab56-1a86296a0984",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 51,
+        "member": "Limited Access System Group",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 58,
+        "member": "i:0#.f|membership|telma.mendoza@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 62,
+        "member": "i:0#.f|membership|welford.gordillo@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 63,
+        "member": "i:0#.f|membership|miguel.garcia@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 67,
+        "member": "i:0#.f|membership|margill.escobar@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 68,
+        "member": "i:0#.f|membership|david.juliao@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 69,
+        "member": "i:0#.f|membership|jairo.romero@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 70,
+        "member": "i:0#.f|membership|roberto.pantoja_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 78,
+        "member": "i:0#.f|membership|darlis.aragon_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 80,
+        "member": "i:0#.f|membership|david.pineda@cerrejon.com",
+        "roles": [
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 91,
+        "member": "i:0#.f|membership|dilson.zuleta.ext@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 102,
+        "member": "i:0#.f|membership|emmanuel.torres@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 111,
+        "member": "i:0#.f|membership|jean.a.torrado.ext@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 119,
+        "member": "i:0#.f|membership|melisa.leiva@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 120,
+        "member": "i:0#.f|membership|javier.tejedor@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 130,
+        "member": "Bombeo Registradores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 131,
+        "member": "Bombeo Supervisores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 132,
+        "member": "Bombeo Administradores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 135,
+        "member": "SharingLinks.60510fd1-396f-4ee2-82b6-9268aca5c10f.OrganizationView.161278d4-691e-434d-9003-d2632f3b94ac",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 136,
+        "member": "Limited Access System Group For List dd92a733-65dc-4282-9eb6-b88771b392b5",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 173,
+        "member": "i:0#.f|membership|yamill.sarmiento_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      }
+    ],
+    "TeClasPrueba": [
+      {
+        "principalId": 3,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Owners",
+        "roles": [
+          "Control total",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 4,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Visitors",
+        "roles": [
+          "Leer",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 5,
+        "member": "CO Cerrejon - M365 Superintendencia de Energía Members",
+        "roles": [
+          "Editar",
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 11,
+        "member": "i:0#.f|membership|svc-ch-bar-sharegate@glencore.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 13,
+        "member": "i:0#.f|membership|jhon.delgadillo@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 16,
+        "member": "i:0#.f|membership|alejandro.medina@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 18,
+        "member": "i:0#.f|membership|angela.lopez@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 19,
+        "member": "i:0#.f|membership|david.diaz@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 27,
+        "member": "i:0#.f|membership|hansel.castro@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 34,
+        "member": "i:0#.f|membership|karen.moya@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 37,
+        "member": "i:0#.f|membership|lisbeth.solano@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 47,
+        "member": "Limited Access System Group For Web 27db9e3c-8e84-498d-ab56-1a86296a0984",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 51,
+        "member": "Limited Access System Group",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 58,
+        "member": "i:0#.f|membership|telma.mendoza@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 62,
+        "member": "i:0#.f|membership|welford.gordillo@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 63,
+        "member": "i:0#.f|membership|miguel.garcia@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 67,
+        "member": "i:0#.f|membership|margill.escobar@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 68,
+        "member": "i:0#.f|membership|david.juliao@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 69,
+        "member": "i:0#.f|membership|jairo.romero@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 70,
+        "member": "i:0#.f|membership|roberto.pantoja_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 78,
+        "member": "i:0#.f|membership|darlis.aragon_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 80,
+        "member": "i:0#.f|membership|david.pineda@cerrejon.com",
+        "roles": [
+          "Acceso limitado",
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 91,
+        "member": "i:0#.f|membership|dilson.zuleta.ext@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 102,
+        "member": "i:0#.f|membership|emmanuel.torres@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 111,
+        "member": "i:0#.f|membership|jean.a.torrado.ext@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 119,
+        "member": "i:0#.f|membership|melisa.leiva@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 120,
+        "member": "i:0#.f|membership|javier.tejedor@cerrejon.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 130,
+        "member": "Bombeo Registradores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 131,
+        "member": "Bombeo Supervisores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 132,
+        "member": "Bombeo Administradores",
+        "roles": [
+          "Acceso limitado"
+        ]
+      },
+      {
+        "principalId": 135,
+        "member": "SharingLinks.60510fd1-396f-4ee2-82b6-9268aca5c10f.OrganizationView.161278d4-691e-434d-9003-d2632f3b94ac",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 136,
+        "member": "Limited Access System Group For List dd92a733-65dc-4282-9eb6-b88771b392b5",
+        "roles": [
+          "Acceso limitado solo en la web"
+        ]
+      },
+      {
+        "principalId": 173,
+        "member": "i:0#.f|membership|yamill.sarmiento_sgs.com#ext#@glencore.onmicrosoft.com",
+        "roles": [
+          "Acceso limitado"
+        ]
+      }
+    ]
+  }
+}

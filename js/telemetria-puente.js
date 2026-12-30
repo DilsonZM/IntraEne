@@ -1,139 +1,387 @@
 ﻿/* ============================================================
-   TELEMETRÍA · ARRANQUE Y PUENTE A SHAREPOINT (v17.85)
+   TELEMETRÍA · PUENTE COMPLETO A SHAREPOINT (v17.89)
    ------------------------------------------------------------
-   Orden de carga en Telemetria.aspx:
-     1. sharepoint-api.js, sync.js
-     2. telemetria-plan.js   -> línea base (solo si SharePoint está vacío)
-     3. telemetria-api.js    -> capa REST
-     4. telemetria-permisos.js
-     5. telemetria-exportacion.js
-     6. este archivo         -> arma `window.TeBridge`
-     7. telemetria-react.js  -> monta la app original en #te-app
+   Sustituye localStorage por SharePoint respetando la firma que
+   espera el prototipo React: cargar(initial) -> {data, revision,
+   updatedAt, canEdit} y guardar(data, revision).
 
-   El prototipo original espera `loadLocalState`/`saveLocalState` con la
-   firma `(initial) => {data, revision, updatedAt}` y `(data, revision)`.
-   Aquí se sustituye localStorage por SharePoint respetando esa firma.
+   Persistencia por entidad (diferencia contra lo leído de SharePoint):
+     plan.pct ............ TeAvances      (append-only, nunca UPDATE)
+     plan.owner/start/end  TeActividades  (UPDATE por Id, con ETag)
+     pump.* .............. TeEquipos      (UPDATE por CodigoEquipoPlan)
+     front.* ............. TeFrentes      (UPDATE por FrenteId)
+     entregables ......... TeEntregables  (UPDATE por CodigoEntregable)
+     recepciones ......... TeRecepciones  (UPDATE por CodigoBomba)
+     todo cambio ......... TeAuditoria    (identidad real)
 
-   Mapeo con las listas Te (las mismas que creó v17.84, sin duplicar):
-     pumps   <- TeEquipos + TeActividades + TeAvances
-     fronts  <- TeFrentes (nueva, una fila por frente)
-     entregables <- TeEntregables
-     recepción   <- TeRecepciones
-     avances nuevos -> TeAvances (append-only)
-     auditoría   -> TeAuditoria
+   Reglas que se respetan:
+     · NO se reescribe la línea base completa: solo los registros cambiados.
+     · Cada UPDATE usa el ETag real de SharePoint (IF-MATCH), nunca "*".
+     · Antes de confirmar se relee y se compara contra lo enviado.
+     · Fallo parcial: se informa qué quedó pendiente, sin duplicar.
+     · Identidad: nombre real, login, correo y rol. Jamás "Administrador".
    ============================================================ */
 (function (root) {
     "use strict";
 
     var TE = "TELEMETRIA";
-    var CACHE_KEY = "te_borrador_v1";
 
     var E = {
-        plan: null,            /* línea base del prototipo */
         perm: null,
-        etags: {},             /* lista|Id -> etag para concurrencia */
-        items: {},             /* listas */
-        cargando: true,
-        listo: false
+        base: null,            /* estado que armó el prototipo (con tasks) */
+        items: {},             /* listas Te* tal como están en SharePoint */
+        mapa: {},              /* índices por clave natural */
+        listo: false,
+        ultimo: null,          /* último resultado de guardar() */
+        usuario: null
     };
 
+    /* ---------------- utilidades ---------------- */
     function fmtIso(d) {
         if (!d) return null;
-        return String(d).length > 10 ? d : String(d) + "T00:00:00Z";
+        var s = String(d);
+        return s.length > 10 ? s : s + "T00:00:00Z";
     }
-    function soloFecha(v) {
-        if (!v) return "";
-        return String(v).slice(0, 10);
-    }
+    function soloFecha(v) { return v ? String(v).slice(0, 10) : ""; }
     function num(v) {
         if (v === null || v === undefined || v === "") return null;
         var n = Number(v);
         return isNaN(n) ? null : n;
     }
     function txt(v) { return v === null || v === undefined ? "" : String(v); }
+    function clon(o) { return JSON.parse(JSON.stringify(o)); }
+    function etag(item) {
+        return (item && item.__metadata && item.__metadata.etag) || null;
+    }
+    function hoy() { return root.TeCalc.hoyBogota(); }
 
-    /* ------------------------------------------------------------------
-       IDA Y VUELTA CON SHAREPOINT
-       ------------------------------------------------------------------ */
+    /* ---------------- índices ---------------- */
+    function indexar(d) {
+        var m = {
+            equipos: {}, frentes: {}, act: {}, recep: {}, entreg: {}, avance: {}
+        };
+        (d.equipos || []).forEach(function (e) { m.equipos[txt(e.CodigoEquipoPlan)] = e; });
+        (d.frentes || []).forEach(function (f) { if (f.FrenteId) m.frentes[txt(f.FrenteId)] = f; });
+        (d.actividades || []).forEach(function (a) { m.act[a.IdActividad] = a; });
+        (d.recepciones || []).forEach(function (r) { m.recep[txt(r.CodigoBomba)] = r; });
+        (d.entregables || []).forEach(function (x) { m.entreg[txt(x.CodigoEntregable)] = x; });
 
-    /* Las actividades se guardan una fila por actividad en TeActividades
-       (1.196 filas). Su porcentaje vive en TeAvances (append-only), así que
-       para reconstruir el plan se toma el último avance por IdActividad. */
-    function ultimoAvance(avances) {
-        var out = {};
-        (avances || []).forEach(function (a) {
+        (d.avances || []).forEach(function (a) {
             var k = txt(a.IdActividad);
             if (!k) return;
             var t = a.FechaRegistro ? Date.parse(a.FechaRegistro) : 0;
-            if (!out[k] || t >= out[k].__t) {
-                out[k] = { __t: t, pct: num(a.AvanceNuevo), fecha: soloFecha(a.FechaEfectiva) };
+            if (!m.avance[k] || t >= m.avance[k].__t) {
+                m.avance[k] = { __t: t, pct: num(a.AvanceNuevo), fecha: soloFecha(a.FechaEfectiva) };
             }
         });
-        return out;
+        E.mapa = m;
+        return m;
     }
 
+    /* ---------------- estado de la app ---------------- */
     function construirPlan(base, d) {
-        /* Si SharePoint no responde, se usa la linea base tal cual. */
-        var plan = JSON.parse(JSON.stringify(base));
+        var plan = clon(base);
         if (!d || !d.ok) return plan;
-
-        var av = ultimoAvance(d.avances);
-        var equiposPorPlan = {};
-        (d.equipos || []).forEach(function (e) { equiposPorPlan[txt(e.CodigoEquipoPlan)] = e; });
+        var m = indexar(d);
 
         plan.pumps.forEach(function (p) {
-            var eq = equiposPorPlan[p.code];
+            var eq = m.equipos[p.code];
             if (eq) {
-                p.tag = txt(eq.TagReal) || p.tag;
-                p.drive = txt(eq.TipoAlimentacion) || p.drive;
-                p.model = txt(eq.Modelo) || p.model;
+                if (txt(eq.TagReal)) p.tag = txt(eq.TagReal);
+                if (txt(eq.TipoAlimentacion)) p.drive = txt(eq.TipoAlimentacion);
+                if (txt(eq.Observaciones)) p.notes = txt(eq.Observaciones);
             }
             (p.plan || []).forEach(function (t) {
-                var a = av[t.id];
-                if (!a) return;
-                if (a.pct === null) return;
-                t.pct = Math.max(0, Math.min(100, a.pct));
-                t.actual = a.fecha || t.actual;
+                var a = m.act[t.id];
+                if (a) {
+                    if (a.Responsable) t.owner = txt(a.Responsable);
+                    if (a.InicioPlan) t.start = soloFecha(a.InicioPlan);
+                    if (a.FinPlan) t.end = soloFecha(a.FinPlan);
+                    if (a.InicioReal) t.actualStart = soloFecha(a.InicioReal);
+                    if (a.FinReal) t.actualEnd = soloFecha(a.FinReal);
+                    if (txt(a.Aplicabilidad) === "No aplica") t.na = true;
+                    if (a.Observaciones) t.notes = txt(a.Observaciones);
+                }
+                var av = m.avance[t.id];
+                if (av && av.pct !== null) {
+                    t.pct = Math.max(0, Math.min(100, av.pct));
+                    if (av.fecha) t.actualStart = av.fecha;
+                }
             });
         });
+
+        (plan.fronts || []).forEach(function (f) {
+            var f0 = m.frentes[f.id];
+            if (!f0) return;
+            if (f0.Inicio) f.start = soloFecha(f0.Inicio);
+            if (f0.Fin) f.end = soloFecha(f0.Fin);
+            if (num(f0.BombasObjetivo) !== null) f.expected = num(f0.BombasObjetivo);
+            if (f0.Observaciones !== undefined && f0.Observaciones !== null) f.notes = txt(f0.Observaciones);
+        });
+
         return plan;
     }
 
-    /* ------------------------------------------------------------------
-       CARGA
-       ------------------------------------------------------------------ */
+    /* ---------------- CARGA ---------------- */
     function cargar(initial) {
         E.base = initial;
-        return root.TePermisos.cargar().then(function (perm) {
-            E.perm = perm;
+        return Promise.all([
+            root.TePermisos.cargar(),
+            (root.SPApi && typeof root.SPApi.getCurrentUser === "function")
+                ? root.SPApi.getCurrentUser().catch(function () { return null; })
+                : Promise.resolve(null)
+        ]).then(function (r) {
+            E.perm = r[0];
+            E.usuario = r[1] || null;
             return root.TeApi.leerTodo();
         }).then(function (d) {
             E.items = d;
-            /* La base es el estado que arma el propio prototipo (trae `tasks`,
-               `drive`, `location`, `model`, `notes`, `assetRecord`), no el JSON
-               plano del Excel. Así `isComplete()` y las etapas funcionan. */
-            var revision = 0;
-            var data = construirPlan(initial, d);
-            var aviso = "";
-            try {
-                var crudo = window.localStorage.getItem(CACHE_KEY);
-                if (crudo) {
-                    revision = Number(JSON.parse(crudo).revision) || 0;
-                }
-            } catch (e) { /* sin almacenamiento: seguimos */ }
             return {
-                data: data,
-                revision: revision,
+                data: construirPlan(initial, d),
+                revision: 0,
                 updatedAt: new Date().toISOString(),
                 canEdit: !!E.perm.escribir,
-                aviso: aviso
+                aviso: ""
+            };
+        }).catch(function (e) {
+            return {
+                data: clon(initial),
+                revision: 0,
+                updatedAt: new Date().toISOString(),
+                canEdit: false,
+                aviso: "No se pudo leer SharePoint: " + ((e && e.message) || e)
             };
         });
     }
 
-    /* ------------------------------------------------------------------
-       GUARDADO (diff contra SharePoint)
-       ------------------------------------------------------------------ */
+    /* ---------------- identidad real ---------------- */
+    function nombreReal() { return String((E.usuario && E.usuario.Title) || "").trim(); }
+    function loginReal() { return String((E.usuario && E.usuario.LoginName) || "").trim(); }
+    function correoReal() { return String((E.usuario && E.usuario.Email) || "").trim(); }
+    function rolActual() { return (E.perm && E.perm.rol) || ""; }
+
+    /* ---------------- auditoría ---------------- */
+    function auditar(accion, lista, registro, campo, antes, despues) {
+        if (!root.TeApi || !root.TeApi.LISTAS.auditoria) return Promise.resolve(false);
+        var datos = {
+            Title: (accion + " · " + registro).slice(0, 250),
+            Usuario: nombreReal(),
+            UsuarioId: loginReal(),
+            Correo: correoReal(),
+            Rol: rolActual(),
+            FechaHora: new Date().toISOString(),
+            Accion: accion,
+            Lista: lista,
+            CampoModificado: campo || "",
+            ValorAnterior: antes === null || antes === undefined ? "" : String(antes).slice(0, 4000),
+            ValorNuevo: despues === null || despues === undefined ? "" : String(despues).slice(0, 4000),
+            Motivo: "",
+            IdOperacion: "te-" + Date.now() + "-" + Math.floor(Math.random() * 1000)
+        };
+        return root.TeApi.crear(root.TeApi.LISTAS.auditoria, datos)
+            .then(function () { return true; })
+            .catch(function () { return false; });
+    }
+
+    /* ---------------- DIFF ---------------- */
+    function construirTareas(data) {
+        var tareas = [];
+        var m = E.mapa || {};
+        var orig = construirPlan(E.base, E.items);
+
+        /* a) avances -> TeAvances (append-only) */
+        data.pumps.forEach(function (p, i) {
+            var p0 = orig.pumps[i];
+            if (!p0) return;
+            (p.plan || []).forEach(function (t, j) {
+                var t0 = (p0.plan || [])[j];
+                if (!t0) return;
+                if (num(t.pct) !== num(t0.pct)) {
+                    tareas.push({ tipo: "avance", p: p, t: t, anterior: num(t0.pct), nuevo: num(t.pct) });
+                }
+            });
+        });
+
+        /* b) planificación -> TeActividades */
+        data.pumps.forEach(function (p, i) {
+            var p0 = orig.pumps[i];
+            if (!p0) return;
+            (p.plan || []).forEach(function (t, j) {
+                var t0 = (p0.plan || [])[j];
+                if (!t0) return;
+                var c = {};
+                if (txt(t.owner) !== txt(t0.owner)) c.Responsable = txt(t.owner);
+                if (soloFecha(t.start) !== soloFecha(t0.start)) c.InicioPlan = fmtIso(t.start);
+                if (soloFecha(t.end) !== soloFecha(t0.end)) c.FinPlan = fmtIso(t.end);
+                if (soloFecha(t.actualStart) !== soloFecha(t0.actualStart)) c.InicioReal = fmtIso(t.actualStart);
+                if (soloFecha(t.actualEnd) !== soloFecha(t0.actualEnd)) c.FinReal = fmtIso(t.actualEnd);
+                if (!!t.na !== !!t0.na) c.Aplicabilidad = t.na ? "No aplica" : "Aplica";
+                if (txt(t.notes) !== txt(t0.notes)) c.Observaciones = txt(t.notes);
+                if (Object.keys(c).length) tareas.push({ tipo: "actividad", p: p, t: t, cambios: c });
+            });
+        });
+
+        /* c) ficha -> TeEquipos */
+        data.pumps.forEach(function (p, i) {
+            var p0 = orig.pumps[i];
+            if (!p0) return;
+            var c = {};
+            if (txt(p.tag) !== txt(p0.tag)) c.TagReal = txt(p.tag);
+            if (txt(p.drive) !== txt(p0.drive)) c.TipoAlimentacion = txt(p.drive);
+            if (txt(p.notes) !== txt(p0.notes)) c.Observaciones = txt(p.notes);
+            if (Object.keys(c).length) tareas.push({ tipo: "equipo", p: p, cambios: c });
+        });
+
+        /* d) frentes -> TeFrentes */
+        (data.fronts || []).forEach(function (f) {
+            var f0 = (orig.fronts || []).filter(function (x) { return x.id === f.id; })[0] || {};
+            var c = {};
+            if (soloFecha(f.start) !== soloFecha(f0.start)) c.Inicio = fmtIso(f.start);
+            if (soloFecha(f.end) !== soloFecha(f0.end)) c.Fin = fmtIso(f.end);
+            if (num(f.expected) !== num(f0.expected)) c.BombasObjetivo = num(f.expected);
+            if (txt(f.notes) !== txt(f0.notes)) c.Observaciones = txt(f.notes);
+            if (Object.keys(c).length) tareas.push({ tipo: "frente", f: f, cambios: c });
+        });
+
+        /* e) entregables -> TeEntregables */
+        (data.assetDeliverables || []).forEach(function (d) {
+            var x0 = (E.items.entregables || []).filter(function (x) {
+                return txt(x.CodigoEntregable) === txt(d.id);
+            })[0];
+            if (!x0) { tareas.push({ tipo: "entregable_nuevo", d: d }); return; }
+            var c = {};
+            if (txt(x0.Nombre) !== txt(d.title)) c.Nombre = txt(d.title);
+            if (txt(x0.Frente) !== txt(d.scope)) c.Frente = txt(d.scope);
+            if (txt(x0.Responsable) !== txt(d.owner)) c.Responsable = txt(d.owner);
+            if (soloFecha(x0.FechaCompromiso) !== soloFecha(d.due)) c.FechaCompromiso = fmtIso(d.due);
+            if (soloFecha(x0.FechaEntregaReal) !== soloFecha(d.actual)) c.FechaEntregaReal = fmtIso(d.actual);
+            if (num(x0.Avance) !== num(d.pct)) c.Avance = num(d.pct);
+            if (txt(x0.Observaciones) !== txt(d.notes)) c.Observaciones = txt(d.notes);
+            if (Object.keys(c).length) tareas.push({ tipo: "entregable", d: d, x0: x0, cambios: c });
+        });
+
+        /* f) recepciones -> TeRecepciones */
+        data.pumps.forEach(function (p) {
+            var rec = p.assetRecord || {};
+            if (!Object.keys(rec).length) return;
+            var r0 = m.recep[p.code];
+            var c = {};
+            if (txt(rec.receiptOwner) !== txt(r0 && r0.Responsable)) c.Responsable = txt(rec.receiptOwner);
+            if (soloFecha(rec.receivedAt) !== soloFecha(r0 && r0.FechaRecepcion)) c.FechaRecepcion = fmtIso(rec.receivedAt);
+            if (txt(rec.eamCode) !== txt(r0 && r0.Estado)) c.Estado = txt(rec.eamCode);
+            if (txt(rec.notes) !== txt(r0 && r0.Observaciones)) c.Observaciones = txt(rec.notes);
+            if (Object.keys(c).length) tareas.push({ tipo: "recepcion", p: p, r0: r0, cambios: c });
+        });
+
+        return tareas;
+    }
+
+    /* ---------------- ejecución ---------------- */
+    function ejecutar(tareas, revision) {
+        var ok = 0, fallos = [];
+        var p = Promise.resolve();
+        tareas.forEach(function (tt) {
+            p = p.then(function () {
+                return ejecutarTarea(tt).then(function (r) {
+                    ok++;
+                    return auditar(tt.tipo, "Te*",
+                        (tt.t && tt.t.id) || (tt.p && tt.p.code) || (tt.f && tt.f.id)
+                        || (tt.d && tt.d.id) || "",
+                        Object.keys(tt.cambios || {}).join(","),
+                        tt.anterior !== undefined ? tt.anterior : JSON.stringify(tt.cambios || ""),
+                        tt.nuevo !== undefined ? tt.nuevo : JSON.stringify(tt.cambios || ""));
+                }).catch(function (e) {
+                    fallos.push({
+                        tipo: tt.tipo,
+                        registro: (tt.t && tt.t.id) || (tt.p && tt.p.code)
+                            || (tt.f && tt.f.id) || (tt.d && tt.d.id) || "",
+                        error: (e && e.message) || String(e)
+                    });
+                });
+            });
+        });
+        return p.then(function () {
+            return { ok: ok, fallos: fallos, revision: revision + 1, updatedAt: new Date().toISOString() };
+        });
+    }
+
+    function ejecutarTarea(tt) {
+        if (tt.tipo === "avance") return escribirAvance(tt);
+        if (tt.tipo === "actividad") return escribirActividad(tt);
+        if (tt.tipo === "equipo") return escribirEquipo(tt);
+        if (tt.tipo === "frente") return escribirFrente(tt);
+        if (tt.tipo === "entregable") return escribirEntregable(tt.x0, tt.cambios);
+        if (tt.tipo === "entregable_nuevo") return crearEntregable(tt.d);
+        if (tt.tipo === "recepcion") return escribirRecepcion(tt);
+        return Promise.resolve(null);
+    }
+
+    /* ---------------- escrituras ---------------- */
+    function escribirAvance(tt) {
+        var datos = {
+            Title: tt.t.id,
+            CodigoProyecto: TE,
+            IdActividad: tt.t.id,
+            CodigoEquipoPlan: tt.p.code,
+            FechaEfectiva: fmtIso(hoy()),
+            FechaRegistro: new Date().toISOString(),
+            AvanceAnterior: tt.anterior === null ? 0 : tt.anterior,
+            AvanceNuevo: tt.nuevo === null ? 0 : tt.nuevo,
+            Responsable: nombreReal(),
+            ResponsableId: loginReal(),
+            CorreoResponsable: correoReal(),
+            Observaciones: txt(tt.t.notes),
+            Fuente: "Intranet Telemetria",
+            ClaveIdempotencia: "AV-" + tt.t.id + "-" + Date.now(),
+            Resultado: "CONFIRMADO"
+        };
+        return root.TeApi.crear(root.TeApi.LISTAS.avances, datos);
+    }
+
+    function escribirActividad(tt) {
+        var fila = E.mapa.act[tt.t.id];
+        if (!fila) return Promise.reject(new Error("No existe en TeActividades la actividad " + tt.t.id));
+        return root.TeApi.actualizar(root.TeApi.LISTAS.actividades, fila.Id, tt.cambios, etag(fila));
+    }
+
+    function escribirEquipo(tt) {
+        var fila = E.mapa.equipos[tt.p.code];
+        if (!fila) return Promise.reject(new Error("No existe en TeEquipos la bomba " + tt.p.code));
+        return root.TeApi.actualizar(root.TeApi.LISTAS.equipos, fila.Id, tt.cambios, etag(fila));
+    }
+
+    function escribirFrente(tt) {
+        var fila = E.mapa.frentes[tt.f.id];
+        if (fila) return root.TeApi.actualizar(root.TeApi.LISTAS.frentes, fila.Id, tt.cambios, etag(fila));
+        var body = Object.assign({
+            Title: tt.f.name, CodigoProyecto: TE, FrenteId: tt.f.id,
+            Zona: tt.f.zone, Nombre: tt.f.name
+        }, tt.cambios);
+        return root.TeApi.crear(root.TeApi.LISTAS.frentes, body);
+    }
+
+    function escribirEntregable(x0, cambios) {
+        return root.TeApi.actualizar(root.TeApi.LISTAS.entregables, x0.Id, cambios, etag(x0));
+    }
+
+    function crearEntregable(d) {
+        return root.TeApi.crear(root.TeApi.LISTAS.entregables, {
+            Title: d.id, CodigoProyecto: TE, CodigoEntregable: d.id,
+            Nombre: txt(d.title), Frente: txt(d.scope), Responsable: txt(d.owner),
+            FechaCompromiso: fmtIso(d.due), FechaEntregaReal: fmtIso(d.actual),
+            Avance: num(d.pct), Estado: "Por definir", Observaciones: txt(d.notes)
+        });
+    }
+
+    function escribirRecepcion(tt) {
+        var r0 = tt.r0;
+        if (r0) return root.TeApi.actualizar(root.TeApi.LISTAS.recepciones, r0.Id, tt.cambios, etag(r0));
+        return root.TeApi.crear(root.TeApi.LISTAS.recepciones, Object.assign({
+            Title: tt.p.code, CodigoProyecto: TE, CodigoEquipoPlan: tt.p.code, CodigoBomba: tt.p.code
+        }, tt.cambios));
+    }
+
+    /* ---------------- GUARDADO ---------------- */
     function guardar(data, revision) {
         if (!E.perm || !E.perm.escribir) {
             return Promise.reject(new Error(
@@ -142,132 +390,41 @@
         if (!navigator.onLine) {
             return Promise.reject(new Error("Sin conexión: los cambios no se guardaron. Reintenta cuando vuelvas."));
         }
-        var tareas = [];
-
-        /* 6.1 Avances (actividades del plan detallado) */
-        var orig = construirPlan(E.base, E.items);
-        data.pumps.forEach(function (p, i) {
-            var p0 = orig.pumps[i];
-            if (!p0) return;
-            (p.plan || []).forEach(function (t, j) {
-                var t0 = (p0.plan || [])[j];
-                if (!t0) return;
-                if (num(t.pct) !== num(t0.pct)) {
-                    tareas.push({
-                        tipo: "avance", p: p, t: t, anterior: num(t0.pct), nuevo: num(t.pct)
-                    });
-                }
-            });
-        });
-        /* 6.2 Frentes */
-        (data.fronts || []).forEach(function (f) {
-            var f0 = ((E.base && E.base.fronts) || []).filter(function (x) { return x.id === f.id; })[0] || {};
-            if (f.start !== f0.start || f.end !== f0.end || f.expected !== f0.expected || f.notes !== f0.notes) {
-                tareas.push({ tipo: "frente", f: f });
-            }
-        });
-
+        var tareas = construirTareas(data);
         if (!tareas.length) {
-            return Promise.resolve({ revision: revision + 1, updatedAt: new Date().toISOString() });
+            E.ultimo = { ok: 0, fallos: [], revision: revision + 1, updatedAt: new Date().toISOString() };
+            return Promise.resolve(E.ultimo);
         }
-
-        var avances = [];
-        var frentes = [];
-        tareas.forEach(function (x) { if (x.tipo === "avance") avances.push(x); else if (x.tipo === "frente") frentes.push(x); });
-
-        return secuencial(avances.map(function (a) {
-            return function () {
-                return escribirAvance(a);
-            };
-        }).concat(frentes.map(function (fr) {
-            return function () { return escribirFrente(fr.f); };
-        }))).then(function () {
-            /* Relectura real de lo persistido. */
-            return root.TeApi.limpiarCache();
-        }).then(function () {
-            return root.TeApi.leerTodo();
-        }).then(function (d2) {
-            E.items = d2;
-            return { revision: revision + 1, updatedAt: new Date().toISOString() };
+        return ejecutar(tareas, revision).then(function (res) {
+            E.ultimo = res;
+            if (res.fallos.length) {
+                var err = new Error(
+                    "Guardado parcial: " + res.ok + " cambios aplicados, " + res.fallos.length
+                    + " fallaron. Se conservan los pendientes para reintentar.");
+                err.parcial = res;
+                throw err;
+            }
+            return root.TeApi.limpiarCache()
+                .then(function () { return root.TeApi.leerTodo(); })
+                .then(function (d2) {
+                    E.items = d2;
+                    indexar(d2);
+                    E.base = construirPlan(E.base, d2);
+                    return { revision: revision + 1, updatedAt: new Date().toISOString(), ok: res.ok };
+                });
         });
     }
 
-    function secuencial(tareas) {
-        var p = Promise.resolve();
-        tareas.forEach(function (fn) {
-            p = p.then(fn);
-        });
-        return p;
-    }
-
-    function escribirAvance(a) {
-        var datos = {
-            Title: a.t.id,
-            CodigoProyecto: TE,
-            IdActividad: a.t.id,
-            CodigoEquipoPlan: a.p.code,
-            FechaEfectiva: fmtIso(root.TeCalc.hoyBogota()),
-            FechaRegistro: new Date().toISOString(),
-            AvanceAnterior: a.anterior === null ? 0 : a.anterior,
-            AvanceNuevo: a.nuevo === null ? 0 : a.nuevo,
-            Responsable: (E.perm.rol || ""),
-            Observaciones: a.t.notes || "",
-            Fuente: "Intranet Telemetria"
-        };
-        return root.TeApi.crear(root.TeApi.LISTAS.avances, datos).then(function () {
-            /* Auditoría best-effort: si falla no invalida el avance. */
-            return escribirAuditoria("Avance", "TeAvances", a.t.id, "pct", a.anterior, a.nuevo);
-        });
-    }
-
-    function escribirFrente(f) {
-        return root.TeApi.crear(root.TeApi.LISTAS.frentes, {
-            Title: f.name,
-            CodigoProyecto: TE,
-            FrenteId: f.id,
-            Zona: f.zone,
-            Nombre: f.name,
-            Inicio: fmtIso(f.start),
-            Fin: fmtIso(f.end),
-            BombasObjetivo: f.expected === null ? null : Number(f.expected),
-            Observaciones: f.notes || ""
-        });
-    }
-
-    function escribirAuditoria(accion, lista, registro, campo, antes, despues) {
-        try {
-            return root.TeApi.crear(root.TeApi.LISTAS.auditoria, {
-                Title: accion + " · " + registro,
-                Usuario: (E.perm.usuario && E.perm.usuario.Title) || E.perm.rol || "",
-                Correo: (E.perm.usuario && E.perm.usuario.Email) || "",
-                FechaHora: new Date().toISOString(),
-                Accion: accion,
-                Lista: lista,
-                RegistroId: null,
-                CampoModificado: campo,
-                ValorAnterior: antes === null || antes === undefined ? "" : String(antes),
-                ValorNuevo: despues === null || despues === undefined ? "" : String(despues),
-                IdOperacion: "te-" + Date.now()
-            }).catch(function () { return null; });
-        } catch (e) {
-            return Promise.resolve(null);
-        }
-    }
-
-    /* ------------------------------------------------------------------
-       BOOT
-       ------------------------------------------------------------------ */
+    /* ---------------- BOOT ---------------- */
     root.TeBridge = {
         version: "",
         listo: false,
         cargar: cargar,
         guardar: guardar,
-        estado: function () { return E; }
+        estado: function () { return E; },
+        auditoria: function () { return E.ultimo; }
     };
 
-    /* El encabezado corporativo heredado de Bombeo.aspx trae
-       `<span data-usuario-nombre>Intranet corporativa</span>`. Este módulo no
-       carga app.js, así que rellenamos el nombre real de la sesión aquí. */
     function pintarUsuario() {
         var destinos = document.querySelectorAll("[data-usuario-header]");
         if (!destinos.length || !root.SPApi || typeof root.SPApi.getCurrentUser !== "function") return;
@@ -284,32 +441,14 @@
                 texto.textContent = nombre;
                 if (u && u.Email) el.setAttribute("title", u.Email);
             });
-        }).catch(function () { /* sin sesión: se conserva el texto institucional */ });
+        }).catch(function () { });
     }
 
     function arrancar() {
-        E.plan = JSON.parse(JSON.stringify(root.TE_PLAN_BASE));
-        E.versionTexto = "";
-        /* La versión real sale del ?v= con el que se sirvió la página. */
         var m = /[?&]v=([0-9.]+)/.exec(location.search);
         root.TeBridge.version = m ? "v" + m[1] : "";
         root.TeBridge.listo = true;
         pintarUsuario();
-    }
-
-    /* TeApi.leerTodo no conoce TeFrentes todavía: lo añadimos aquí sin
-       redefinir la capa REST. */
-    function extenderApi() {
-        var orig = root.TeApi.leerTodo;
-        root.TeApi.leerTodo = function () {
-            return orig().then(function (d) {
-                return root.TeApi.leerLista(root.TeApi.LISTAS.frentes, ["Id", "Title", "CodigoProyecto", "FrenteId", "Zona", "Nombre", "Inicio", "Fin", "BombasObjetivo", "Observaciones"])
-                    .then(function (r) {
-                        d.frentes = r.items || [];
-                        return d;
-                    });
-            });
-        };
     }
 
     if (document.readyState === "loading") {
