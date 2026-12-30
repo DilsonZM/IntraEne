@@ -235,69 +235,12 @@
     gap: 10px;
     margin-top: 12px;
 }
-.rm-buscar-campo {
-    position: relative;
-    flex: 1 1 auto;
-    min-width: 0;
-    display: block;
-    margin: 0;
-    padding: 0;
-}
-.rm-buscar-campo > svg {
-    position: absolute;
-    left: 14px;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 20px; height: 20px;
-    color: #567084;
-    pointer-events: none;
-}
-.rm-buscar-input {
-    display: block;
-    width: 100%;
-    height: 46px;
-    min-height: 44px;
-    max-height: 48px;
-    margin: 0;
-    padding: 0 14px 0 44px;
-    border: 1px solid #c6d6e0;
-    border-radius: 9px;
-    background: #fff;
-    font-size: 15px;
-    line-height: 1.35;
-    color: var(--rm-ink);
-    align-self: center;
-}
-.rm-buscar-input::-webkit-search-cancel-button { cursor: pointer; }
-.rm-buscar-input::placeholder { color: #647b8e; }
-.rm-buscar-input:focus { outline: 2px solid #abe6df; border-color: var(--rm-sea); }
-/* v17.76 — buscador: botón de limpieza dentro del campo y foco verde azulado. */
-.rm-buscar-x {
-    position: absolute;
-    right: 8px;
-    top: 50%;
-    transform: translateY(-50%);
-    display: grid;
-    place-items: center;
-    width: 30px;
-    height: 30px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-    color: #6b8299;
-    cursor: pointer;
-}
-.rm-buscar-x[hidden] { display: none; }
-.rm-buscar-x:hover { background: #eef5f8; color: var(--rm-ink); }
-.rm-buscar-x svg { width: 16px; height: 16px; }
-.rm-buscar-campo:has(.rm-buscar-x:not([hidden])) .rm-buscar-input { padding-right: 44px; }
+/* v17.78 — el campo, la lupa, la X y las sugerencias viven en
+   css/buscador-global.css (componente único .bs-*). Aquí solo queda el
+   contenedor flex del buscador; los estilos propios se retiraron para que no
+   compitan con el componente compartido. */
+.rm-buscar-campo { flex: 1 1 auto; min-width: 0; }
 /* Lista de sugerencias dinámicas (combobox del buscador). */
-#rm-buscar-sug { margin-top: 6px; border: 1px solid var(--rm-line); border-radius: 10px; background: #fff; overflow: hidden; }
-#rm-buscar-sug .rm-hit { border-radius: 0; }
-#rm-buscar-sug .rm-hit.is-focus,
-#rm-buscar-sug .rm-hit[aria-selected="true"] { background: #EAF8F7; }
-#rm-buscar-sug .rm-vacio { padding: 12px; font-size: 12px; color: #64777a; }
 
 .rm-btn {
     display: inline-flex;
@@ -983,8 +926,6 @@
     .rm-volver { padding: 0 9px; font-size: 12px; gap: 5px; }
     .rm-volver svg { width: 14px; height: 14px; }
     .rm-btn { padding: 0 14px; }
-    .rm-buscar-input { font-size: 16px; padding-left: 34px; }
-    .rm-buscar-campo > svg { left: 9px; width: 18px; height: 18px; }
     .rm-tipo { min-height: 102px; padding: 12px 6px 10px; }
     .rm-tipo-ico { height: 46px; }
     .rm-tipo-marca { top: 6px; right: 6px; }
@@ -1040,5 +981,6 @@
 .rm-host .rm-titulo { display: none; }
 .rm-host .rm-heading { margin-bottom: 10px; }
 @media (max-width: 700px) { .rm-host { padding: 14px 12px 18px; } }
+
 
 

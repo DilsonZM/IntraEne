@@ -126,12 +126,85 @@
     /* Monta cabecera + drawer al inicio del cuerpo.
        opciones = { titulo, vistaActual, onRefrescar, onCambiarVista } */
     function montar(opciones) {
+        /* Si se invoca desde <head> (páginas que montan solo el cajón) el
+           body aún no existe: se espera al DOM. */
+        if (!document.body) {
+            document.addEventListener("DOMContentLoaded", function () { montar(opciones); },
+                { once: true });
+            return null;
+        }
         if (_inst) quitar();
         var o = opciones || {};
         _inst = { opciones: o, listeners: [] };
 
         var cont = document.createElement("div");
         cont.className = "cg-root";
+        /* v17.78 — `soloDrawer:true` monta solo el cajón (para páginas con su
+           propia cabecera, como el mapa de bombeo o la conciliación): nunca
+           se duplican encabezados. El botón hamburguesa lo aporta la página. */
+        var soloDrawer = o.soloDrawer === true;
+        if (soloDrawer) {
+            cont.innerHTML = "<div class='rd-drawer-velo' id='cg-drawer-velo' hidden></div>"
+                + "<aside class='rd-drawer' id='cg-drawer' aria-label='Menú de la app' aria-hidden='true'>"
+                + tarjetaPerfil()
+                + "<div class='rd-drawer-cuerpo' id='cg-drawer-cuerpo'>"
+                + menuNavHtml()
+                + menuSyncHtml()
+                + (root.MenuGlobal ? root.MenuGlobal.htmlAjustes() : "")
+                + "</div>"
+                + ((root.MenuGlobal && root.MenuGlobal.htmlPie)
+                    ? root.MenuGlobal.htmlPie()
+                    : "<div class='rd-drawer-pie'><span class='rd-drawer-ver' id='cg-version-2'>v—</span>"
+                      + "<span class='rd-drawer-chequeo' id='cg-chequeo-2'>Sin verificar</span></div>")
+                + "</aside>";
+            _inst.cont = cont;
+            document.body.appendChild(cont);
+            enlazar(cont, "#cg-drawer-cerrar", "click", cerrar);
+            enlazar(cont, "#cg-drawer-velo", "click", cerrar);
+            /* Botón hamburguesa de la propia página (mapa, conciliación). */
+            Array.prototype.forEach.call(
+                document.querySelectorAll("[data-cg-menu-btn]"), function (b) {
+                    if (b.__cgMenuBtn) return;
+                    b.__cgMenuBtn = true;
+                    b.addEventListener("click", function (ev) {
+                        ev.preventDefault();
+                        if (document.getElementById("cg-drawer").classList.contains("is-abierto")) cerrar();
+                        else abrir();
+                    });
+                });
+            enlazar(document, null, "keydown", function (ev) { if (ev.key === "Escape") cerrar(); });
+            enlazar(root, null, "online", function () { pintarConexion(true); });
+            enlazar(root, null, "offline", function () { pintarConexion(false); });
+            pintarConexion(navigator.onLine !== false);
+            cargarPerfil(cont);
+            if (root.MenuGlobal) {
+                root.MenuGlobal.enlazarAjustes(cont);
+                root.MenuGlobal.pintarPie(cont);
+            }
+            /* La versión se toma del script de esta página (menu-global.js). */
+            if (root.MenuGlobal && root.MenuGlobal.versionActiva) {
+                var vEl = cont.querySelector(".rd-drawer-ver");
+                if (vEl && (!vEl.textContent || vEl.textContent === "v—")) {
+                    vEl.textContent = root.MenuGlobal.versionActiva();
+                }
+            }
+            enlazar(cont, "#cg-drawer", "click", function (ev) {
+                var b = ev.target.closest("[data-cg-nav]");
+                if (!b) return;
+                var destino = b.getAttribute("data-cg-nav");
+                if (destino === "administracion") {
+                    cerrar();
+                    if (root.PanelAdmin && typeof root.PanelAdmin.abrir === "function") { root.PanelAdmin.abrir(); return; }
+                    root.location.href = urlDe("matriz") + "&admin=1";
+                    return;
+                }
+                var h = b.getAttribute("data-href");
+                if (h) { root.location.href = h; return; }
+                cerrar();
+            });
+            reflejarActivo(cont);
+            return cont;
+        }
         cont.innerHTML = "<header class='rd-app-head' role='banner'>"
             + "<button type='button' class='rd-app-menu' id='cg-btn-menu'"
             + " aria-label='Abrir menú' aria-expanded='false' aria-controls='cg-drawer'>"
@@ -502,4 +575,6 @@
         _titulo: function (t) { if (_inst && _inst.titulo) _inst.titulo(t); }
     };
 })(typeof window !== "undefined" ? window : globalThis);
+
+
 

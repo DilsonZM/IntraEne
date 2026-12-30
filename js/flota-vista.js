@@ -397,16 +397,19 @@
             boton("Exportar a Excel", "exportar", "inventario"))
             + "<form class='filters' id='flota-inv-form'>" + selectorFamilia("invFamilia", ui.invFamilia, true)
             + selCond + selDrive
-            + "<div class='fl-buscar'>"
-            + "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.9'"
-            + " stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>"
+            + "<div class='bs-campo'>"
+            + "<svg class='bs-lupa' viewBox='0 0 24 24' fill='none' stroke='currentColor'"
+            + " stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'"
+            + " aria-hidden='true' focusable='false'>"
             + "<path d='M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM15 15l6 6'/></svg>"
-            + "<input name='q' id='flota-inv-q' type='search' value='" + esc(ui.q) + "'"
-            + " placeholder='Buscar por código, modelo o ubicación' aria-label='Buscar activo'"
-            + " autocomplete='off' autocapitalize='off' spellcheck='false'>"
-            + "<button type='button' class='fl-buscar-x' id='flota-inv-x'"
+            + "<input class='bs-input' name='q' id='flota-inv-q' type='text' inputmode='search'"
+            + " enterkeyhint='search' value='" + esc(ui.q) + "'"
+            + " placeholder='Buscar por código, modelo o ubicación'"
+            + " aria-label='Buscar activo' autocomplete='off' autocapitalize='off'"
+            + " spellcheck='false'>"
+            + "<button type='button' class='bs-x' id='flota-inv-x'"
             + " aria-label='Limpiar búsqueda'" + (ui.q ? "" : " hidden") + ">"
-            + "<svg viewBox='0 0 24 24' width='15' height='15' fill='none' stroke='currentColor'"
+            + "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor'"
             + " stroke-width='2' stroke-linecap='round' aria-hidden='true'>"
             + "<path d='M6 6l12 12M18 6L6 18'/></svg></button>"
             + "</div>"
@@ -1083,6 +1086,7 @@
         document.addEventListener("DOMContentLoaded", init);
     } else { init(); }
 })(typeof window !== "undefined" ? window : globalThis);
+
 
 
 

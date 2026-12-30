@@ -449,3 +449,5 @@
         marcarActivo: marcarActivo
     };
 })(typeof window !== "undefined" ? window : globalThis);
+
+

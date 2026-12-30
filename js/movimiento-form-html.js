@@ -44,19 +44,21 @@
                 </div>
 
                 <div class="rm-buscar" id="rm-buscar-caja">
-                    <div class="rm-buscar-campo">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
-                             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <div class="bs-campo rm-buscar-campo">
+                        <svg class="bs-lupa rm-buscar-lupa" viewBox="0 0 24 24" fill="none"
+                             stroke="currentColor" stroke-width="1.9" stroke-linecap="round"
+                             stroke-linejoin="round" aria-hidden="true" focusable="false">
                             <path d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM15 15l6 6"/>
                         </svg>
-                        <input class="rm-buscar-input" type="search" id="rm-buscar-txt"
+                        <input class="bs-input rm-buscar-input" type="text" inputmode="search"
+                               enterkeyhint="search" id="rm-buscar-txt"
                                aria-label="Buscar equipo"
                                placeholder="Buscar por código, modelo o nombre del equipo" autocomplete="off"
                                autocapitalize="off" spellcheck="false"
                                aria-describedby="rm-buscar-msg"
                                aria-autocomplete="list" aria-controls="rm-buscar-sug"
                                role="combobox" aria-expanded="false">
-                        <button type="button" class="rm-buscar-x" id="rm-buscar-x"
+                        <button type="button" class="bs-x rm-buscar-x" id="rm-buscar-x"
                                 aria-label="Limpiar búsqueda" hidden>
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -67,7 +69,7 @@
                     <button type="button" class="rm-btn" id="rm-buscar-btn">Buscar</button>
                 </div>
 
-                <div class="rm-resultados" id="rm-buscar-sug" role="listbox" hidden></div>
+                <div class="rm-resultados bs-sug" id="rm-buscar-sug" role="listbox" hidden></div>
                 <p class="rm-msg is-info" id="rm-buscar-msg" role="status" aria-live="polite" hidden></p>
                 <div class="rm-resultados" id="rm-resultados" hidden></div>
 
@@ -334,4 +336,5 @@
     `;
     root.MovimientoFormHTML = { html: function () { return HTML; } };
 })(typeof window !== "undefined" ? window : globalThis);
+
 

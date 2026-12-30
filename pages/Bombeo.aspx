@@ -11,8 +11,9 @@
     <link rel="stylesheet" href="../lib/leaflet/leaflet.css">
     <link href="../css/bootstrap.min.css" rel="stylesheet">
     <link href="../lib/sweetalert2/sweetalert2.min.css" rel="stylesheet">
-    <link href="../css/energia.css?v=17.77" rel="stylesheet">
-    <link href="../css/doc-explorer.css?v=17.77" rel="stylesheet">
+    <link href="../css/energia.css?v=17.78" rel="stylesheet">
+    <link href="../css/doc-explorer.css?v=17.78" rel="stylesheet">
+    <link href="../css/menu-global.css?v=17.78" rel="stylesheet">
 
     <!-- Favicon: E de Energía. `apple-touch-icon` apunta al PNG OPACO de
          180x180 (colorType 2, sin alfa): iOS no admite transparencia y un PNG
@@ -20,7 +21,7 @@
          inicio. -->
     <link rel="icon" type="image/svg+xml" href="../img/favicon.svg">
     <link rel="alternate icon" type="image/png" sizes="32x32" href="../img/favicon-32.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.77">
+    <link rel="apple-touch-icon" sizes="180x180" href="../img/apple-touch-icon.png?v=17.78">
 
     <!-- ============================================================
          PWA (iOS / iPadOS / Android / escritorio)
@@ -32,7 +33,7 @@
          Las meta de Apple van ESTÁTICAS en el <head> inicial; inyectadas por
          JS más tarde, Safari las ignora.
          ============================================================ -->
-    <link rel="manifest" href="manifest-registro-diario.json?v=17.77" crossorigin="use-credentials">
+    <link rel="manifest" href="manifest-registro-diario.json?v=17.78" crossorigin="use-credentials">
     <meta name="application-name" content="Sistema de Bombeo">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
@@ -61,6 +62,7 @@
                     <a href="../Inicio.aspx" class="navbar-brand">
                         <img src="../img/LOGO_wrhite.jpg" alt="Cerrejón - Superintendencia de Energía" class="logo-header">
                     </a>
+                    <button type="button" class="rm-menu-btn me-2" data-cg-menu-btn aria-label="Abrir menú" title="Menú de la app"><i class="fas fa-bars" aria-hidden="true"></i></button>
                     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse"><span class="fa fa-bars"></span></button>
                     <div class="collapse navbar-collapse" id="navbarCollapse">
                         <div class="navbar-nav mx-auto">
@@ -263,22 +265,35 @@
     <script src="../lib/wow/wow.min.js"></script>
     <script src="../lib/leaflet/leaflet.js"></script>
     <script src="../lib/chartjs/chart.umd.min.js"></script>
-    <script src="../js/config.js?v=17.77"></script>
-    <script src="../js/env.js?v=17.77"></script>
-    <script src="../js/sharepoint-api.js?v=17.77"></script>
+    <script src="../js/config.js?v=17.78"></script>
+    <script src="../js/env.js?v=17.78"></script>
+    <script src="../js/sharepoint-api.js?v=17.78"></script>
     <!-- Datos del INFORME DE INSPECCIÓN del booster 5000920021
          (2922-183-LMN01-ST-EST-01-ANX-02-002-R0), transcritos del PDF.
          Va antes de app.js para que window.BOOSTER_INSPECCION exista cuando
          el mapa se inicializa. Sin este archivo el marcador del booster no
          aparece; no hay cifras simuladas. -->
-    <script src="../js/booster-inspeccion.js?v=17.77"></script>
+    <script src="../js/booster-inspeccion.js?v=17.78"></script>
     <script src="../lib/sweetalert2/sweetalert2.all.min.js"></script>
-    <script src="../js/sync.js?v=17.77"></script>
-    <script src="../js/curvas-secado.js?v=17.77"></script>
-    <script src="../js/reporte.js?v=17.77"></script>
-    <script src="../js/app.js?v=17.77"></script>
-    <script src="../js/mapa-offline.js?v=17.77"></script>
-    <script src="../js/doc-explorer.js?v=17.77"></script>
+    <script src="../js/sync.js?v=17.78"></script>
+    <script src="../js/curvas-secado.js?v=17.78"></script>
+    <script src="../js/reporte.js?v=17.78"></script>
+    <script src="../js/app.js?v=17.78"></script>
+    <script src="../js/mapa-offline.js?v=17.78"></script>
+    <script src="../js/doc-explorer.js?v=17.78"></script>
+<script src="../js/menu-global.js?v=17.78"></script>
+<script src="../js/cabecera-global.js?v=17.78"></script>
+<script>
+/* v17.78 — menú lateral global compartido. La página conserva su
+   cabecera y sus controles del mapa: aquí solo se monta el cajón. */
+(function () {
+    try {
+        if (window.CabeceraGlobal && window.CabeceraGlobal.montar) {
+            window.CabeceraGlobal.montar({ titulo: "Mapa de bombeo", soloDrawer: true });
+        }
+    } catch (e) { /* el menú nunca debe romper el mapa */ }
+}());
+</script>
     <script>
         /* Arranque del explorador documental COMPARTIDO. Bombeo es una página
            de pestañas: el panel de documentos arranca oculto, así que la carga
@@ -291,3 +306,5 @@
     </script>
 </body>
 </html>
+
+

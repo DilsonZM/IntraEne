@@ -1636,7 +1636,12 @@
         }
         if (btnX) {
             enlazar(btnX, "click", function () {
+                /* Limpia el campo, cancela búsquedas pendientes, descarta
+                   respuestas asíncronas anteriores y devuelve el foco. */
                 if (inp) { inp.value = ""; try { inp.focus(); } catch (e) { /* noop */ } }
+                if (temporizadorBusqueda) { clearTimeout(temporizadorBusqueda); temporizadorBusqueda = null; }
+                peticionBusqueda++;
+                buscando = false;
                 btnX.hidden = true;
                 limpiarSug();
                 msgBuscar("", "");
@@ -1933,5 +1938,6 @@
         _ui: function () { return ui; }
     };
 })(typeof window !== "undefined" ? window : globalThis);
+
 
 

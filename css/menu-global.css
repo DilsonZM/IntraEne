@@ -418,3 +418,27 @@ html:has(body.rd-drawer-abierto) { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
     .rd-nav-item, .rd-ajuste-pista, .rd-ajuste-bola, .rd-drawer { transition: none; }
 }
+
+/* ---------- 8. Botón hamburguesa aportado por la página ----------
+   Para las vistas que conservan su propia cabecera (mapa de bombeo,
+   conciliación). Mismo aspecto que `.rd-app-menu`. */
+.rm-menu-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    flex: 0 0 auto;
+    padding: 0;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    background: #ffffff;
+    color: #334155;
+    font-size: 15px;
+    cursor: pointer;
+    transition: background .15s ease, border-color .15s ease;
+}
+.rm-menu-btn:hover { background: #f8fafc; border-color: #94a3b8; }
+.rm-menu-btn:focus-visible { outline: 2px solid rgba(0, 175, 170, .5); outline-offset: 2px; }
+.rm-menu-btn i { font-weight: 900; }
+

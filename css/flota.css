@@ -141,10 +141,12 @@ body.ea-ficha-abierta .ea-wrap { max-width: 1180px; }
 #fleet-app-v1 .btn.primary { background: var(--f-teal); border-color: var(--f-teal); color: #fff; }
 #fleet-app-v1 .smallbtn { font-size: 11px; padding: 5px 8px; }
 #fleet-app-v1 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 14px; }
-#fleet-app-v1 input,
+/* v17.78 — los campos de los componentes EMBEBIDOS (buscador de movimientos,
+   cuestionarios) traen su propio estilo: este genérico solo aplica a los
+   campos propios de la vista de flota y a los que no declaran su clase. */
+#fleet-app-v1 input:not(.bs-input):not(.rm-buscar-input),
 #fleet-app-v1 select,
 #fleet-app-v1 textarea { min-width: 0; border: 1px solid var(--f-line); background: var(--f-surface); border-radius: 6px; padding: 8px; max-width: 100%; font-size: 12px; }
-#fleet-app-v1 .filters input { flex: 1; min-width: 120px; }
 #fleet-app-v1 .field label { color: var(--f-muted); font-size: 11.5px; font-weight: 600; }
 #fleet-app-v1 .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 #fleet-app-v1 .field input[readonly] { background: var(--f-bg); }
@@ -224,62 +226,9 @@ body.ea-ficha-abierta .ea-wrap { max-width: 1180px; }
 
 
 
-/* ============================================================================
-   v17.76 — BUSCADOR MODERNO DEL INVENTARIO MAESTRO
-   Mismo lenguaje visual que el buscador de Registro de movimientos: lupa
-   integrada, campo de una sola línea (44 px), X para limpiar y foco verde
-   azulado. Sin estiramientos por flex.
-   ============================================================================ */
-#fleet-app-v1 .filters .fl-buscar {
-    position: relative;
-    flex: 1 1 320px;
-    min-width: 220px;
-    display: block;
-    margin: 0;
-    padding: 0;
-}
-#fleet-app-v1 .filters .fl-buscar > svg {
-    position: absolute;
-    left: 12px;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 18px;
-    height: 18px;
-    color: #567084;
-    pointer-events: none;
-}
-#fleet-app-v1 .filters .fl-buscar input {
-    width: 100%;
-    flex: none;
-    height: 44px;
-    min-height: 44px;
-    max-height: 46px;
-    padding: 0 40px 0 40px;
-    border: 1px solid #c6d6e0;
-    border-radius: 10px;
-    background: #fff;
-    font-size: 14px;
-    color: var(--f-text);
-}
-#fleet-app-v1 .filters .fl-buscar input::placeholder { color: #647b8e; }
-#fleet-app-v1 .filters .fl-buscar input:focus {
-    outline: 2px solid #abe6df;
-    border-color: var(--f-teal);
-}
-#fleet-app-v1 .filters .fl-buscar .fl-buscar-x {
-    position: absolute;
-    right: 7px;
-    top: 50%;
-    transform: translateY(-50%);
-    display: grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-    color: #6b8299;
-}
-#fleet-app-v1 .filters .fl-buscar .fl-buscar-x[hidden] { display: none; }
-#fleet-app-v1 .filters .fl-buscar .fl-buscar-x:hover { background: #eef5f8; color: var(--f-text); }
+/* v17.78 — el buscador del inventario usa el componente único `.bs-*`
+   (css/buscador-global.css). Aquí solo se ajusta el ancho dentro de la barra
+   de filtros. */
+#fleet-app-v1 .filters .bs-campo { flex: 1 1 320px; min-width: 220px; }
+#fleet-app-v1 .filters .bs-sug { flex: 1 1 100%; }
+
