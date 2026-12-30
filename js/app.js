@@ -8560,7 +8560,15 @@
             return;
         }
 
-        const nivel = nivelDeEstacion(station);
+        /* v17.79.1 — `getFotosBomba`/`carpetaNivel` esperan el NOMBRE DE BANCO
+           (B1/B2/B3) porque la biblioteca organiza las fotos por banco. Antes
+           se le pasaba `nivelDeEstacion()`, que hoy devuelve la COTA ("-60")
+           para poder cruzar con `CONFIG.nivelesTajos`; `carpetaNivel` rechaza
+           cualquier valor que no sea B<n> y la ficha quedaba siempre en
+           "sin fotos". Se prefiere `nivelCarpeta()` y, si no reconoce la cota
+           (tajos sin banco), se conserva el valor anterior para no romper
+           esos casos. */
+        const nivel = nivelCarpeta(station && station.nivel) || nivelDeEstacion(station);
         const seqBomba = nuevaSeleccionFotos();
         /* Se pasa tambien el LineaId: la asociacion fiable es POR LINEA
            (LIN-2-B1 -> nivel B1, linea 2 -> subcarpeta B1-L2), no por el
@@ -20010,4 +20018,5 @@
         escaparHtml: escaparAtributo
     };
 })();
+
 

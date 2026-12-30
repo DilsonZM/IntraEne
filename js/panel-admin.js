@@ -2639,7 +2639,39 @@
         pintar();
     }
 
+    /* v17.79.1 — el modal vivía solo en Registro-Diario.aspx. Para que
+       Administración funcione desde CUALQUIER módulo (Estado-Activos,
+       Reportar movimiento...) se inyecta su markup si la página no lo trae.
+       Es exactamente el mismo componente y los mismos IDs. */
+    function asegurarModal() {
+        if (document.getElementById("rd-admin-modal")) return true;
+        if (!document.body) return false;
+        var cont = document.createElement("div");
+        cont.innerHTML = "<div class='rd-admin-modal' id='rd-admin-modal' hidden role='dialog'"
+            + " aria-modal='true' aria-labelledby='rd-admin-titulo'>"
+            + "<div class='rd-admin-caja'>"
+            + "<header class='rd-admin-head'><div class='rd-admin-head-txt'>"
+            + "<span class='rd-admin-head-ico' aria-hidden='true'><i class='fas fa-cog'></i></span>"
+            + "<div><h2 id='rd-admin-titulo'>Administraci\u00f3n</h2>"
+            + "<p>Sistema de Bombeo \u00b7 Centro de configuraci\u00f3n</p></div></div>"
+            + "<button type='button' class='rd-admin-cerrar' data-admin-cerrar"
+            + " aria-label='Cerrar administraci\u00f3n'><i class='fas fa-times' aria-hidden='true'></i></button>"
+            + "</header>"
+            + "<div class='rd-admin-shell'>"
+            + "<button type='button' class='rd-admin-nav-toggle' id='rd-admin-nav-toggle'"
+            + " aria-controls='rd-admin-tabs' aria-expanded='true'"
+            + " aria-label='Mostrar u ocultar secciones de administraci\u00f3n'>"
+            + "<i class='fas fa-bars' aria-hidden='true'></i>"
+            + "<span class='rd-admin-nav-toggle-txt' id='rd-admin-nav-toggle-txt'>Secciones</span></button>"
+            + "<nav class='rd-admin-nav' id='rd-admin-tabs' aria-label='Secciones de administraci\u00f3n'></nav>"
+            + "<div class='rd-admin-cuerpo' id='rd-admin-cuerpo'></div>"
+            + "</div></div></div>";
+        document.body.appendChild(cont.firstChild);
+        return true;
+    }
+
     function montar() {
+        if (!asegurarModal()) return;
         var modal = document.getElementById("rd-admin-modal");
         if (!modal || modal.__montado) return;
         modal.__montado = true;
@@ -2709,6 +2741,28 @@
         if (!API || typeof API.getPanelAdmin !== "function") return;
         montar();
         reflejarAcceso();
+        /* v17.79.1 — apertura por URL (?admin=1). Permite que cualquier
+           módulo (o un enlace externo) abra el panel en la vista que esté.
+           Sólo abre si el rol resultó Administrador. */
+        try {
+            var q = new URL(window.location.href).searchParams;
+            if (q.get("admin") === "1") {
+                var intentosAdmin = 0;
+                var tAdmin = setInterval(function () {
+                    intentosAdmin += 1;
+                    var p = (window.RegistroDiario && window.RegistroDiario.permisos)
+                        ? window.RegistroDiario.permisos() : (window.SPApi && window.SPApi.permsAdmin
+                            ? window.SPApi.permsAdmin() : null);
+                    var esAdmin = p && String(p.rol || "").toLowerCase() === "administrador" && !p.soloVista;
+                    if (esAdmin) {
+                        clearInterval(tAdmin);
+                        if (!ui.abierto) abrir();
+                        return;
+                    }
+                    if (intentosAdmin > 40) clearInterval(tAdmin);
+                }, 350);
+            }
+        } catch (e) { /* sin URL no pasa nada */ }
         /* El rol se resuelve de forma asíncrona: se reintenta un par de veces
            hasta que esté cargado, sin bloquear nada. */
         var intentos = 0;
@@ -2734,3 +2788,4 @@
         estado: function () { return ui; }
     };
 })();
+

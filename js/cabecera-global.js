@@ -198,8 +198,13 @@
                 var destino = b.getAttribute("data-cg-nav");
                 if (destino === "administracion") {
                     cerrar();
-                    if (root.PanelAdmin && typeof root.PanelAdmin.abrir === "function") { root.PanelAdmin.abrir(); return; }
-                    root.location.href = urlDe("matriz") + "&admin=1";
+                    if (root.PanelAdmin && typeof root.PanelAdmin.abrir === "function") {
+                        root.PanelAdmin.abrir();
+                        return;
+                    }
+                    /* Sin panel en esta página se abre en Registro Diario;
+                       `?admin=1` lo abre al cargar. */
+                    root.location.href = urlAdmin();
                     return;
                 }
                 var h = b.getAttribute("data-href");
@@ -309,7 +314,7 @@
                     root.PanelAdmin.abrir();
                     return;
                 }
-                root.location.href = urlDe("matriz") + "&admin=1";
+                root.location.href = urlAdmin();
                 return;
             }
             /* Navegación DENTRO de la misma página: la aplicación decide si
@@ -440,6 +445,19 @@
         if (archivo === "acceso-bombeo.aspx") return "qr";
         if (archivo === "conciliacion-movimientos.aspx") return "conciliacion";
         return "";
+    }
+
+    /* URL que abre el panel de Administración en Registro Diario. Se
+       construye con URL/URLSearchParams y una sola vez. */
+    function urlAdmin() {
+        var base = urlDe("matriz");
+        try {
+            var u = new URL(base);
+            u.searchParams.set("admin", "1");
+            return u.href;
+        } catch (e) {
+            return base + (base.indexOf("?") >= 0 ? "&" : "?") + "admin=1";
+        }
     }
 
     function enlazar(ctx, sel, evento, fn) {
@@ -610,6 +628,7 @@
         _titulo: function (t) { if (_inst && _inst.titulo) _inst.titulo(t); }
     };
 })(typeof window !== "undefined" ? window : globalThis);
+
 
 
 
