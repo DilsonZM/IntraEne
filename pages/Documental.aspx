@@ -22,9 +22,9 @@
 
     <link href="../lib/sweetalert2/sweetalert2.min.css" rel="stylesheet">
 
-    <link href="../css/energia.css?v=17.89" rel="stylesheet">
+    <link href="../css/energia.css?v=17.90" rel="stylesheet">
 
-    <link href="../css/doc-explorer.css?v=17.89" rel="stylesheet">
+    <link href="../css/doc-explorer.css?v=17.90" rel="stylesheet">
 
 
 
@@ -390,27 +390,27 @@
 
     <script src="../lib/wow/wow.min.js"></script>
 
-    <script src="../js/config.js?v=17.89"></script>
+    <script src="../js/config.js?v=17.90"></script>
 
-    <script src="../js/env.js?v=17.89"></script>
+    <script src="../js/env.js?v=17.90"></script>
 
-    <script src="../js/sharepoint-api.js?v=17.89"></script>
+    <script src="../js/sharepoint-api.js?v=17.90"></script>
 
     <script src="../lib/sweetalert2/sweetalert2.all.min.js"></script>
 
-    <script src="../js/sync.js?v=17.89"></script>
+    <script src="../js/sync.js?v=17.90"></script>
 
-    <script src="../js/reporte.js?v=17.89"></script>
+    <script src="../js/reporte.js?v=17.90"></script>
 
-    <script src="../js/app.js?v=17.89"></script>
+    <script src="../js/app.js?v=17.90"></script>
 
-    <script src="../js/doc-explorer.js?v=17.89"></script>
+    <script src="../js/doc-explorer.js?v=17.90"></script>
 
     <!-- Motor del buscador global. Va después de doc-explorer.js porque
 
          reutiliza sus utilidades de icono y descarga. -->
 
-    <script src="../js/documental.js?v=17.89"></script>
+    <script src="../js/documental.js?v=17.90"></script>
 
     <script>
 

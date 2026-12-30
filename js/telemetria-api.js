@@ -29,7 +29,10 @@
         auditoria: "TeAuditoria",
         /* Nueva (v17.85): una fila por frente con su ventana y objetivo.
            Necesaria para persistir el panel emergente de frente del prototipo. */
-        frentes: "TeFrentes"
+        frentes: "TeFrentes",
+        /* Nueva (v17.89): resultado por bomba de cada una de las 21
+           verificaciones tecnicas del catalogo del prototipo. */
+        verificaciones: "TeVerificaciones"
     };
 
     var memoria = {};          /* caché por lista, solo de la sesión */
@@ -163,15 +166,17 @@
                 leerLista(LISTAS.avances, ["Id", "Title", "CodigoProyecto", "IdActividad", "CodigoEquipoPlan", "FechaEfectiva", "FechaRegistro", "AvanceAnterior", "AvanceNuevo", "EstadoAnterior", "EstadoNuevo", "Responsable", "CorreoResponsable", "Observaciones", "Fuente", "ClaveIdempotencia", "Resultado", "MotivoCorreccion"]),
                 leerLista(LISTAS.recepciones, ["Id", "Title", "CodigoProyecto", "CodigoEquipoPlan", "CodigoBomba", "RecepcionTecnica", "FechaRecepcion", "EntregaDocumental", "IncorporacionActivos", "Responsable", "Observaciones", "Estado"]),
                 leerLista(LISTAS.entregables, ["Id", "Title", "CodigoProyecto", "CodigoEntregable", "Nombre", "Frente", "Responsable", "FechaCompromiso", "FechaEntregaReal", "Avance", "Estado", "Observaciones"]),
-                leerLista(LISTAS.frentes, ["Id", "Title", "CodigoProyecto", "FrenteId", "Zona", "Nombre", "Inicio", "Fin", "BombasObjetivo", "Observaciones"])
+                leerLista(LISTAS.frentes, ["Id", "Title", "CodigoProyecto", "FrenteId", "Zona", "Nombre", "Inicio", "Fin", "BombasObjetivo", "Observaciones"]),
+                leerLista(LISTAS.verificaciones, ["Id", "Title", "CodigoProyecto", "CodigoEquipoPlan", "IdVerificacion", "Pct", "Inicio", "Fin", "Actual", "Notas", "Fase", "TituloNa"])
             ]).then(function (r) {
                 var alg = r.some(function (x) { return x.ok; });
                 return {
                     ok: alg,
                     error: alg ? "" : (r[0].error || "No se pudieron leer las listas Te."),
                     proyectos: r[0].items, equipos: r[1].items, actividades: r[2].items,
-                    avances: r[3].items,                     recepciones: r[4].items, entregables: r[5].items,
-                    frentes: r[6] ? r[6].items : []
+                    avances: r[3].items, recepciones: r[4].items, entregables: r[5].items,
+                    frentes: r[6] ? r[6].items : [],
+                    verificaciones: r[7] ? r[7].items : []
                 };
             });
         }

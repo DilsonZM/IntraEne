@@ -58,13 +58,16 @@
     /* ---------------- índices ---------------- */
     function indexar(d) {
         var m = {
-            equipos: {}, frentes: {}, act: {}, recep: {}, entreg: {}, avance: {}
+            equipos: {}, frentes: {}, act: {}, recep: {}, entreg: {}, avance: {}, verif: {}
         };
         (d.equipos || []).forEach(function (e) { m.equipos[txt(e.CodigoEquipoPlan)] = e; });
         (d.frentes || []).forEach(function (f) { if (f.FrenteId) m.frentes[txt(f.FrenteId)] = f; });
         (d.actividades || []).forEach(function (a) { m.act[a.IdActividad] = a; });
         (d.recepciones || []).forEach(function (r) { m.recep[txt(r.CodigoBomba)] = r; });
         (d.entregables || []).forEach(function (x) { m.entreg[txt(x.CodigoEntregable)] = x; });
+        (d.verificaciones || []).forEach(function (v) {
+            m.verif[txt(v.CodigoEquipoPlan) + "|" + txt(v.IdVerificacion)] = v;
+        });
 
         (d.avances || []).forEach(function (a) {
             var k = txt(a.IdActividad);
@@ -117,6 +120,23 @@
             if (f0.Fin) f.end = soloFecha(f0.Fin);
             if (num(f0.BombasObjetivo) !== null) f.expected = num(f0.BombasObjetivo);
             if (f0.Observaciones !== undefined && f0.Observaciones !== null) f.notes = txt(f0.Observaciones);
+        });
+
+        /* Verificaciones tecnicas: 21 por bomba en TeVerificaciones. */
+        plan.pumps.forEach(function (p) {
+            if (!p.tasks) return;
+            Object.keys(p.tasks).forEach(function (id) {
+                var v = m.verif[p.code + "|" + id];
+                if (!v) return;
+                var t = p.tasks[id] || {};
+                if (num(v.Pct) !== null) t.pct = num(v.Pct);
+                if (v.Inicio) t.start = soloFecha(v.Inicio);
+                if (v.Fin) t.end = soloFecha(v.Fin);
+                if (v.Actual) t.actual = soloFecha(v.Actual);
+                if (v.Notas !== undefined && v.Notas !== null) t.notes = txt(v.Notas);
+                if (v.TituloNa === "Si" || v.TituloNa === "Sí") t.na = true;
+                p.tasks[id] = t;
+            });
         });
 
         return plan;
@@ -273,6 +293,27 @@
             if (Object.keys(c).length) tareas.push({ tipo: "recepcion", p: p, r0: r0, cambios: c });
         });
 
+        /* g) verificaciones tecnicas -> TeVerificaciones (21 por bomba) */
+        data.pumps.forEach(function (p, i) {
+            var p0 = orig.pumps[i];
+            if (!p0 || !p.tasks) return;
+            Object.keys(p.tasks).forEach(function (id) {
+                var t = p.tasks[id] || {};
+                var t0 = (p0.tasks && p0.tasks[id]) || {};
+                var fila = m.verif[p.code + "|" + id];
+                var c = {};
+                if (num(t.pct) !== num(t0.pct)) c.Pct = num(t.pct);
+                if (soloFecha(t.start) !== soloFecha(t0.start)) c.Inicio = fmtIso(t.start);
+                if (soloFecha(t.end) !== soloFecha(t0.end)) c.Fin = fmtIso(t.end);
+                if (soloFecha(t.actual) !== soloFecha(t0.actual)) c.Actual = fmtIso(t.actual);
+                if (txt(t.notes) !== txt(t0.notes)) c.Notas = txt(t.notes);
+                if (!!t.na !== !!t0.na) c.TituloNa = t.na ? "Si" : "No";
+                if (Object.keys(c).length || !fila) {
+                    tareas.push({ tipo: "verificacion", p: p, id: id, t: t, fila: fila, cambios: c });
+                }
+            });
+        });
+
         return tareas;
     }
 
@@ -313,7 +354,23 @@
         if (tt.tipo === "entregable") return escribirEntregable(tt.x0, tt.cambios);
         if (tt.tipo === "entregable_nuevo") return crearEntregable(tt.d);
         if (tt.tipo === "recepcion") return escribirRecepcion(tt);
+        if (tt.tipo === "verificacion") return escribirVerificacion(tt);
         return Promise.resolve(null);
+    }
+
+    function escribirVerificacion(tt) {
+        var c = tt.cambios || {};
+        if (tt.fila) {
+            return root.TeApi.actualizar(root.TeApi.LISTAS.verificaciones, tt.fila.Id, c, etag(tt.fila));
+        }
+        /* Si no existe la fila, se crea con la clave bomba|verificacion. */
+        var body = Object.assign({
+            Title: tt.id,
+            CodigoProyecto: TE,
+            CodigoEquipoPlan: tt.p.code,
+            IdVerificacion: tt.id
+        }, c);
+        return root.TeApi.crear(root.TeApi.LISTAS.verificaciones, body);
     }
 
     /* ---------------- escrituras ---------------- */
